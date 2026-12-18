@@ -1,0 +1,82 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    101 "Smooth Effect"
+    102 "Artistic"
+    103 "Process"
+    104 "Line thickness"
+    105 "Line simplicity"
+    106 "Line density"
+    107 "Line opacity"
+    108 "Line anti-aliasing"
+    109 "Color blending"
+    110 "Color blur"
+    111 "Number of colors"
+    112 "Reset"
+    201 "Color and lines"
+    202 "Color only"
+    203 "Lines only"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズ効果"
+    102 "イラスト調"
+    103 "処理内容"
+    104 "線の太さ"
+    105 "線のつながり"
+    106 "線の密度"
+    107 "線の不透明度"
+    108 "線のアンチエイリアス"
+    109 "色のなめらかさ"
+    110 "色のぼかし範囲"
+    111 "色の階調数"
+    112 "リセット"
+    201 "色と線"
+    202 "色のみ"
+    203 "線のみ"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅效果"
+    102 "插画风格"
+    103 "处理内容"
+    104 "边线粗细"
+    105 "线的连接"
+    106 "线的角度"
+    107 "线的不透明度"
+    108 "线的消除锯齿"
+    109 "颜色的平滑度"
+    110 "颜色的模糊范围"
+    111 "颜色的色阶数"
+    112 "复位"
+    201 "颜色与线"
+    202 "仅线"
+    203 "仅颜色"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢效果"
+    102 "插畫風"
+    103 "處理內容"
+    104 "線的粗細"
+    105 "線的連接"
+    106 "線的密度"
+    107 "線的不透明度"
+    108 "線的消除鋸齒"
+    109 "顏色的平滑度"
+    110 "顏色的模糊範圍"
+    111 "顏色的色階數"
+    112 "重置"
+    201 "顏色和線"
+    202 "僅顏色"
+    203 "僅線"
+END

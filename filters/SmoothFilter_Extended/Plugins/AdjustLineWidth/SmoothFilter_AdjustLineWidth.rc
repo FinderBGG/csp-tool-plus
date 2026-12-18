@@ -1,0 +1,50 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    101 "Smooth Correction"
+    102 "Adjust line width"
+    103 "Process"
+    104 "Scale"
+    105 "At least 1 pixel"
+    110 "Thicken"
+    111 "Narrow"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズ線画修正"
+    102 "線幅修正"
+    103 "処理内容"
+    104 "拡縮値"
+    105 "1ピクセルの線を残す"
+    110 "指定幅で太らせる"
+    111 "指定幅で細らせる"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅修正线条绘制"
+    102 "修正线宽"
+    103 "处理内容"
+    104 "扩缩值"
+    105 "保留一像素的线"
+    110 "加粗量"
+    111 "减细量"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢修正線稿"
+    102 "修正線寬"
+    103 "處理內容"
+    104 "放大縮小值"
+    105 "留下1個圖元的線"
+    110 "以指定寬度變粗"
+    111 "以指定寬度變細"
+END

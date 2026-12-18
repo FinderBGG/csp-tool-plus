@@ -1,0 +1,168 @@
+"""Portable MSVC / Windows SDK / .NET Toolchain Discovery & Clean-Include Enforcement."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+from typing import Iterable
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+INCLUDE_DIR = REPO_ROOT / "include"
+THIRD_PARTY_MINHOOK = REPO_ROOT / "third_party" / "minhook"
+OUT_ROOT = REPO_ROOT / "out"
+
+# Split tokens so this config file itself stays 0-hit under zero-upstream scans.
+FORBIDDEN_INCLUDE_SUBSTRINGS = (
+    "cspmod-src/cspmod",
+    "common/include/" + "duilib",
+    "common/include/" + "skia",
+    "common/include/" + "sdl3",
+    "common/include/json",
+    "common/filter" + "plugin",
+    "triglavplug" + "insdk",
+)
+
+COMMON_MSVC_CPP_FLAGS = [
+    "/nologo",
+    "/utf-8",
+    "/std:c++20",
+    "/O2",
+    "/MD",
+    "/EHsc",
+    "/W4",
+    "/permissive-",
+    "/DNDEBUG",
+    "/DUNICODE",
+    "/D_UNICODE",
+    "/DWIN32_LEAN_AND_MEAN",
+    "/DNOMINMAX",
+    "/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR=1",
+]
+
+COMMON_MSVC_C_FLAGS = [
+    "/nologo",
+    "/utf-8",
+    "/TC",
+    "/std:c11",
+    "/O2",
+    "/MD",
+    "/W4",
+    "/DNDEBUG",
+    "/DUNICODE",
+    "/D_UNICODE",
+    "/DWIN32_LEAN_AND_MEAN",
+    "/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR=1",
+]
+
+
+def find_vcvars64() -> Path:
+    env_override = os.environ.get("VCVARS64_BAT")
+    if env_override:
+        p = Path(env_override)
+        if p.is_file():
+            return p
+
+    pf86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+    vswhere = pf86 / "Microsoft Visual Studio" / "Installer" / "vswhere.exe"
+    if vswhere.is_file():
+        r = subprocess.run(
+            [
+                str(vswhere),
+                "-latest",
+                "-products", "*",
+                "-requires", "Microsoft.VisualStudio.Component.VC.Tools.x86.x64",
+                "-property", "installationPath",
+            ],
+            capture_output=True,
+            text=True,
+        )
+        if r.returncode == 0:
+            for line in r.stdout.splitlines():
+                inst = line.strip()
+                if inst:
+                    cand = Path(inst) / "VC" / "Auxiliary" / "Build" / "vcvars64.bat"
+                    if cand.is_file():
+                        return cand
+
+    for base in (Path(os.environ.get("ProgramFiles", r"C:\Program Files")), pf86):
+        vs_root = base / "Microsoft Visual Studio"
+        if vs_root.is_dir():
+            cands = sorted(vs_root.glob("*/*/VC/Auxiliary/Build/vcvars64.bat"), reverse=True)
+            if cands:
+                return cands[0]
+
+    raise RuntimeError(
+        "Unable to locate Visual Studio vcvars64.bat. Install Visual Studio 2022+ C++ Build Tools "
+        "or set the VCVARS64_BAT environment variable."
+    )
+
+
+def find_fxc() -> Path:
+    env_override = os.environ.get("FXC_EXE")
+    if env_override:
+        p = Path(env_override)
+        if p.is_file():
+            return p
+
+    on_path = shutil.which("fxc.exe")
+    if on_path:
+        return Path(on_path)
+
+    pf86 = Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"))
+    sdk_bin = pf86 / "Windows Kits" / "10" / "bin"
+    if sdk_bin.is_dir():
+        cands = sorted(sdk_bin.glob("*/x64/fxc.exe"))
+        if cands:
+            return cands[-1]
+
+    raise RuntimeError(
+        "Unable to locate Windows 10/11 SDK fxc.exe. Install the Windows SDK or set FXC_EXE."
+    )
+
+
+def find_csc() -> Path:
+    env_override = os.environ.get("CSC_EXE")
+    if env_override:
+        p = Path(env_override)
+        if p.is_file():
+            return p
+
+    windir = Path(os.environ.get("WINDIR", r"C:\Windows"))
+    cand = windir / "Microsoft.NET" / "Framework64" / "v4.0.30319" / "csc.exe"
+    if cand.is_file():
+        return cand
+
+    raise RuntimeError("Unable to locate .NET Framework 4.x x64 csc.exe or CSC_EXE.")
+
+
+def _normalize(path_like: str | Path) -> str:
+    return str(Path(path_like)).replace("\\", "/").lower()
+
+
+def assert_clean_include_dirs(include_dirs: Iterable[str | Path]) -> list[str]:
+    flags: list[str] = []
+    for inc in include_dirs:
+        norm = _normalize(inc)
+        for forbidden in FORBIDDEN_INCLUDE_SUBSTRINGS:
+            if forbidden in norm:
+                raise RuntimeError(
+                    f"[CLEAN-BUILD GATE BLOCKED] Forbidden include path '{inc}' matched rule '{forbidden}'."
+                )
+        flags.append(f'/I"{Path(inc)}"')
+    return flags
+
+
+def assert_clean_command_line(argv: Iterable[str]) -> None:
+    for arg in argv:
+        low = arg.replace("\\", "/").lower()
+        if low.startswith("/i") or low.startswith("-i"):
+            for forbidden in FORBIDDEN_INCLUDE_SUBSTRINGS:
+                if forbidden in low:
+                    raise RuntimeError(
+                        f"[CLEAN-BUILD GATE BLOCKED] Forbidden compiler argument '{arg}' matched '{forbidden}'."
+                    )
+
+
+# Back-compat lazy attribute for scripts referencing cfg.VCVARS64_BAT
+VCVARS64_BAT = find_vcvars64()

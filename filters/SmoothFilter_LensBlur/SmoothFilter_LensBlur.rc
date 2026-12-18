@@ -1,0 +1,57 @@
+#include "resource.h"
+#include "winres.h"
+#pragma code_page(65001)
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    IDS_STRING101 "流畅调色"
+    IDS_STRING102 "镜头模糊"
+    IDS_STRING103 "高光的形状"
+    IDS_STRING104 "模糊范围"
+    IDS_STRING105 "高光的圆度"
+    IDS_STRING106 "高光的旋转"
+    IDS_STRING107 "高光的强调"
+    IDS_STRING108 "三角形"
+    IDS_STRING109 "四边形"
+    IDS_STRING110 "五边形"
+    IDS_STRING111 "六边形"
+    IDS_STRING112 "七边形"
+    IDS_STRING113 "八边形"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    IDS_STRING101 "流畅调色"
+    IDS_STRING102 "レンズぼかし"
+    IDS_STRING103 "ハイライトの形状"
+    IDS_STRING104 "ぼかす範囲"
+    IDS_STRING105 "ハイライトの丸み"
+    IDS_STRING106 "ハイライトの回転"
+    IDS_STRING107 "ハイライトの強調"
+    IDS_STRING108 "三角形"
+    IDS_STRING109 "四角形"
+    IDS_STRING110 "五角形"
+    IDS_STRING111 "六角形"
+    IDS_STRING112 "七角形"
+    IDS_STRING113 "八角形"
+END
+
+LANGUAGE LANG_ENGLISH, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    IDS_STRING101 "Smooth Blur"
+    IDS_STRING102 "Lens Blur"
+    IDS_STRING103 "Highlight shape"
+    IDS_STRING104 "Strength"
+    IDS_STRING105 "Highlight roundness"
+    IDS_STRING106 "Highlight angle"
+    IDS_STRING107 "Highlight intensity"
+    IDS_STRING108 "Triangle"
+    IDS_STRING109 "Quadrilateral"
+    IDS_STRING110 "Pentagon"
+    IDS_STRING111 "Hexagon"
+    IDS_STRING112 "Heptagon"
+    IDS_STRING113 "Octagon"
+END

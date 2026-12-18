@@ -1,0 +1,42 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    101 "Smooth Sharpen"
+    102 "Unsharp mask"
+    103 "Radius"
+    104 "Strength"
+    105 "Threshold"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズシャープ"
+    102 "アンシャープマスク"
+    103 "半径"
+    104 "強さ"
+    105 "閾値"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅锐化"
+    102 "取消锐化蒙版"
+    103 "半径"
+    104 "强度"
+    105 "临界值"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢銳化"
+    102 "USM銳化"
+    103 "半徑"
+    104 "強度"
+    105 "閾值"
+END

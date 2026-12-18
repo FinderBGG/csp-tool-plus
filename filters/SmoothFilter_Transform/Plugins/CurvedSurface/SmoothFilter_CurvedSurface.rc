@@ -1,0 +1,74 @@
+#include "winres.h"
+#pragma code_page(65001)
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅变换"
+    102 "曲面投影"
+    110 "量"
+    111 "方式"
+    112 "方向"
+    113 "中心点"
+    114 "范围"
+    115 "半径"
+    116 "扁率"
+    120 "球面"
+    121 "圆柱"
+    122 "应用到全体"
+    123 "指定大小（使用半径、扁率）"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢變形"
+    102 "曲面投影"
+    110 "量"
+    111 "方式"
+    112 "方向"
+    113 "中心點"
+    114 "範圍"
+    115 "半徑"
+    116 "扁平率"
+    120 "球面"
+    121 "圓柱"
+    122 "套用至整體"
+    123 "指定尺寸（使用半徑、扁平率）"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズ変形"
+    102 "曲面投影"
+    110 "量"
+    111 "方式"
+    112 "向き"
+    113 "中心点"
+    114 "範囲"
+    115 "半径"
+    116 "扁平率"
+    120 "球面"
+    121 "円柱"
+    122 "全体に適用"
+    123 "サイズを指定(半径, 扁平率 を使用)"
+END
+
+LANGUAGE LANG_ENGLISH, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    101 "Smooth Distort"
+    102 "Curved surface"
+    110 "Strength"
+    111 "Method"
+    112 "Angle"
+    113 "Center"
+    114 "Area"
+    115 "Radius"
+    116 "Shape"
+    120 "Sphere"
+    121 "Cylinder"
+    122 "Entire selection"
+    123 "Specify area (use Radius and Shape)"
+END

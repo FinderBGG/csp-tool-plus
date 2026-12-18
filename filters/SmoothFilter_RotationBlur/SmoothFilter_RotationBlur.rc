@@ -1,0 +1,48 @@
+#include "resource.h"
+#include "winres.h"
+#pragma code_page(65001)
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    IDS_STRING101 "流畅调色"
+    IDS_STRING102 "旋转模糊"
+    IDS_STRING103 "模糊量"
+    IDS_STRING104 "模糊方向"
+    IDS_STRING105 "椭圆的长宽比"
+    IDS_STRING106 "椭圆的斜率"
+    IDS_STRING107 "椭圆的中心"
+    IDS_STRING108 "顺时针旋转"
+    IDS_STRING109 "逆时针旋转"
+    IDS_STRING110 "两个方向"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    IDS_STRING101 "流畅调色"
+    IDS_STRING102 "回転ぼかし"
+    IDS_STRING103 "ぼかす量"
+    IDS_STRING104 "ぼかす方向"
+    IDS_STRING105 "楕円の縦横比"
+    IDS_STRING106 "楕円の傾き"
+    IDS_STRING107 "楕円の中心"
+    IDS_STRING108 "右回転"
+    IDS_STRING109 "左回転"
+    IDS_STRING110 "両方"
+END
+
+LANGUAGE LANG_ENGLISH, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    IDS_STRING101 "Smooth Blur"
+    IDS_STRING102 "Spin Blur"
+    IDS_STRING103 "Blur"
+    IDS_STRING104 "Direction"
+    IDS_STRING105 "Ratio"
+    IDS_STRING106 "Angle"
+    IDS_STRING107 "Center"
+    IDS_STRING108 "Clockwise"
+    IDS_STRING109 "Counterclockwise"
+    IDS_STRING110 "Both Directions"
+END

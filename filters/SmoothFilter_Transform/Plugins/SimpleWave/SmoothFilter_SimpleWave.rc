@@ -1,0 +1,42 @@
+#include "winres.h"
+#pragma code_page(65001)
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅变换"
+    102 "波"
+    110 "方向"
+    111 "振幅"
+    112 "波的数量"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢變形"
+    102 "波"
+    110 "方向"
+    111 "振幅"
+    112 "波數"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズ変形"
+    102 "波"
+    110 "向き"
+    111 "振幅"
+    112 "波の数"
+END
+
+LANGUAGE LANG_ENGLISH, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    101 "Smooth Distort"
+    102 "ZigZag"
+    110 "Angle"
+    111 "Wave height"
+    112 "Number of waves"
+END

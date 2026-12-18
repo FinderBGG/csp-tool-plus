@@ -1,0 +1,54 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    101 "Smooth Render"
+    102 "Perlin noise"
+    103 "Scale"
+    104 "Amplitude"
+    105 "Attenuation"
+    106 "Repetition"
+    107 "Offset X"
+    108 "Offset Y"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズ描画"
+    102 "パーリンノイズ"
+    103 "スケール"
+    104 "振幅"
+    105 "減衰"
+    106 "繰り返し"
+    107 "オフセットX"
+    108 "オフセットY"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅描画"
+    102 "柏林噪声"
+    103 "缩放比例"
+    104 "振幅"
+    105 "衰减"
+    106 "重复"
+    107 "偏移 X"
+    108 "偏移 Y"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢描繪"
+    102 "柏林雜訊"
+    103 "縮放比例"
+    104 "振幅"
+    105 "衰減"
+    106 "反復"
+    107 "偏置X"
+    108 "偏置Y"
+END

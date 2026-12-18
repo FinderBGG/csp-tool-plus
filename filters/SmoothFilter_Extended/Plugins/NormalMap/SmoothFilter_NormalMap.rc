@@ -1,0 +1,46 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    100 "Smooth Effect"
+    101 "Normal map"
+    200 "Strength"
+    300 "Y orientation"
+    301 "Y up (CLIP STUDIO 3D standard format)"
+    302 "Y down"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    100 "スムーズ効果"
+    101 "法線マップ"
+    200 "強さ"
+    300 "Y方向形式"
+    301 "Yアップ(CLIP STUDIO 3D標準形式)"
+    302 "Yダウン"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    100 "流畅效果"
+    101 "法线映射"
+    200 "强度"
+    300 "Y方向格式"
+    301 "Y Up（CLIP STUDIO 3D标准格式）"
+    302 "Y Down"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    100 "流暢效果"
+    101 "法線貼圖"
+    200 "強度"
+    300 "Y方向格式"
+    301 "Y凸起(CLIP STUDIO 3D標準格式)"
+    302 "Y凹陷"
+END

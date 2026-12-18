@@ -1,0 +1,70 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    101 "Smooth Blur"
+    102 "Motion Blur"
+    103 "Preview"
+    104 "Blur Direction"
+    105 "Blur Method"
+    106 "Both Directions"
+    107 "Forward"
+    108 "Backward"
+    109 "Smoothing"
+    110 "Box"
+    111 "Blur Distance"
+    112 "Blur Angle"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズぼかし"
+    102 "モーションブラー"
+    103 "プレビュー"
+    104 "ぼかす方向"
+    105 "ぼかす方法"
+    106 "前後"
+    107 "前"
+    108 "後"
+    109 "スムージング"
+    110 "平均"
+    111 "移動距離"
+    112 "角度"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅模糊"
+    102 "动态模糊"
+    103 "预览"
+    104 "模糊方向"
+    105 "模糊算法"
+    106 "前后"
+    107 "向前"
+    108 "向后"
+    109 "平滑"
+    110 "快速均值"
+    111 "模糊距离"
+    112 "模糊角度"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢模糊"
+    102 "動態模糊"
+    103 "預覽"
+    104 "模糊方向"
+    105 "模糊演算法"
+    106 "前後"
+    107 "向前"
+    108 "向後"
+    109 "平滑"
+    110 "快速均值"
+    111 "模糊距離"
+    112 "模糊角度"
+END

@@ -1,0 +1,90 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    100 "Smooth Effect"
+    101 "Retro film"
+    300 "Intensity"
+    500 "Center of chromatic aberration"
+    600 "Noise strength"
+    700 "Effect"
+    701 "None"
+    702 "Sepia"
+    703 "Light leak (slant)"
+    704 "Light leak (all)"
+    705 "Sepia + Light leak (slant)"
+    706 "Sepia + Light leak (all)"
+    800 "Preset"
+    801 "Vintage"
+    802 "Modern"
+    803 "Warm"
+    804 "None"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    100 "スムーズ効果"
+    101 "フィルム"
+    300 "色収差(色ずれ)の強さ"
+    500 "色収差(色ずれ)の中心"
+    600 "ノイズの強さ"
+    700 "エフェクトの種類"
+    701 "なし"
+    702 "セピア調"
+    703 "感光(斜め)"
+    704 "感光(全体)"
+    705 "セピア調 + 感光(斜め)"
+    706 "セピア調 + 感光(全体)"
+    800 "プリセット"
+    801 "ヴィンテージ"
+    802 "モダン"
+    803 "ウォーム"
+    804 "なし"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    100 "流畅效果"
+    101 "胶片"
+    300 "色差（色偏）的强度"
+    500 "色差（色偏）的中心"
+    600 "杂色强度"
+    700 "效果类型"
+    701 "无"
+    702 "棕褐色色调"
+    703 "感光（倾斜）"
+    704 "感光（整体）"
+    705 "棕褐色色调 + 感光（倾斜）"
+    706 "棕褐色色调 + 感光（整体）"
+    800 "预设"
+    801 "复古"
+    802 "现代"
+    803 "暖色"
+    804 "无"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    100 "流暢效果"
+    101 "相片"
+    300 "色收差(色板錯位)的強度"
+    500 "色收差(色板錯位)的中心"
+    600 "雜訊的強度"
+    700 "特效的類型"
+    701 "無"
+    702 "復古照片"
+    703 "漏光(傾斜)"
+    704 "漏光(整體)"
+    705 "復古照片+漏光(傾斜)"
+    706 "復古照片+漏光(整體)"
+    800 "預設"
+    801 "古典"
+    802 "摩登"
+    803 "溫暖"
+    804 "無"
+END

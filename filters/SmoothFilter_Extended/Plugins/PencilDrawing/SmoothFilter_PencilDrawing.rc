@@ -1,0 +1,54 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    101 "Smooth Effect"
+    102 "Pencil drawing"
+    201 "Show outline"
+    301 "Show hatching "
+    302 "Hatching size"
+    303 "Hatching roughness"
+    304 "Hatching angle"
+    305 "Grayscale output"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズ効果"
+    102 "えんぴつ調"
+    201 "輪郭線を表示"
+    301 "ハッチングを表示"
+    302 "ハッチングの大きさ"
+    303 "ハッチングの粗さ"
+    304 "ハッチングの角度"
+    305 "ハッチングをグレースケールで出力"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅效果"
+    102 "铅笔画风格"
+    201 "显示轮廓线"
+    301 "显示排线"
+    302 "排线的粗细"
+    303 "排线的粗糙程度"
+    304 "排线的角度"
+    305 "以灰度生成排线"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢效果"
+    102 "鉛筆風"
+    201 "顯示輪廓線"
+    301 "顯示排線"
+    302 "排線的粗細"
+    303 "排線的粗糙度"
+    304 "排線的角度"
+    305 "以灰階輸出排線"
+END

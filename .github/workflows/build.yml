@@ -1,0 +1,47 @@
+name: Build, Audit & Package (Windows x64)
+
+on:
+  push:
+    branches: [ main ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Release version tag (YYwWWa format, e.g. 26w51c)'
+        required: false
+        default: '26w51c'
+
+jobs:
+  build-and-audit:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install Python build dependencies
+        run: python -m pip install --upgrade pip -r requirements.txt
+
+      - name: Run full clean build, 5-gate audit & installer tests
+        shell: pwsh
+        run: |
+          $ver = "${{ github.event.inputs.version }}"
+          if (-not $ver) { $ver = "26w51c" }
+          python build_all.py --version $ver --skip-gpu-tests
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: csp-tool-plus-windows-x64
+          path: |
+            out/release/CSP Tool PLUS-*-Setup.exe
+            out/release/SHA256SUMS.txt
+            out/release/manifest.json
+            out/zero_upstream_audit_report.json
+          retention-days: 30

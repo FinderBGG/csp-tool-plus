@@ -1,0 +1,46 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    100 "Smooth Effect"
+    101 "Noise"
+    200 "Color Mode"
+    201 "Color"
+    202 "Gray"
+    300 "Noise strength"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    100 "スムーズ効果"
+    101 "ノイズ"
+    200 "カラーモード"
+    201 "カラー"
+    202 "グレー"
+    300 "ノイズの強さ"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    100 "流畅效果"
+    101 "杂色"
+    200 "彩色模式"
+    201 "彩色"
+    202 "灰度"
+    300 "杂色强度"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    100 "流暢效果"
+    101 "雜訊"
+    200 "彩色模式"
+    201 "彩色"
+    202 "灰色"
+    300 "雜訊的強度"
+END

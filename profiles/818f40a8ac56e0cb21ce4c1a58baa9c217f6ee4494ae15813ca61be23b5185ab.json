@@ -1,0 +1,4820 @@
+{
+  "schemaVersion": 2,
+  "profileRevision": 20,
+  "minPluginAbi": 2,
+  "maxPluginAbi": 2,
+  "generatedAt": "2026-12-09T10:27:23Z",
+  "host": {
+    "sha256": "818f40a8ac56e0cb21ce4c1a58baa9c217f6ee4494ae15813ca61be23b5185ab",
+    "codeSectionHash": "",
+    "family": "udm_pro",
+    "version": "4.0.5.0",
+    "displayName": "UDM 4.0.5",
+    "isPacked": false
+  },
+  "resources": {
+    "mainMenuHelpItemId": "0x000d0160",
+    "workTimeDurationItemId": "0x00790040",
+    "prefDialogResId": "0x00b90001",
+    "prefPopupBtnResId": "0x00b90003",
+    "aboutDialogResId": "0x000b0001",
+    "mainMenuFilterItemId": "0x000d0151"
+  },
+  "vtables": {
+    "PWPopupButton": "0x3c20268",
+    "PWEditBox": "0x3c1eef8",
+    "PWBooth": "0x3c00648",
+    "PWScrollView": "0x3c1e148",
+    "PWUXViewAdaptor": "0x3d81878",
+    "UXRootView": "0x3d81e78",
+    "UXRootViewOwnerAdaptor": "0x3d81d10",
+    "UXScrollView": "0x3d83c50",
+    "URLayerListView": "0x3ba9670",
+    "PWColorSaver": "0x3bfe050",
+    "PWColorSelectionModel": "0x3bfe068",
+    "PWColorSlider": "0x3c08660",
+    "PWSpinButton": "0x3c0ecc8",
+    "PWColorSelectionView": "0x3c14c28",
+    "PWColorSlidersView": "0x3c182c0",
+    "PWColorSliderSet": "0x3c18da8",
+    "PWColorPickerCtrl": "0x3c0dec0",
+    "PWColorPickerCircular1dAndRectangular2d": "0x3c0e348",
+    "PWColorCircleView": "0x3c15078",
+    "PWView": "0x3c1c328",
+    "PWStaticText": "0x3c1c7a0",
+    "PWListBox": "0x3c23368",
+    "URLayerOrderPropertyView": "0x3baac10",
+    "PWBrushSizeChange": "0x3c6a9f8",
+    "URCanvasNavigatorView": "0x3b866d8",
+    "URCanvasNavigatorToolBar": "0x3b86aa0",
+    "PWColorTranslation": "0x3c28140",
+    "URLayerKeywordField": "0x3ba7dd0",
+    "URClearableEditBox": "0x3ba8540"
+  },
+  "dataRefs": {
+    "commandQueryEventGlobal": {
+      "dataRva": "0x4af1520",
+      "refInsnRva": "0x18cc528",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "uiColorTableGlobal": {
+      "dataRva": "0x4af3b00",
+      "refInsnRva": "0x18fba6b",
+      "refPattern": "48 89 05 ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "frameEventGlobal": {
+      "dataRva": "0x4af0840",
+      "refInsnRva": "0x210c6a",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "prefOkPropGlobal": {
+      "dataRva": "0x4af0560",
+      "refInsnRva": "0xbdd32f",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "nativeWindowHandleGlobal": {
+      "dataRva": "0x4af7698",
+      "refInsnRva": "0x19c8f0f",
+      "refPattern": "48 8b 3d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "badgeIconGlobal": {
+      "dataRva": "0x4984d60",
+      "refInsnRva": "0x98c8d1",
+      "refPattern": "48 8b 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "mainMixCtrlGlobal": {
+      "dataRva": "0x498f168",
+      "refInsnRva": "0xac066b",
+      "refPattern": "48 8b 05 ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "propMainView": {
+      "dataRva": "0x4b1c730",
+      "refInsnRva": "0x2113183",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "propSecView": {
+      "dataRva": "0x4b1c758",
+      "refInsnRva": "0x2113265",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "propResetScroll": {
+      "dataRva": "0x4b1c1e0",
+      "refInsnRva": "0x21131e3",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomQueryMenu": {
+      "dataRva": "0x4af1580",
+      "refInsnRva": "0x1618350",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomCmdExecute": {
+      "dataRva": "0x4af14f8",
+      "refInsnRva": "0x18cc518",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomUndo": {
+      "dataRva": "0x4af0600",
+      "refInsnRva": "0x90e34",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomRedo": {
+      "dataRva": "0x4af0628",
+      "refInsnRva": "0x90df4",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomClear": {
+      "dataRva": "0x4af06c8",
+      "refInsnRva": "0x90d34",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomEditPaint": {
+      "dataRva": "0x49648f0",
+      "refInsnRva": "0x14c44",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomViewZoomIn": {
+      "dataRva": "0x496c2d0",
+      "refInsnRva": "0x19e84",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomViewZoomIn2": {
+      "dataRva": "0x4af9f00",
+      "refInsnRva": "0x99174",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomViewZoomOut": {
+      "dataRva": "0x496c2f8",
+      "refInsnRva": "0x19ea4",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomViewZoomOut2": {
+      "dataRva": "0x4af9f28",
+      "refInsnRva": "0x99194",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomViewReset": {
+      "dataRva": "0x496c398",
+      "refInsnRva": "0x19984",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomViewWholeSize": {
+      "dataRva": "0x496c370",
+      "refInsnRva": "0x19e64",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomViewPixelSize": {
+      "dataRva": "0x496c320",
+      "refInsnRva": "0x19944",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomViewFitting": {
+      "dataRva": "0x496c3c0",
+      "refInsnRva": "0x198a4",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "colorSingletonGlobal": {
+      "dataRva": "0x4ae73b0",
+      "refInsnRva": "0x167eb49",
+      "refPattern": "48 8b 05 ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "colorDialogSingletonGlobal": {
+      "dataRva": "0x4ae9920",
+      "refInsnRva": "0x16ad269",
+      "refPattern": "48 8d 05 ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvAtomMouseEnter": {
+      "dataRva": "0x4af0c60",
+      "refInsnRva": "0x1bbf94",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvAtomMouseMove": {
+      "dataRva": "0x4af0c88",
+      "refInsnRva": "0x622a64",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvAtomMouseLeave": {
+      "dataRva": "0x4af0cb0",
+      "refInsnRva": "0x1b1dc0",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvAtomMouseDown": {
+      "dataRva": "0x4af0cd8",
+      "refInsnRva": "0x192a54",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvAtomMouseDblClick": {
+      "dataRva": "0x4af0d00",
+      "refInsnRva": "0x1bbd39",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvAtomMouseUp": {
+      "dataRva": "0x4af0d28",
+      "refInsnRva": "0x1b1d90",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvAtomPenDown": {
+      "dataRva": "0x4af1628",
+      "refInsnRva": "0x60b147",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvAtomPenMove": {
+      "dataRva": "0x4af1650",
+      "refInsnRva": "0x60b1a5",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvAtomPenUp": {
+      "dataRva": "0x4af1678",
+      "refInsnRva": "0x60b203",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvAtomFocusGain": {
+      "dataRva": "0x4af39a8",
+      "refInsnRva": "0x18de189",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvAtomFocusLoss": {
+      "dataRva": "0x4af39d0",
+      "refInsnRva": "0x18f5d0a",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvColorKey0": {
+      "dataRva": "0x4ae73c0",
+      "refInsnRva": "0x888e1",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvColorKey1": {
+      "dataRva": "0x4ae73e8",
+      "refInsnRva": "0xece5c5",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvColorKey2": {
+      "dataRva": "0x4ae7410",
+      "refInsnRva": "0xece5d7",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvColorKey3": {
+      "dataRva": "0x4ae7438",
+      "refInsnRva": "0x88921",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvColorKey4": {
+      "dataRva": "0x4ae74b0",
+      "refInsnRva": "0xf08d12",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "vhsvColorKey5": {
+      "dataRva": "0x4ae7460",
+      "refInsnRva": "0x167fd8e",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "atomLayerRenderInvalidate": {
+      "dataRva": "0x4b19180",
+      "refInsnRva": "0x3ea357",
+      "refPattern": "48 8d 0d ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "canvasSizeGlobal": {
+      "dataRva": "0x4af2800",
+      "refInsnRva": "0x18f3737",
+      "refPattern": "48 8b 05 ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    },
+    "toneCurveBaseGlobal": {
+      "dataRva": "0x4af3fa0",
+      "refInsnRva": "0x1913a4b",
+      "refPattern": "48 8b 05 ?? ?? ?? ??",
+      "dispOffset": 3,
+      "insnLen": 7
+    }
+  },
+  "offsets": {
+    "PWWindow.osWin": "0x20",
+    "PWOSWindow.hwnd": "0xd0",
+    "PWEditBox.textInput": "0x240",
+    "PWMenuItem.id": "0x8",
+    "PWMenuItem.title": "0x10",
+    "PWMenuItem.mnemonic": "0x40",
+    "PWMenuItem.ellipsis": "0x78",
+    "PWMenuItem.submenu": "0xb0",
+    "PWMenu.begin": "0x8",
+    "PWMenu.end": "0x10",
+    "PWCmdParam.id": "0x8",
+    "PWString.heapPtr": "0x8",
+    "PWString.len": "0x18",
+    "PWString.cap": "0x1c",
+    "PWString.inlineBuf": "0x20",
+    "SharedControl.strongCount": "0x8",
+    "SharedControl.weakCount": "0xc",
+    "PWCanvasView.scroll": "0xf8",
+    "PWCanvasView.displayHash": "0x108",
+    "PWMixModel.docPx": "0xd8",
+    "PWScrollView.barFlags": "0x280",
+    "PWToolManager.brushSizeActive": "0x310"
+  },
+  "modules": {
+    "channelA.brushLab": {
+      "tier": "T3",
+      "verified": true,
+      "rvas": {
+        "Brush.AxisCallerReturn": "0x2019f25",
+        "Brush.FillRow": "0x2013d80",
+        "Brush.QuadCallerReturn": "0x201a09b",
+        "Brush.RenderDab": "0x2019a30",
+        "Brush.SampleTip": "0x2016540",
+        "Cancel.ControlCOL": "0x3fe5238",
+        "Cancel.ControlVtable": "0x3c5ad80",
+        "Cancel.HostCOL": "0x3fe51b8",
+        "Cancel.HostVtable": "0x3c5ad60",
+        "Cancel.OperationCOL": "0x3ff2248",
+        "Cancel.OperationVtable": "0x3c70938",
+        "Cancel.Process": "0x233bab0",
+        "Cost.Alternate": "0x2177ab0",
+        "Cost.Complete": "0x2177720",
+        "Cost.Configure": "0x2175dd0",
+        "Cost.Controller": "0xf02ec0",
+        "Cost.Copy": "0x2175d30",
+        "Cost.Job": "0x21774b0",
+        "Cost.Notify": "0x2177df0",
+        "Cost.Prepare": "0x2524680",
+        "Cost.Subtool": "0xdf8b30",
+        "Cost.Worker": "0x2519980",
+        "Document.ActiveModelVtable": "0x3c527f0",
+        "Document.CanvasOpenGLVtable": "0x3c53b30",
+        "Document.CanvasViewVtable": "0x3c53620",
+        "Document.CanvasVtable": "0x3c3a7c0",
+        "Document.CloseButtonVtable": "0x3c1cba8",
+        "Document.FactoryGlobal": "0x4b86fcc",
+        "Document.InstanceGlobal": "0x4b86f48",
+        "Document.InstanceGlobalAnchor": "0x2f5b600",
+        "Document.KeyboardGlobalAnchor": "0x18f36b0",
+        "Document.KeyboardVtable": "0x3c1ff78",
+        "Document.LayerManagerVtable": "0x3c3aac0",
+        "Document.LayerVtable": "0x3c3a8e0",
+        "Document.PWViewTypeDescriptor": "0x47a4290",
+        "Document.ProjectVtable": "0x3c762a0",
+        "Document.PropertyTableCallerAnchor": "0x1861860",
+        "Document.PropertyTableFunc1": "0x17e8f0",
+        "Document.PropertyTableFunc2": "0x279600",
+        "Document.PropertyTableInit": "0x1861140",
+        "Document.PropertyTableVtable": "0x3c1c760",
+        "Document.RegistryCb0": "0x2f5f850",
+        "Document.RegistryCb1": "0x2f5fa00",
+        "Document.ReleaseControl": "0x16b4b0",
+        "Document.RootGlobal": "0x4af2800",
+        "Document.SashVtable": "0x3c26fc8",
+        "Document.ScrollViewVtable": "0x3c1e148",
+        "Document.SharedCopy": "0x1c30a0",
+        "Document.SurfaceVtable": "0x3f3ec30",
+        "Document.TabKeyAnchor": "0x1639880",
+        "Document.TabKeyGlobal": "0x4ae5750",
+        "Document.TabKeyHolderVtable": "0x3b6d480",
+        "Document.UXAdaptorVtable": "0x3d81878",
+        "Document.UXRootVtable": "0x3d81e78",
+        "Document.UxFactoryInitAnchor": "0x2f5fa90",
+        "Document.VaultVtable": "0x3c1c318",
+        "Document.ViewInfoHolderVtable": "0x3c53a30",
+        "Document.ViewInfoKeyAnchor": "0x2110d60",
+        "Document.ViewInfoKeyValue": "0x4b1bf58",
+        "Document.ViewSlot288Func": "0x1864aa0",
+        "Document.WeakCanvasHolderTypeDescriptor": "0x4895440",
+        "Document.WeakCanvasHolderVtable": "0x3c53a10",
+        "Document.WeakLock": "0x1d7750",
+        "Document.WorkContainerVtable": "0x3bfe8a0",
+        "Document.WorkTabBarVtable": "0x3c01810",
+        "Document.WorkTabVtable": "0x3c159a8",
+        "Generator.Entry": "0x1584ee0",
+        "Generator.GenerateReturn": "0x15855a1",
+        "Generator.Helper": "0x186f330",
+        "Generator.ScaleReturn": "0x158518e",
+        "Iat.BeginPaint": "0x3b2a9e0",
+        "Iat.CallWindowProcW": "0x3b2aa28",
+        "Iat.DefWindowProcW": "0x3b2aa30",
+        "Iat.DestroyWindow": "0x3b2aa08",
+        "Iat.DispatchMessageW": "0x3b2aa90",
+        "Iat.DoDragDrop": "0x3b2bf88",
+        "Iat.EndPaint": "0x3b2a9d8",
+        "Iat.GetMessageW": "0x3b2a950",
+        "Iat.GetPropW": "0x3b2a810",
+        "Iat.GetUpdateRect": "0x3b2a830",
+        "Iat.GetUpdateRgn": "0x3b2a828",
+        "Iat.InvalidateRect": "0x3b2a9d0",
+        "Iat.MessageBoxW": "0x3b2aaa8",
+        "Iat.MoveWindow": "0x3b2a9f8",
+        "Iat.MsgWaitForMultipleObjects": "0x3b2a998",
+        "Iat.PeekMessageW": "0x3b2aa88",
+        "Iat.SendMessageTimeoutW": "0x3b2a8f8",
+        "Iat.SendMessageW": "0x3b2a988",
+        "Iat.SendNotifyMessageW": "0x3b2a948",
+        "Iat.SetCursor": "0x3b2a9c8",
+        "Iat.SetParent": "0x3b2a7c8",
+        "Iat.SetWindowPos": "0x3b2a8e8",
+        "Iat.ShowWindow": "0x3b2aa80",
+        "Iat.Sleep": "0x3b29a20",
+        "Iat.UpdateWindow": "0x3b2a9e8",
+        "Iat.WaitForSingleObject": "0x3b29a70",
+        "Iat.WaitForSingleObjectEx": "0x3b29a30",
+        "Paint.Content": "0x186eed0",
+        "Paint.ContentCallerA": "0x18851ce",
+        "Paint.ContentCallerB": "0x1885d4f",
+        "Paint.Dispatch": "0x18846b0",
+        "Paint.InvalidateDirtyReturn": "0x1899437",
+        "Paint.InvalidateFullReturn": "0x189f04d",
+        "Paint.InvalidateWrapper": "0x19d4250",
+        "Paint.InvalidateWrapperReturn": "0x19d42ad",
+        "Paint.MouseDefaultEventCaller": "0x19d2d9f",
+        "Paint.Present": "0x19c9960",
+        "Paint.PresentCaller": "0x188541c",
+        "Paint.Root": "0x1885e50",
+        "Paint.StrokePreviewCOL": "0x3fa4b28",
+        "Paint.StrokePreviewVtable": "0x3bfccc0",
+        "Paint.WindowVtable": "0x3c1d020",
+        "Preview.PropConfigureReturn": "0xf03747",
+        "Preview.PropEnqueueReturn": "0xf0376d",
+        "Preview.SubtoolConfigureReturn": "0xdf93bd",
+        "Preview.SubtoolEnqueueReturn": "0xdf93eb",
+        "Queue.CallerFunc": "0x22ce40",
+        "Queue.Cancel": "0x21773e0",
+        "Queue.CancelReturn": "0x22d1b4",
+        "Queue.Enqueue": "0x2177cb0",
+        "Queue.EnqueueReturn": "0x22d25e",
+        "Queue.ManagerCOL": "0x3fdfa40",
+        "Queue.ManagerVtable": "0x3c55fc0",
+        "Queue.Reset": "0x36c470",
+        "Queue.Start": "0x2177e60",
+        "Queue.StartAltReturn": "0x2177b4e",
+        "Queue.StartContReturn": "0x2177832",
+        "Queue.StartReturn": "0x2177d87",
+        "Queue.Sync": "0x2177080",
+        "Route.HookAxis": "0x2019680",
+        "Route.HookCursor": "0x19d4dc0",
+        "Route.HookDab": "0x1fea9b0",
+        "Route.HookEvent": "0x188a850",
+        "Route.HookFilter": "0x19fb7f0",
+        "Route.HookQuad": "0x2018ad0",
+        "Route.HookRow": "0x20131d0",
+        "Route.HookWindow": "0x19ce7e0",
+        "Route.PaintPropertyString": "0x3c265f0",
+        "Stroke.Consume": "0x27245c0",
+        "Stroke.Destructor": "0x2724490",
+        "Stroke.Initialize": "0x2724a70",
+        "Stroke.ReleaseResources": "0x2725050",
+        "Stroke.Vtable": "0x3c71c78",
+        "Stylus.DispatchPenEvent": "0x17f32f0",
+        "Stylus.GetTabletManager": "0x17f3040",
+        "Stylus.TabletPCConvertPenInfo": "0x18011a0",
+        "Stylus.TabletPCOnPointer": "0x1800be0",
+        "Stylus.WintabOnMessage": "0x17f1990",
+        "Tip.BlendScanline": "0x2a9c910",
+        "Tip.Blit": "0x196cbe0",
+        "Tip.BlitCallerReturn": "0x2321f0b",
+        "Tip.CallNewRect": "0x2323e1f",
+        "Tip.CallOldRect": "0x2323d2b",
+        "Tip.DcVtable": "0x3c229f8",
+        "Tip.Draw": "0x2321a90",
+        "Tip.DrawCallerFunc": "0x231f6f0",
+        "Tip.DrawCallerReturn": "0x231f837",
+        "Tip.Generate": "0x2323e90",
+        "Tip.ImageVtable": "0x3d5b780",
+        "Tip.InvalidateView": "0x186d1c0",
+        "Tip.ReturnNewRect": "0x2323e24",
+        "Tip.ReturnOldRect": "0x2323d30",
+        "Tip.SelfVtable": "0x3c5a960",
+        "Tip.Update": "0x2323910",
+        "Tool.AppHostGlobal": "0x4af6768",
+        "Tool.AppHostInitAnchor": "0x19a13f0",
+        "Tool.BrushToolVtable": "0x3c62460",
+        "Tool.BrushTrackingToolVtable": "0x3c5d320",
+        "Tool.CopyStampToolVtable": "0x3c6af78",
+        "Tool.ToolManagerVtable": "0x3c53388",
+        "Tool.URApplicationVtable": "0x3b7b5c0",
+        "Vram.BlockBgCompress": "0x2ae1150",
+        "Vram.BlockCompress": "0x2ae1f60",
+        "Vram.BlockEvictRaw": "0x2ae25b0",
+        "Vram.BlockSerialize": "0x2ae2770",
+        "Vram.BlockUnpin": "0x2ae2720",
+        "Vram.HookAxis": "0x2019680",
+        "Vram.HookQuad": "0x2018ad0",
+        "Vram.PinForRead": "0x2ae26c0",
+        "Vram.PinForWrite": "0x2ae1fe0",
+        "Vram.ReaderBegin": "0x2a9bd70",
+        "Vram.ReaderConstruct": "0x2a9b8a0",
+        "Vram.ReaderDestroy": "0x2a9b8f0",
+        "Vram.ReaderSeek": "0x2a9bb40",
+        "Vram.RenderDab": "0x2019a30",
+        "Vram.StrokeFlushFinish": "0x1f414b0",
+        "Vram.TileRecordClear": "0x2bc2fd0",
+        "Vram.TileRecordCompactOrFree": "0x2bc2de0",
+        "Vram.TileRecordCopyFrom": "0x2bc2a10",
+        "Vram.TileRecordDtor": "0x2bc2920",
+        "Vram.TileRecordMoveFrom": "0x2bc2b20",
+        "Vram.TileRecordResetBlock": "0x2bc3930",
+        "Paint.InvalidateCallers": [
+          "0x1899437",
+          "0x189f04d"
+        ],
+        "Queue.EnqueueReturns": [
+          "0x22ae6d",
+          "0x22d25e",
+          "0x3d9596",
+          "0xdf93eb",
+          "0xed7f7f",
+          "0xf0376d",
+          "0x123aa32",
+          "0x128abc9"
+        ]
+      },
+      "guards": [
+        {
+          "rva": "0x1885e50",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Paint.Root",
+          "pattern": "40 53 48 83 ec 20 48 8b da e8 52 4b 14 00 48 85"
+        },
+        {
+          "rva": "0x186eed0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Paint.Content",
+          "pattern": "48 89 5c 24 18 55 56 57 41 56 41 57 48 81 ec f0"
+        },
+        {
+          "rva": "0x19c9960",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Paint.Present",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8d ac"
+        },
+        {
+          "rva": "0x1584ee0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Generator.Entry",
+          "pattern": "48 89 5c 24 18 55 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x2177cb0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Queue.Enqueue",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 18 48 89 54 24 10 56"
+        },
+        {
+          "rva": "0x2177e60",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Queue.Start",
+          "pattern": "40 55 53 56 57 41 54 41 56 41 57 48 8d 6c 24 a0"
+        },
+        {
+          "rva": "0x21773e0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Queue.Cancel",
+          "pattern": "48 89 5c 24 20 48 89 54 24 10 48 89 4c 24 08 57"
+        },
+        {
+          "rva": "0x2177080",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Queue.Sync",
+          "pattern": "48 89 54 24 10 55 53 56 57 41 56 41 57 48 8d 6c"
+        },
+        {
+          "rva": "0xf02ec0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Cost.Controller",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8d ac"
+        },
+        {
+          "rva": "0x2175dd0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Cost.Configure",
+          "pattern": "48 89 5c 24 20 55 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x2524680",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Cost.Prepare",
+          "pattern": "48 8b c4 48 89 58 08 55 56 57 41 54 41 55 41 56"
+        },
+        {
+          "rva": "0x21774b0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Cost.Job",
+          "pattern": "48 89 5c 24 08 55 56 57 41 56 41 57 48 8b ec 48"
+        },
+        {
+          "rva": "0x2519980",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Cost.Worker",
+          "pattern": "48 89 5c 24 08 48 89 74 24 20 48 89 54 24 10 55"
+        },
+        {
+          "rva": "0x2177720",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Cost.Complete",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 60 48"
+        },
+        {
+          "rva": "0x2177ab0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Cost.Alternate",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 30 48"
+        },
+        {
+          "rva": "0x2177df0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Cost.Notify",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 60 48 8b da 48 8b f9"
+        },
+        {
+          "rva": "0x2175d30",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Cost.Copy",
+          "pattern": "48 89 5c 24 08 48 89 54 24 10 57 48 83 ec 50 48"
+        },
+        {
+          "rva": "0xdf8b30",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Cost.Subtool",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8d ac"
+        },
+        {
+          "rva": "0x2321a90",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Tip.Draw",
+          "pattern": "48 8b c4 55 53 56 57 41 54 41 55 41 56 41 57 48"
+        },
+        {
+          "rva": "0x2323e90",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Tip.Generate",
+          "pattern": "48 8b c4 48 89 58 18 55 56 57 41 54 41 55 41 56"
+        },
+        {
+          "rva": "0x196cbe0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Tip.Blit",
+          "pattern": "48 89 6c 24 10 48 89 74 24 18 57 41 54 41 55 41"
+        },
+        {
+          "rva": "0x186d1c0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Tip.InvalidateView",
+          "pattern": "48 89 5c 24 18 57 48 81 ec 80 00 00 00 48 8b 05"
+        },
+        {
+          "rva": "0x27245c0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Stroke.Consume",
+          "pattern": "40 55 53 41 55 41 57 48 8d 6c 24 c1 48 81 ec f8"
+        },
+        {
+          "rva": "0x2725050",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Stroke.ReleaseResources",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 20 0f 57 c0 48 8b fa"
+        },
+        {
+          "rva": "0x1800be0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Stylus.TabletPCOnPointer",
+          "pattern": "40 55 53 56 57 41 54 41 57 48 8d ac 24 58 ff ff"
+        },
+        {
+          "rva": "0x17f1990",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Stylus.WintabOnMessage",
+          "pattern": "48 89 5c 24 10 55 56 57 48 8d 6c 24 d0 48 81 ec"
+        },
+        {
+          "rva": "0x2ae26c0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.PinForRead",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 30 8b fa 48 8b d9 48"
+        },
+        {
+          "rva": "0x2ae1fe0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.PinForWrite",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 48 89 54 24 10 55"
+        },
+        {
+          "rva": "0x2bc2a10",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.TileRecordCopyFrom",
+          "pattern": "48 89 6c 24 18 48 89 74 24 20 41 56 48 83 ec 30"
+        },
+        {
+          "rva": "0x2bc2b20",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.TileRecordMoveFrom",
+          "pattern": "40 53 48 83 ec 30 8b 42 08 48 8d 5a 38 89 41 08"
+        },
+        {
+          "rva": "0x2ae1f60",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.BlockCompress",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 30 8b fa 48 8b d9 48"
+        },
+        {
+          "rva": "0x2ae25b0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.BlockEvictRaw",
+          "pattern": "40 57 48 83 ec 40 48 8b 11 48 8b f9 48 85 d2 0f"
+        },
+        {
+          "rva": "0x2ae1150",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.BlockBgCompress",
+          "pattern": "48 85 d2 0f 84 92 07 00 00 48 89 5c 24 08 48 89"
+        },
+        {
+          "rva": "0x2bc2920",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.TileRecordDtor",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20 48"
+        },
+        {
+          "rva": "0x2bc2de0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.TileRecordCompactOrFree",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 30 8b"
+        },
+        {
+          "rva": "0x2bc2fd0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.TileRecordClear",
+          "pattern": "40 57 48 83 ec 30 48 8b f9 48 83 c1 38 48 83 39"
+        },
+        {
+          "rva": "0x2bc3930",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.TileRecordResetBlock",
+          "pattern": "48 83 ec 38 0f 57 c0 48 8d 54 24 20 48 83 c1 38"
+        },
+        {
+          "rva": "0x2ae2770",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.BlockSerialize",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 48 89 4c 24 08 55"
+        },
+        {
+          "rva": "0x1f414b0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.StrokeFlushFinish",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 48"
+        },
+        {
+          "rva": "0x2019a30",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Vram.RenderDab",
+          "pattern": "48 8b c4 48 89 58 10 55 56 57 41 56 41 57 48 8d"
+        },
+        {
+          "rva": "0x2019680",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Route.HookAxis",
+          "pattern": "48 8b c4 48 89 58 10 48 89 70 18 48 89 78 20 55",
+          "chained": true
+        },
+        {
+          "rva": "0x2018ad0",
+          "kind": "prologue",
+          "access": "write",
+          "symbol": "Route.HookQuad",
+          "pattern": "48 8b c4 48 89 58 10 48 89 70 18 48 89 78 20 55",
+          "chained": true
+        },
+        {
+          "rva": "0x2ae2720",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Vram.BlockUnpin",
+          "pattern": "40 53 48 83 ec 30 48 8b d9 48 8b 11 48 85 d2 74"
+        },
+        {
+          "rva": "0x2a9b8a0",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Vram.ReaderConstruct",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 20 48 8d 05 87 ff 2b"
+        },
+        {
+          "rva": "0x2a9bd70",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Vram.ReaderBegin",
+          "pattern": "48 89 5c 24 20 56 48 83 ec 60 48 8b 05 37 48 d0"
+        },
+        {
+          "rva": "0x2a9bb40",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Vram.ReaderSeek",
+          "pattern": "48 83 ec 38 4c 8b d1 48 8d 41 28 48 89 44 24 28"
+        },
+        {
+          "rva": "0x2a9b8f0",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Vram.ReaderDestroy",
+          "pattern": "40 53 48 83 ec 20 48 8b d9 48 8d 05 38 ff 2b 01"
+        },
+        {
+          "rva": "0x18011a0",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Stylus.TabletPCConvertPenInfo",
+          "pattern": "48 8b c4 48 89 58 08 48 89 70 10 48 89 78 20 55"
+        },
+        {
+          "rva": "0x17f3040",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Stylus.GetTabletManager",
+          "pattern": "48 8b 05 11 c6 2f 03 c3 cc cc cc cc cc cc cc cc"
+        },
+        {
+          "rva": "0x17f32f0",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Stylus.DispatchPenEvent",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 20 8b 02 48 8b fa 48"
+        },
+        {
+          "rva": "0x1c30a0",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Document.SharedCopy",
+          "pattern": "48 8b 02 48 89 01 4c 8b 42 08 4c 89 41 08 4d 85"
+        },
+        {
+          "rva": "0x16b4b0",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Document.ReleaseControl",
+          "pattern": "40 53 48 83 ec 20 48 8b 19 48 85 db 74 37"
+        },
+        {
+          "rva": "0x1d7750",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Document.WeakLock",
+          "pattern": "45 33 d2 4c 8b c9 4c 89 12 4c 8b 41 08 4c 89 42"
+        },
+        {
+          "rva": "0x233bab0",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Cancel.Process",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 55 56 57 41 54 41"
+        },
+        {
+          "rva": "0x2724a70",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Stroke.Initialize",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 57 48 81 ec b0 00"
+        },
+        {
+          "rva": "0x2724490",
+          "kind": "prologue",
+          "access": "call",
+          "symbol": "Stroke.Destructor",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18 57"
+        },
+        {
+          "rva": "0x18f3726",
+          "kind": "dataRef",
+          "symbol": "Document.RootGlobal",
+          "pattern": "4c 3b 35 ?? ?? ?? ??",
+          "dispOffset": 3,
+          "insnLen": 7,
+          "expectedTargetRva": "0x4af2800"
+        },
+        {
+          "rva": "0x2f5b660",
+          "kind": "dataRef",
+          "symbol": "Document.InstanceGlobal",
+          "pattern": "48 8b 15 ?? ?? ?? ??",
+          "dispOffset": 3,
+          "insnLen": 7,
+          "expectedTargetRva": "0x4b86f48"
+        },
+        {
+          "rva": "0x2f5fb1d",
+          "kind": "dataRef",
+          "symbol": "Document.FactoryGlobal",
+          "pattern": "89 05 ?? ?? ?? ??",
+          "dispOffset": 2,
+          "insnLen": 6,
+          "expectedTargetRva": "0x4b86fcc"
+        },
+        {
+          "rva": "0x1639a55",
+          "kind": "dataRef",
+          "symbol": "Document.TabKeyGlobal",
+          "pattern": "48 8d 0d ?? ?? ?? ??",
+          "dispOffset": 3,
+          "insnLen": 7,
+          "expectedTargetRva": "0x4ae5758"
+        },
+        {
+          "rva": "0x2110e05",
+          "kind": "dataRef",
+          "symbol": "Document.ViewInfoKeyValue",
+          "pattern": "48 8d 0d ?? ?? ?? ??",
+          "dispOffset": 3,
+          "insnLen": 7,
+          "expectedTargetRva": "0x4b1bf38"
+        },
+        {
+          "rva": "0x19a141f",
+          "kind": "dataRef",
+          "symbol": "Tool.AppHostGlobal",
+          "pattern": "48 83 3d ?? ?? ?? ?? 00",
+          "dispOffset": 3,
+          "insnLen": 8,
+          "expectedTargetRva": "0x4af6768"
+        },
+        {
+          "rva": "0x2323d2b",
+          "kind": "callSite",
+          "symbol": "Tip.CallOldRect",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x186d1c0"
+        },
+        {
+          "rva": "0x2323e1f",
+          "kind": "callSite",
+          "symbol": "Tip.CallNewRect",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x186d1c0"
+        },
+        {
+          "rva": "0x1864aa0",
+          "kind": "offsetInsn",
+          "pattern": "48 8b 89 b0 01 00 00",
+          "dispOffset": 3,
+          "dispSize": 4,
+          "expectedDisp": "0x1b0",
+          "symbol": "Document.ViewSlot288Func"
+        },
+        {
+          "rva": "0x279603",
+          "kind": "offsetInsn",
+          "pattern": "ff a0 88 02 00 00",
+          "dispOffset": 2,
+          "dispSize": 4,
+          "expectedDisp": "0x288",
+          "symbol": "Document.PropertyTableFunc2"
+        },
+        {
+          "rva": "0x19c99cc",
+          "kind": "offsetInsn",
+          "pattern": "48 8b 8e d0 00 00 00",
+          "dispOffset": 3,
+          "dispSize": 4,
+          "expectedDisp": "0xd0",
+          "symbol": "Paint.Present"
+        },
+        {
+          "rva": "0x2bc293c",
+          "kind": "offsetInsn",
+          "pattern": "8b 41 28",
+          "dispOffset": 2,
+          "dispSize": 1,
+          "expectedDisp": "0x28",
+          "symbol": "Vram.TileRecordDtor"
+        }
+      ],
+      "constants": {
+        "imageSize": 85229568,
+        "timeDateStamp": 1774325288,
+        "textBegin": 4096,
+        "textEnd": 62031872,
+        "textVirtualEnd": 62031612,
+        "rdataBegin": 62033920,
+        "rdataEnd": 74842094,
+        "hostVersion": "4.0.5.0"
+      }
+    },
+    "channelA.core": {
+      "tier": "T2",
+      "verified": true,
+      "rvas": {
+        "CSPHelper_Entrance": "0x359a20",
+        "CSPInfo_CanvasSize": "0x4af2800",
+        "CSPInfo_NativeWindowHandle": "0x4af7698",
+        "CSPInfo_UIColorTable": "0x4af3b00",
+        "ColorBalanceLayer_Dialog_Func": "0x63be40",
+        "ColorBalance_BeforeDraw_Func": "0x63ce40",
+        "ColorBalance_Dialog_Func": "0x63c430",
+        "ColorBalance_OnParamChange_Func": "0x640200",
+        "ColorBalance_SkipTimer2": "0x63ce5a",
+        "CspVersion": "0x50e2574",
+        "HSV_SkipTimer": "0x23a5158",
+        "LayerObject_Base": "0x4af2800",
+        "LayerObject_CreateLayer_Func": "0x4fd9f0",
+        "LayerObject_Duplicate_Func": "0x4fc050",
+        "LayerObject_GetMenuFuncParam2_Func": "0x282ee40",
+        "LayerObject_MergeDownPatchAddr": "0x2471bc4",
+        "LayerObject_MergeDown_Func": "0x503e70",
+        "LayerObject_MergeSelect_Func": "0x504080",
+        "LayerObject_MoveDown_Func": "0x56cdb0",
+        "LayerObject_MoveUp_Func": "0x56d3c0",
+        "LayerObject_ReleaseMenuFuncParam2_Func": "0x282ee70",
+        "LayerObject_SelectThisLayer_Func": "0x524280",
+        "TimeLapseExport_Func": "0xe47680",
+        "TimerAddrs": [
+          "0x3a61c4",
+          "0x63bdb4",
+          "0xa1370d",
+          "0xbcb919",
+          "0xe5bfcd",
+          "0x23a4a0b"
+        ],
+        "ToneCurveLayer_Dialog_Func": "0xe5c0f0",
+        "ToneCurve_BaseAddr": "0x4af3fa0",
+        "ToneCurve_BeforeDraw_Func": "0xe5df60",
+        "ToneCurve_Dialog_Func": "0xe5c400",
+        "ToneCurve_OnParamChange_Func": "0x16cd580",
+        "ToneCurve_PatchAddr1": "0xe5e0d3",
+        "ToneCurve_PatchAddr2": "0xe5e113",
+        "ToneCurve_PatchAddr3": "0xe5e0e1",
+        "ToneCurve_PatchAddr4": "0xe5d9c3",
+        "ToneCurve_UpdatFunc": "0xe5d830",
+        "UDMPluginUnlockAddrVec": [
+          "0x2331d97",
+          "0x23323e7"
+        ]
+      },
+      "guards": [
+        {
+          "rva": "0x18f3737",
+          "kind": "dataRef",
+          "pattern": "48 8b 05 ?? ?? ?? ??",
+          "dispOffset": 3,
+          "insnLen": 7,
+          "expectedTargetRva": "0x4af2800"
+        },
+        {
+          "rva": "0x1913a4b",
+          "kind": "dataRef",
+          "pattern": "48 8b 05 ?? ?? ?? ??",
+          "dispOffset": 3,
+          "insnLen": 7,
+          "expectedTargetRva": "0x4af3fa0"
+        },
+        {
+          "rva": "0x18fb8d9",
+          "kind": "dataRef",
+          "pattern": "48 8b 05 ?? ?? ?? ??",
+          "dispOffset": 3,
+          "insnLen": 7,
+          "expectedTargetRva": "0x4af3b00"
+        },
+        {
+          "rva": "0x19c89b0",
+          "kind": "dataRef",
+          "pattern": "48 83 3d ?? ?? ?? ?? 00",
+          "dispOffset": 3,
+          "insnLen": 8,
+          "expectedTargetRva": "0x4af7698"
+        },
+        {
+          "rva": "0x282ee40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8d 05 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x282ee70",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8d 05 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x56cdb0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 41 56 41 57"
+        },
+        {
+          "rva": "0x56d3c0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 41 56 41 57"
+        },
+        {
+          "rva": "0x503e70",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 55 53 56 57 41 56 48 8d ac 24 60 ff ff ff"
+        },
+        {
+          "rva": "0x504080",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x4fc050",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 7c 24 18 55 48 8d 6c 24 a0"
+        },
+        {
+          "rva": "0x4fd9f0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 7c 24 18 55 48 8d 6c 24 80"
+        },
+        {
+          "rva": "0x524280",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 41 54 41 55"
+        },
+        {
+          "rva": "0xe47680",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 48 89 7c 24 20 55 48 8d ac 24 30 fd ff ff"
+        },
+        {
+          "rva": "0x359a20",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 81 ec a8 00 00 00 48 8b 05 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x63ce40",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 53 48 83 ec 20 48 8b d9 48 8b ca"
+        },
+        {
+          "rva": "0x63c430",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 55 56 57 41 56 41 57"
+        },
+        {
+          "rva": "0x63be40",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 20 55 56 57 41 54 41 55"
+        },
+        {
+          "rva": "0x640200",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 60"
+        },
+        {
+          "rva": "0xe5df60",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 55 56 57 b8 30 31 00 00"
+        },
+        {
+          "rva": "0xe5d830",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 b8 a0 10 00 00"
+        },
+        {
+          "rva": "0x16cd580",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 18 48 89 54 24 10"
+        },
+        {
+          "rva": "0xe5c400",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 20 55 56 57 41 54 41 55"
+        },
+        {
+          "rva": "0xe5c0f0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x2471bc4",
+          "kind": "patchSite",
+          "pattern": "e8 ?? ?? ?? ?? 8b d8 48"
+        },
+        {
+          "rva": "0x2471bc4",
+          "kind": "callSite",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x1860220"
+        },
+        {
+          "rva": "0x63ce5a",
+          "kind": "patchSite",
+          "pattern": "74 ?? 48 8d 4b 60 ba ae 5b 01 00 e8"
+        },
+        {
+          "rva": "0xe5e0d3",
+          "kind": "patchSite",
+          "pattern": "bf 01 00 00 00 8b cd e8 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0xe5e113",
+          "kind": "patchSite",
+          "pattern": "74 ?? 48 8b cb e8 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0xe5e0e1",
+          "kind": "patchSite",
+          "pattern": "0f 84 ?? ?? ?? ?? e8 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0xe5d9c3",
+          "kind": "patchSite",
+          "pattern": "0f 84 ?? ?? ?? ?? 48 8d"
+        },
+        {
+          "rva": "0x3a61c4",
+          "kind": "patchSite",
+          "pattern": "8b 15 ?? ?? ?? ?? 48 8d"
+        },
+        {
+          "rva": "0x63bdb4",
+          "kind": "patchSite",
+          "pattern": "8b 15 ?? ?? ?? ?? 48 8d"
+        },
+        {
+          "rva": "0xa1370d",
+          "kind": "patchSite",
+          "pattern": "8b 15 ?? ?? ?? ?? 48 8d"
+        },
+        {
+          "rva": "0xbcb919",
+          "kind": "patchSite",
+          "pattern": "8b 15 ?? ?? ?? ?? 48 8d"
+        },
+        {
+          "rva": "0xe5bfcd",
+          "kind": "patchSite",
+          "pattern": "8b 15 ?? ?? ?? ?? 48 8d"
+        },
+        {
+          "rva": "0x23a4a0b",
+          "kind": "patchSite",
+          "pattern": "8b 15 ?? ?? ?? ?? 48 8d"
+        },
+        {
+          "rva": "0x23a5158",
+          "kind": "patchSite",
+          "pattern": "0f 8d ?? ?? ?? ?? 83 bb e8 00 00 00 00"
+        },
+        {
+          "rva": "0x2331d97",
+          "kind": "patchSite",
+          "pattern": "0f 84 68 01 00 00"
+        },
+        {
+          "rva": "0x23323e7",
+          "kind": "patchSite",
+          "pattern": "0f 84 68 01 00 00"
+        },
+        {
+          "rva": "0x63ccd4",
+          "kind": "patchSite",
+          "pattern": "8b 15 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0xe5d926",
+          "kind": "patchSite",
+          "pattern": "8b 15 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x3c059c",
+          "kind": "patchSite",
+          "pattern": "8b 15 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x3c0657",
+          "kind": "patchSite",
+          "pattern": "8b 15 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0xa163d8",
+          "kind": "patchSite",
+          "pattern": "8b 15 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0xbcb9f8",
+          "kind": "patchSite",
+          "pattern": "7d ??"
+        },
+        {
+          "rva": "0x8c69d0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x8c7650",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 55 56 57 48 8b ec 48 83 ec 40"
+        },
+        {
+          "rva": "0x3a62e0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x8b0800",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x3a60e0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 6c 24 18 48 89 74 24 20"
+        },
+        {
+          "rva": "0x8b4550",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 55 56 57 48 8d 6c 24 b9"
+        },
+        {
+          "rva": "0x3a6d30",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 53 48 83 ec 20 48 8b d9 48 8b ca"
+        },
+        {
+          "rva": "0x8b4750",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 55 57"
+        },
+        {
+          "rva": "0x1858710",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 53 55 56 57 41 56 41 57 48 83 ec 78"
+        },
+        {
+          "rva": "0x1858850",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 20 48 8b 41 08"
+        },
+        {
+          "rva": "0x3bf950",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0xbcaee0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 20 55 56 57 41 54 41 55"
+        },
+        {
+          "rva": "0xa14790",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x3c0520",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 55 56 57 48 8b ec 48 83 ec 60"
+        },
+        {
+          "rva": "0xbcb890",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 60"
+        },
+        {
+          "rva": "0xa16210",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 81 ec a0 01 00 00"
+        },
+        {
+          "rva": "0x1571370",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "4c 89 44 24 18 48 89 54 24 10 55 53"
+        },
+        {
+          "rva": "0x21165d0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 55 56 57 48 8d 6c 24 b9"
+        },
+        {
+          "rva": "0x2119b80",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 57 48 81 ec b0 00 00 00"
+        },
+        {
+          "rva": "0x210cf50",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 55 57"
+        },
+        {
+          "rva": "0xe406d0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 55 56 57 41 54 41 55"
+        },
+        {
+          "rva": "0xe3e7e0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0xe451e0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 53 48 83 ec 30 48 8b d9 e8 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0xe451b0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 53 48 83 ec 20 48 8b d9 e8 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0xe3ddd0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20"
+        },
+        {
+          "rva": "0x18debd0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20"
+        },
+        {
+          "rva": "0xe46270",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 55 48 8d ac 24 60 fd ff ff"
+        },
+        {
+          "rva": "0x236d9d0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 8b c4 48 89 58 18 55 56 57 41 54"
+        },
+        {
+          "rva": "0x236e150",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 8b c4 48 89 58 20 55 56 57 41 54"
+        },
+        {
+          "rva": "0x1da3380",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 55 41 54"
+        },
+        {
+          "rva": "0x1da3790",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 53 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x1f7f970",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 53 55 56 57 48 81 ec 98 00 00 00"
+        },
+        {
+          "rva": "0x2bc2290",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x236cf30",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 20 55 56 57 41 54 41 55"
+        },
+        {
+          "rva": "0x236a670",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 53 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x23692a0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20"
+        }
+      ],
+      "constants": {
+        "cspVersionString": "4.0.5",
+        "timelapseDialogIdDelta": -327680,
+        "aboutResourceIdBase": "0xb0000",
+        "layerCanvasRequestAbi": 2,
+        "canonicalRvas": {
+          "0x183050": "0x172680",
+          "0x183270": "0x16b4b0",
+          "0x1e1f30": "0x1c30a0",
+          "0x1f4d40": "0x1d7750",
+          "0x225d80": "0x211af0",
+          "0x410984": "0x3a5a74",
+          "0x410ff0": "0x3a60e0",
+          "0x4111c0": "0x3a62e0",
+          "0x411c50": "0x3a6d30",
+          "0x43e080": "0x3bf950",
+          "0x43ee70": "0x3c0520",
+          "0x43eee4": "0x3c059c",
+          "0x43ef86": "0x3c0657",
+          "0x6d2ba0": "0x61ac50",
+          "0x6d2ee0": "0x61af50",
+          "0x72df4e": "0x63ccd4",
+          "0x9c5e20": "0x8b0800",
+          "0x9c9fc0": "0x8b4550",
+          "0x9ca1c0": "0x8b4750",
+          "0x9dca50": "0x8c69d0",
+          "0x9dd6d0": "0x8c7650",
+          "0xa15870": "0x8f8190",
+          "0xb3b490": "0xa14790",
+          "0xb3ce80": "0xa16210",
+          "0xb3d048": "0xa163d8",
+          "0xdb52c0": "0xbcaee0",
+          "0xdb5c70": "0xbcb890",
+          "0xdb5cf1": "0xbcb919",
+          "0xdb5db9": "0xbcb9f8",
+          "0xf81dd0": "0xd6a710",
+          "0xf81f80": "0xd6a8c0",
+          "0xf83cb0": "0xd6c510",
+          "0x10c06c0": "0xe3ddd0",
+          "0x10c1180": "0xe3e7e0",
+          "0x10c3010": "0xe406d0",
+          "0x10c7ac0": "0xe451b0",
+          "0x10c7af0": "0xe451e0",
+          "0x10c8db0": "0xe46270",
+          "0x10ca1c0": "0xe47680",
+          "0x10cbee0": "0xe49380",
+          "0x10dec60": "0xe5bb00",
+          "0x10dfcd0": "0xe5cc50",
+          "0x10e0997": "0xe5d926",
+          "0x1640607": "0x12f6452",
+          "0x1640770": "0x12f65b0",
+          "0x19c8090": "0x1862470",
+          "0x19c82b0": "0x1862690",
+          "0x19c86d0": "0x1862ab0",
+          "0x19ca870": "0x1864c40",
+          "0x19ca9b0": "0x1864d80",
+          "0x19cbd40": "0x1866130",
+          "0x19cde20": "0x18682c0",
+          "0x19cdee0": "0x1868380",
+          "0x19ce1b0": "0x1868650",
+          "0x19d2b40": "0x186cfe0",
+          "0x19d37b0": "0x186dc00",
+          "0x19d5dc0": "0x1870220",
+          "0x19e2c70": "0x1831eb0",
+          "0x19e30f0": "0x18a95b0",
+          "0x19e31f0": "0x18a96b0",
+          "0x19e33f0": "0x18a98b0",
+          "0x19e66a0": "0x18582e0",
+          "0x19e6e00": "0x1857e10",
+          "0x19e6e30": "0x1857e40",
+          "0x19eaa90": "0x18a6850",
+          "0x1a06b40": "0x188eaa0",
+          "0x1a1a940": "0x1872c10",
+          "0x1a1ca70": "0x1596600",
+          "0x1a1cc00": "0x1874e80",
+          "0x1a1d1f0": "0x1875470",
+          "0x1a23820": "0x1858710",
+          "0x1a23960": "0x1858850",
+          "0x1a24920": "0x1860a80",
+          "0x1a24980": "0x1860ae0",
+          "0x1a24ab0": "0x1860c10",
+          "0x1a24b40": "0x1860ca0",
+          "0x1a24b80": "0x1860ce0",
+          "0x1a24cb0": "0x1860e10",
+          "0x1a3ac10": "0x18cb2e0",
+          "0x1a3ba90": "0x18cc120",
+          "0x1a3bcb0": "0x18cc340",
+          "0x1a3bdf0": "0x18cc480",
+          "0x1a3be80": "0x18cc510",
+          "0x1a3bf30": "0x18cc5c0",
+          "0x1a3c150": "0x18cc7e0",
+          "0x1a3c6c0": "0x18ccd50",
+          "0x1a3c9b0": "0x18cd040",
+          "0x1a42370": "0x18d2b60",
+          "0x1a42520": "0x18d2d10",
+          "0x1a4d590": "0x18dd510",
+          "0x1a4ebb0": "0x18de9c0",
+          "0x1a4edc0": "0x18debd0",
+          "0x1a500b0": "0x18dfec0",
+          "0x1a6bbe0": "0x18fe340",
+          "0x1a6bda0": "0x18fe500",
+          "0x1a6f6c0": "0x1901d80",
+          "0x1a6fa40": "0x1902070",
+          "0x1a76440": "0x1908cb0",
+          "0x1a76920": "0x1909180",
+          "0x1a7a4f0": "0x190c890",
+          "0x1adb978": "0x1960e18",
+          "0x1ae1330": "0x1967160",
+          "0x1ae1370": "0x19671a0",
+          "0x1ae3940": "0x1969770",
+          "0x1ae86c0": "0x196e450",
+          "0x1b40220": "0x19e7480",
+          "0x1b46110": "0x19ca900",
+          "0x1b5b230": "0x19f8a10",
+          "0x1b5e0c0": "0x19bdd60",
+          "0x1b5eb40": "0x19be7d0",
+          "0x1bc70e0": "0x156a3b0",
+          "0x1bc7160": "0x156a430",
+          "0x1bc7200": "0x156a4d0",
+          "0x1bc7a90": "0x156a950",
+          "0x1bc87a0": "0x156b460",
+          "0x1bc92f0": "0x156b570",
+          "0x1bca560": "0x156bf50",
+          "0x1bd0680": "0x1571370",
+          "0x1bd1000": "0x1571ca0",
+          "0x1d41ad0": "0x16cc5a0",
+          "0x1e02b30": "0x1777a90",
+          "0x20e4eb0": "0x283dd50",
+          "0x20e6180": "0x282ee40",
+          "0x20e61b0": "0x282ee70",
+          "0x20e6260": "0x282ef10",
+          "0x20e7050": "0x282fd00",
+          "0x20ec290": "0x2837610",
+          "0x20ec2b0": "0x2837630",
+          "0x20ec370": "0x28376f0",
+          "0x20ec3b0": "0x2837730",
+          "0x20ec3d0": "0x2837750",
+          "0x229ba70": "0x1be7b20",
+          "0x22cc5a0": "0x1c02cf0",
+          "0x246c9b0": "0x1da3380",
+          "0x246ca80": "0x1da3456",
+          "0x246cda0": "0x1da3790",
+          "0x246d5df": "0x1da3fcf",
+          "0x246d6b6": "0x1da40a6",
+          "0x246e410": "0x1da4e00",
+          "0x264a6c0": "0x1f7f970",
+          "0x264b020": "0x1f802d0",
+          "0x29d1cd0": "0x2064a00",
+          "0x29d7320": "0x20690a0",
+          "0x29d7660": "0x20693e0",
+          "0x2a02eb0": "0x20912c0",
+          "0x2a3ed80": "0x20c35a0",
+          "0x2a91f60": "0x20fe480",
+          "0x2a95810": "0x2101c40",
+          "0x2a9a670": "0x21067d0",
+          "0x2aa10b0": "0x210cf50",
+          "0x2aab130": "0x21165d0",
+          "0x2aaeb40": "0x2119b80",
+          "0x2d525d0": "0x2369180",
+          "0x2d526f0": "0x23692a0",
+          "0x2d53a20": "0x236a670",
+          "0x2d56490": "0x236cf30",
+          "0x2d56fd0": "0x236d9d0",
+          "0x2d57800": "0x236e150",
+          "0x2ec8a60": "0x249e2c0",
+          "0x2ec8c80": "0x249ebb0",
+          "0x31d5ac0": "0x249dc50",
+          "0x33b8890": "0x2a92870",
+          "0x33b9900": "0x2a938e0",
+          "0x33b9db0": "0x2a93d90",
+          "0x3436270": "0x2bc2290",
+          "0x3436bc0": "0x2bc2be0",
+          "0x3436e60": "0x2bc2e80",
+          "0x3436ee0": "0x2bc2f00",
+          "0x368c240": "0x2d632a0",
+          "0x39cc738": "0x37176f4",
+          "0x4490100": "0x3bcb2a0",
+          "0x4490140": "0x3bcb2c8",
+          "0x4596e20": "0x3c26fc8",
+          "0x459afc0": "0x3bfbf70",
+          "0x4603938": "0x3c52a50",
+          "0x46046e0": "0x3c53620",
+          "0x460dba0": "0x3c5bf80",
+          "0x4611d70": "0x3c5f9d0",
+          "0x540ba48": "0x498ab68",
+          "0x555dd78": "0x4af0840",
+          "0x555e698": "0x4aefca8",
+          "0x555e6c0": "0x4aefcd0",
+          "0x555f1c8": "0x4af1520",
+          "0x5560490": "0x4af3b00",
+          "0x55651a0": "0x4af7698",
+          "0x55c9b38": "0x4b1c8c8",
+          "0x55d52e8": "0x4b27b58",
+          "0x55d5bd0": "0x4b286d8",
+          "0x55d5bf8": "0x4b28700",
+          "0x55d5c20": "0x4b28728"
+        },
+        "patchOriginals": {
+          "0x72df4e": "8b 15 be 51 12 04",
+          "0x10e0997": "8b 15 7c 88 90 03",
+          "0x43eee4": "8b 15 f6 15 3a 04",
+          "0x43ef86": "8b 15 3b 15 3a 04",
+          "0xb3d048": "8b 15 5a da d4 03",
+          "0xdb5cf1": "8b 15 3d 8d b9 03",
+          "0xdb5db9": "7d a0"
+        }
+      }
+    },
+    "channelB.blendModeHoverPreview": {
+      "tier": "T2",
+      "verified": true,
+      "rvas": {
+        "showPopupMenu": "0x1902600",
+        "onPopupWinEvent": "0x1901210",
+        "listBoxMouseMove": "0x19885e0",
+        "listBoxMouseBtn": "0x1987f10",
+        "listBoxKeyDown": "0x19876c0",
+        "layerGetCompositeMode": "0x1be66d0",
+        "layerIsThroughMode": "0x1be8560",
+        "setActiveLayersCompositeMode": "0x5818b0",
+        "layerOrderCtrlOnDocEv": "0x9a4b10",
+        "getPopupListBox": "0x188e940",
+        "getAvailableModes": "0x1bea360",
+        "getSelectedLayers": "0x20680e0",
+        "pwStlFree": "0x2829c70",
+        "layerIsFolder": "0x1be8920",
+        "checkThroughA": "0x1d68990",
+        "checkThroughB": "0x1c14750",
+        "invFolderTree": "0x1bf1f40",
+        "rebuildRenderTree": "0x20a4580",
+        "invRenderCache": "0x1bf1980",
+        "notifyPack": "0x20da3e0",
+        "docDispatch": "0x18d0170",
+        "getAtomId": "0x18582e0",
+        "eventInit": "0x1857e10",
+        "eventDestroy": "0x1857e40",
+        "atomLayerRenderInvalidate": "0x4b19180",
+        "nativeWindowHandleGlobal": "0x4af7698",
+        "compositorReturnPcs": [
+          "0x1e3aaec",
+          "0x1e3ae6e",
+          "0x1e3af50",
+          "0x1e3b341",
+          "0x1e3b480",
+          "0x1e40be4",
+          "0x1e40fff",
+          "0x1e43e8f"
+        ]
+      },
+      "guards": [
+        {
+          "rva": "0x1902600",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x1901210",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 55 56 57 41 56 41 57 48 8d ac 24 f0 fd ff ff"
+        },
+        {
+          "rva": "0x19885e0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 48 89 7c 24 20 55 48 8d 6c 24 c0"
+        },
+        {
+          "rva": "0x1987f10",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 55 56 57 41 54 41 55 41 56"
+        },
+        {
+          "rva": "0x19876c0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 55 56 57 48 83 ec 70"
+        },
+        {
+          "rva": "0x1be66d0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "8b 81 a4 01 00 00 c3 cc cc cc cc cc"
+        },
+        {
+          "rva": "0x1be8560",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 57 48 83 ec 60 0f 29 74 24 50"
+        },
+        {
+          "rva": "0x5818b0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 55 56 57 41 54"
+        },
+        {
+          "rva": "0x9a4b10",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x188e940",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x1bea360",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x20680e0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x2829c70",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 85 c9 0f 84 ?? ?? ?? ?? 48 89 5c 24 08"
+        },
+        {
+          "rva": "0x1be8920",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "8b 81 bc 01 00 00 83 e0 01 c3"
+        },
+        {
+          "rva": "0x1d68990",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 4c 24 08 55 53 57 48 8b ec 48 83 ec 70"
+        },
+        {
+          "rva": "0x1c14750",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 4c 24 08 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x1bf1f40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 55 56 57 48 83 ec 68 48 8b 05 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x20a4580",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 40 48 8b 89 00 01 00 00"
+        },
+        {
+          "rva": "0x1bf1980",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8d 6c 24 e1"
+        },
+        {
+          "rva": "0x20da3e0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 20 4c 89 44 24 18"
+        },
+        {
+          "rva": "0x18d0170",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 55 56 57 48 83 ec 70 48 8b ea"
+        },
+        {
+          "rva": "0x18582e0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 30 48 8b d9 48 89 4c 24 28"
+        },
+        {
+          "rva": "0x1857e10",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8d 05 ?? ?? ?? ?? 48 8b d9"
+        },
+        {
+          "rva": "0x1857e40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8d 05 ?? ?? ?? ?? 48 89 01 48 83 c1 10"
+        }
+      ],
+      "constants": {
+        "offPwViewParentPx": 40,
+        "offLpCompositePopup": 752,
+        "offLpActiveLayerWeak": 888,
+        "offLocActiveDocWeak": 104,
+        "offPbPopupWin": 576,
+        "offLbHoverIndex": 620,
+        "offLbSelectedIndex": 628,
+        "offLayerCompositeMode": 420,
+        "modeThrough": 30
+      }
+    },
+    "channelB.brushSizeHud": {
+      "tier": "T2",
+      "verified": true,
+      "rvas": {
+        "toolMgrUpdateCursor": "0x20e2e40",
+        "brushSizeChangeMove": "0x25efc90",
+        "toolMgrGetInstance": "0x20ea790",
+        "toolMgrGetSubTool": "0x20eaba0",
+        "subToolHasProperty": "0x2121b90",
+        "toolMgrGetPropSLength": "0x3dede0",
+        "toolMgrSetPropSLength": "0x3df190",
+        "toolMgrGetPropInt": "0x6ffa10",
+        "toolMgrSetPropInt": "0x6ffb60",
+        "toolMgrGetPropUInt": "0xed14f0",
+        "toolMgrSetPropUInt": "0xb3f8d0",
+        "toolMgrGetPropDouble": "0x1289190",
+        "toolMgrSetPropDouble": "0xefe140",
+        "nativeWindowHandleGlobal": "0x4af7698",
+        "brushSizeChangeDown": "0x25ef720",
+        "buildBrushTipSpec": "0x228c730",
+        "patternGetTipImage": "0x1ee85a0"
+      },
+      "guards": [
+        {
+          "rva": "0x20e2ed7",
+          "kind": "offsetInsn",
+          "pattern": "44 39 bf 10 03 00 00",
+          "dispOffset": 3,
+          "dispSize": 4,
+          "expectedDisp": "0x310"
+        },
+        {
+          "rva": "0x20e2e40",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 8b c4 55 53 56 57 41 56 41 57 48 8d 68 a1"
+        },
+        {
+          "rva": "0x25efc90",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 8b c4 48 89 58 18 55 56 57 41 56 41 57"
+        },
+        {
+          "rva": "0x20ea790",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x20eaba0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20"
+        },
+        {
+          "rva": "0x2121b90",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b 41 18 4c 8b 41 20 4c 2b c0 49 c1 f8 05"
+        },
+        {
+          "rva": "0x3dede0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x3df190",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x6ffa10",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x6ffb60",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0xed14f0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0xb3f8d0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x1289190",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0xefe140",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x25ef720",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 8b c4 48 89 58 20 55 56 57 41 54"
+        },
+        {
+          "rva": "0x228c730",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b c4 48 89 58 10 48 89 48 08 55"
+        },
+        {
+          "rva": "0x1ee85a0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        }
+      ],
+      "intConstants": {
+        "offBrushSizeCenter": 96
+      }
+    },
+    "channelB.canvasFlip": {
+      "tier": "T2",
+      "verified": true,
+      "rvas": {
+        "setReverseHorz": "0x2114830",
+        "setReverseVert": "0x2114a50",
+        "getViewportCenterCanvas": "0x21050c0",
+        "onWholeCanvasTransformed": "0x21130f0",
+        "applyViewInfo": "0x210e0f0",
+        "preTranslateKeyMsg": "0x19a2f30",
+        "canvasViewSetTransform": "0x1da4260",
+        "canvasViewDtor": "0x1d9eb30",
+        "mipmapInvalidateRect": "0x1e7ff80",
+        "cacheEnsureRect": "0x1f7ffa0",
+        "pwViewGetRect": "0x1862690",
+        "getCanvasObj": "0x21051d0",
+        "getCanvasWidth": "0x1bd59c0",
+        "getCanvasHeight": "0x1bd55a0",
+        "canvasPosToWindowPos": "0x2101910",
+        "docGetViewContainer": "0x18c03c0",
+        "viewLookupByProp": "0x20feca0",
+        "viewGetCanvasView": "0x21067d0",
+        "getPropId": "0x18582e0",
+        "setIntProp": "0x97e620",
+        "pwViewToShared": "0x1868650",
+        "setScrollOffset": "0x1da4ab0",
+        "windowPosToCanvasPos": "0x211a3a0",
+        "viewConvertRectToScreen": "0x186ba00",
+        "viewConvertPtFromScreen": "0x1868c90",
+        "viewGetWindow": "0x1868380",
+        "viewGetDpiScale": "0x1865680",
+        "propMainView": "0x4b1c730",
+        "propSecView": "0x4b1c758",
+        "propResetScroll": "0x4b1c1e0"
+      },
+      "guards": [
+        {
+          "rva": "0x1da4ab0",
+          "kind": "offsetInsn",
+          "pattern": "48 89 91 f8 00 00 00",
+          "dispOffset": 3,
+          "dispSize": 4,
+          "expectedDisp": "0xf8"
+        },
+        {
+          "rva": "0x2114830",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 55 57 41 56"
+        },
+        {
+          "rva": "0x2114a50",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 55 57 41 56"
+        },
+        {
+          "rva": "0x21050c0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 18 57 48 81 ec 80 00 00 00"
+        },
+        {
+          "rva": "0x21130f0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 8b c4 48 89 58 18 48 89 70 20 48 89 48 08"
+        },
+        {
+          "rva": "0x210e0f0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 8b c4 48 89 58 10 48 89 70 18 55 57 41 54"
+        },
+        {
+          "rva": "0x19a2f30",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 55 57 48 8d 6c 24 b1 48 81 ec c8 00 00 00"
+        },
+        {
+          "rva": "0x1da4260",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x1d9eb30",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x1e7ff80",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 55 56 57 41 54 41 55 41 56"
+        },
+        {
+          "rva": "0x1f7ffa0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 55 57 41 56"
+        },
+        {
+          "rva": "0x1862690",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 50 48 8b 05 ?? ?? ?? ?? 48 33 c4"
+        },
+        {
+          "rva": "0x21051d0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "4c 8b dc 49 89 5b 08 49 89 73 20 49 89 53 10"
+        },
+        {
+          "rva": "0x1bd59c0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 83 ec 38 0f 10 81 c8 00 00 00 33 d2"
+        },
+        {
+          "rva": "0x1bd55a0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 83 ec 38 0f 10 81 d8 00 00 00 33 d2"
+        },
+        {
+          "rva": "0x2101910",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b c4 48 89 58 08 48 89 70 20 55 57 41 56"
+        },
+        {
+          "rva": "0x18c03c0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 54 24 10 48 89 4c 24 08 53 56 57 48 83 ec 50"
+        },
+        {
+          "rva": "0x20feca0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 4c 24 08"
+        },
+        {
+          "rva": "0x21067d0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "4c 8b dc 49 89 53 10 49 89 4b 08 53 56 57"
+        },
+        {
+          "rva": "0x18582e0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 30 48 8b d9 48 89 4c 24 28"
+        },
+        {
+          "rva": "0x97e620",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 4c 24 08"
+        },
+        {
+          "rva": "0x1868650",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "45 33 d2 4c 8b c9 4c 89 12 4c 8b 41 20 4c 89 42 08"
+        },
+        {
+          "rva": "0x211a3a0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b c4 48 89 58 08 48 89 70 20 55 57 41 56"
+        },
+        {
+          "rva": "0x186ba00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 55 53 56 57 41 54 41 56 41 57 48 8d 6c 24 d9"
+        },
+        {
+          "rva": "0x1868c90",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 55 57 41 54"
+        },
+        {
+          "rva": "0x1868380",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 20 56 57 41 55 41 56 41 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x1865680",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 50 0f 29 74 24 40"
+        }
+      ]
+    },
+    "channelB.colorPreviewDebounce": {
+      "tier": "T1",
+      "verified": true,
+      "rvas": {
+        "refreshPreview": "0xf28ee0",
+        "nativeWindowHandleGlobal": "0x4af7698"
+      },
+      "guards": [
+        {
+          "rva": "0xf28ee0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 48 89 4c 24 08"
+        }
+      ]
+    },
+    "channelB.history": {
+      "tier": "T2",
+      "verified": true,
+      "rvas": {
+        "editRotateFlipCanvas": "0x5097a0",
+        "undoModelNotifyChanged": "0x15723c0",
+        "undoModelUndo": "0x1572640",
+        "undoModelUndoN": "0x15727c0",
+        "undoModelRedo": "0x1572120",
+        "undoModelRedoN": "0x1572230",
+        "undoModelCanUndo": "0x15707f0",
+        "undoModelCanRedo": "0x15706f0",
+        "undoStackPush": "0x16d8cf0",
+        "undoStackEraseRange": "0x16d8f50",
+        "undoStackGetUndoAt": "0x16d8b50",
+        "undoStackGetRedoAt": "0x16d8a70",
+        "undoModelGetCurrentStack": "0x1570c30"
+      },
+      "guards": [
+        {
+          "rva": "0x5097a0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 55 56 57 41 56 41 57 48 8d 6c 24 c9"
+        },
+        {
+          "rva": "0x15723c0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 4c 89 4c 24 20"
+        },
+        {
+          "rva": "0x1572640",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 60 48 8b d9 48 8d 54 24 30"
+        },
+        {
+          "rva": "0x15727c0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 56 57 41 56"
+        },
+        {
+          "rva": "0x1572120",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 60 48 8b d9 48 8d 54 24 30"
+        },
+        {
+          "rva": "0x1572230",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 56 57 41 56"
+        },
+        {
+          "rva": "0x15707f0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 18 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x15706f0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 18 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x16d8cf0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 48 89 6c 24 20 56 57 41 56"
+        },
+        {
+          "rva": "0x16d8f50",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x16d8b50",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 53 48 83 ec 20 48 8b da 33 d2 48 89 13"
+        },
+        {
+          "rva": "0x16d8a70",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 53 48 83 ec 20 48 8b da 45 8b c8 33 d2"
+        },
+        {
+          "rva": "0x1570c30",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 30"
+        }
+      ]
+    },
+    "channelB.idleGate": {
+      "tier": "T1",
+      "verified": true,
+      "rvas": {
+        "resetTimer": "0x12f65b0",
+        "idleCompare": "0x12f6452"
+      },
+      "guards": [
+        {
+          "rva": "0x12f65b0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 50 48 8b d9"
+        },
+        {
+          "rva": "0x12f6452",
+          "kind": "patchSite",
+          "access": "write",
+          "pattern": "48 b9 00 b0 8e f0 1b 00 00 00"
+        }
+      ]
+    },
+    "channelB.layerLabel": {
+      "tier": "T2",
+      "verified": true,
+      "rvas": {
+        "drawItem": "0x98afa0",
+        "getFont": "0x990de0",
+        "drawStatusIcons": "0x98d2b0",
+        "drawBadgeIcon": "0x98a6b0",
+        "measureText": "0x18bbae0",
+        "getBlendName": "0x1584c00",
+        "viewGetScale": "0x1865bd0",
+        "viewInvalidate": "0x186cfe0",
+        "iconGetSize": "0x18a39a0",
+        "getThemeTone": "0x18fba80",
+        "pwStrCtor": "0x282ee40",
+        "pwStrDtor": "0x282ee70",
+        "pwStrResize": "0x282fd00",
+        "colorSetRgb": "0x1ab8a60",
+        "badgeIconGlobal": "0x4984d60"
+      },
+      "guards": [
+        {
+          "rva": "0x98afa0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x990de0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 4c 24 08 55 56 57 48 83 ec 30"
+        },
+        {
+          "rva": "0x98d2b0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b c4 4c 89 40 18 48 89 50 10 55 53 57"
+        },
+        {
+          "rva": "0x98a6b0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57 48 8d 6c 24 f1"
+        },
+        {
+          "rva": "0x18bbae0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 74 24 18 57 48 83 ec 30"
+        },
+        {
+          "rva": "0x1584c00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 30 48 8b f9 bb 01 00 22 00"
+        },
+        {
+          "rva": "0x1865bd0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 40 48 8b fa 48 83 c1 50"
+        },
+        {
+          "rva": "0x186cfe0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 7c 24 18 55 48 8d 6c 24 a9"
+        },
+        {
+          "rva": "0x18a39a0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8b 09 48 8b da 48 8b 09"
+        },
+        {
+          "rva": "0x18fba80",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 83 ec 38 e8 ?? ?? ?? ?? 48 8b 48 08 f2 0f 10 41 48"
+        },
+        {
+          "rva": "0x282ee40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8d 05 ?? ?? ?? ?? 48 8b d9"
+        },
+        {
+          "rva": "0x282ee70",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8d 05 ?? ?? ?? ?? 48 89 01"
+        },
+        {
+          "rva": "0x282fd00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 41 56 41 57 48 83 ec 60"
+        },
+        {
+          "rva": "0x1ab8a60",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20"
+        }
+      ]
+    },
+    "channelB.menu": {
+      "tier": "T1",
+      "verified": true,
+      "rvas": {
+        "loadMenu": "0x18ccd50",
+        "dispatch": "0x18d2d10",
+        "execute": "0x18d2b60",
+        "buildShortcutCatalog": "0xd6c510",
+        "shortcutTraverse": "0xd6a710",
+        "shortcutAppendRoot": "0xd6a8c0",
+        "operatorNew": "0x37176f4",
+        "menuInit": "0x18cc7e0",
+        "sharedCreateControl": "0x211af0",
+        "sharedRelease": "0x172680",
+        "menuItemCreate": "0x1908cb0",
+        "menuItemSetSubmenu": "0x1909180",
+        "menuInsertItem": "0x18cd040",
+        "registerCommand": "0x19e7480",
+        "pwStringInit": "0x282ee40",
+        "pwStringResize": "0x282fd00",
+        "pwStringDestroy": "0x282ee70",
+        "eventGetType": "0x61ac50",
+        "isCommandEventType": "0x18cc510",
+        "cmdParamUnpack": "0x18cc120",
+        "cmdParamDestroy": "0x18cc340",
+        "cmdParamPack": "0x18cc480",
+        "cmdParamSetEnabled": "0x18cc5c0",
+        "getAtomId": "0x18582e0",
+        "makeSeparator": "0x1908d50",
+        "setChecked": "0x18cc560",
+        "commandQueryEventGlobal": "0x4af1520",
+        "buildFilterPluginMenu": "0x2333a90"
+      },
+      "guards": [
+        {
+          "rva": "0x18ccd50",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 20 55 56 57 41 54 41 55 41 56"
+        },
+        {
+          "rva": "0x18d2d10",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 53 55 56 57 41 54 41 56 41 57 48 81 ec a0 00 00 00"
+        },
+        {
+          "rva": "0x18d2b60",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 55 53 56 57 41 56 48 8d 6c 24 90 48 81 ec 70 01 00 00"
+        },
+        {
+          "rva": "0xd6c510",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0xd6a710",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 54 24 10 55 56 57 41 54"
+        },
+        {
+          "rva": "0x1908d50",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 4c 24 08 53 48 83 ec 20 48 8b d9 b9 c0 00 00 00"
+        },
+        {
+          "rva": "0x18cc560",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "89 51 18 c7 41 1c 01 00 00 00 c3"
+        },
+        {
+          "rva": "0x2333a90",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 55 57 41 54"
+        }
+      ]
+    },
+    "channelB.mixPalette": {
+      "tier": "T2",
+      "verified": true,
+      "rvas": {
+        "ctrlCreate": "0xac05c0",
+        "ctrlDtor": "0xabe050",
+        "getAtomId": "0x18582e0",
+        "cmdBlock1": "0x1893bd0",
+        "cmdBlock2": "0x190e0b0",
+        "ctrlLockModel": "0x292480",
+        "modelGetDoc": "0xac72f0",
+        "modelCanUndo": "0xac5c30",
+        "modelUndo": "0xacb470",
+        "modelCanRedo": "0xac5900",
+        "modelRedo": "0xaca6c0",
+        "modelCanClear": "0xac5640",
+        "modelClear": "0xac6250",
+        "docCanFill": "0x4ca060",
+        "docFill": "0x4e8ee0",
+        "viewCanZoomIn": "0xacde00",
+        "viewZoomIn": "0xad4fc0",
+        "viewCanZoomOut": "0xacdfb0",
+        "viewZoomOut": "0xad5160",
+        "viewCanDefaultSize": "0xacdcb0",
+        "viewDefaultSize": "0xad4dd0",
+        "pwViewIsVisible": "0x186aff0",
+        "pwViewGetRect": "0x1862690",
+        "pwViewConvertPtFromSc": "0x1868c90",
+        "pwViewConvertRectToSc": "0x186ba00",
+        "pwViewGetWindow": "0x1868380",
+        "mainMixCtrlGlobal": "0x498f168",
+        "atomUndo": "0x4af0600",
+        "atomRedo": "0x4af0628",
+        "atomClear": "0x4af06c8",
+        "atomEditPaint": "0x49648f0",
+        "atomViewZoomIn": "0x496c2d0",
+        "atomViewZoomIn2": "0x4af9f00",
+        "atomViewZoomOut": "0x496c2f8",
+        "atomViewZoomOut2": "0x4af9f28",
+        "atomViewReset": "0x496c398",
+        "atomViewWholeSize": "0x496c370",
+        "atomViewPixelSize": "0x496c320",
+        "atomViewFitting": "0x496c3c0"
+      },
+      "guards": [
+        {
+          "rva": "0xac72f0",
+          "kind": "offsetInsn",
+          "pattern": "48 8b 81 d8 00 00 00",
+          "dispOffset": 3,
+          "dispSize": 4,
+          "expectedDisp": "0xd8"
+        },
+        {
+          "rva": "0xac05c0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 4c 24 08 53 55 56 57 41 56 48 83 ec 40"
+        },
+        {
+          "rva": "0xabe050",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 20 48 8b d9"
+        },
+        {
+          "rva": "0x18582e0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 30 48 8b d9 48 89 4c 24 28"
+        },
+        {
+          "rva": "0x1893bd0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 83 ec 38 e8 ?? ?? ?? ?? 48 8b d0 48 8d 4c 24 20"
+        },
+        {
+          "rva": "0x190e0b0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "33 c0 39 05 ?? ?? ?? ?? 0f 95 c0 c3"
+        },
+        {
+          "rva": "0x292480",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "45 33 d2 4c 8b c9 4c 89 12 4c 8b 41 70 4c 89 42 08"
+        },
+        {
+          "rva": "0xac5c30",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b 89 d8 00 00 00 48 85 c9 0f 85 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0xacb470",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b 89 d8 00 00 00 48 85 c9 0f 85 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0xac5900",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b 89 d8 00 00 00 48 85 c9 0f 85 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0xaca6c0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b 89 d8 00 00 00 48 85 c9 0f 85 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0xac5640",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "33 c0 48 39 81 d8 00 00 00 0f 95 c0 c3"
+        },
+        {
+          "rva": "0xac6250",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x4ca060",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 48 89 4c 24 08"
+        },
+        {
+          "rva": "0x4e8ee0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 57 48 81 ec 20 01 00 00"
+        },
+        {
+          "rva": "0xacde00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 48 89 4c 24 08"
+        },
+        {
+          "rva": "0xad4fc0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 48 89 4c 24 08"
+        },
+        {
+          "rva": "0xacdfb0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 48 89 4c 24 08"
+        },
+        {
+          "rva": "0xad5160",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 48 89 4c 24 08"
+        },
+        {
+          "rva": "0xacdcb0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 48 89 4c 24 08"
+        },
+        {
+          "rva": "0xad4dd0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 4c 24 08 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x186aff0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 83 ec 58 83 b9 cc 00 00 00 00 48 8b d1"
+        },
+        {
+          "rva": "0x1862690",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 50 48 8b 05 ?? ?? ?? ?? 48 33 c4"
+        },
+        {
+          "rva": "0x1868c90",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 55 57 41 54"
+        },
+        {
+          "rva": "0x186ba00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 55 53 56 57 41 54 41 56 41 57 48 8d 6c 24 d9"
+        },
+        {
+          "rva": "0x1868380",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 20 56 57 41 55 41 56 41 57 48 83 ec 40"
+        }
+      ]
+    },
+    "channelB.nativeAboutHost": {
+      "tier": "T1",
+      "verified": true,
+      "rvas": {
+        "releaseControl": "0x16b4b0",
+        "stringCtor": "0x282ee40",
+        "stringDtor": "0x282ee70",
+        "stringResize": "0x282fd00",
+        "resourceCtor": "0x156a1a0",
+        "windowFactory": "0x185c530",
+        "windowFindChild": "0x188e940",
+        "staticText": "0x1875470",
+        "fontSize": "0x18f8430",
+        "editable": "0x18f84c0",
+        "scrollText": "0x18f8550",
+        "viewSetVisible": "0x18712b0",
+        "viewSetEnabled": "0x186ffd0",
+        "windowSetTitle": "0x189d390",
+        "windowCenter": "0x187e430",
+        "windowShow": "0x189d7f0",
+        "windowRunModal": "0x187ef40",
+        "windowClose": "0x1880790"
+      },
+      "guards": [
+        {
+          "rva": "0x16b4b0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8b 19 48 85 db"
+        },
+        {
+          "rva": "0x282ee40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8d 05 ?? ?? ?? ?? 48 8b d9"
+        },
+        {
+          "rva": "0x282ee70",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8d 05 ?? ?? ?? ?? 48 89 01"
+        },
+        {
+          "rva": "0x282fd00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 41 56 41 57 48 83 ec 60"
+        },
+        {
+          "rva": "0x156a1a0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 81 ec 90 00 00 00 48 8b 05 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x185c530",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 56 57 48 81 ec 20 01 00 00 48 8b 05 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x188e940",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x1875470",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 4c 24 08 53 56 57 48 83 ec 40 48 8b da"
+        },
+        {
+          "rva": "0x18f8430",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x18f84c0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x18f8550",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x18712b0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x186ffd0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 55 57 41 56"
+        },
+        {
+          "rva": "0x189d390",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 48 8d ac 24 00 fd ff ff"
+        },
+        {
+          "rva": "0x187e430",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 7c 24 18 55 48 8d 6c 24 a9"
+        },
+        {
+          "rva": "0x189d7f0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 57 48 81 ec 10 01 00 00"
+        },
+        {
+          "rva": "0x187ef40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 20 48 8b d9"
+        },
+        {
+          "rva": "0x1880790",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b 49 20 e9 ?? ?? ?? ??"
+        }
+      ]
+    },
+    "channelB.nativePrefEditBox": {
+      "tier": "T3",
+      "verified": true,
+      "rvas": {
+        "viewAddSubView": "0x1862470",
+        "viewSetRect": "0x1870220",
+        "viewInvalidate": "0x186cfe0",
+        "editBoxCreate": "0x18de9c0",
+        "editBoxSetText": "0x18dfe10",
+        "editBoxGetLiveText": "0x18dd670",
+        "editBoxSetLiveText": "0x18dfeb0",
+        "editBoxSetMaxLen": "0x18df940"
+      },
+      "guards": [
+        {
+          "rva": "0x18dd670",
+          "kind": "offsetInsn",
+          "pattern": "48 81 c1 40 02 00 00",
+          "dispOffset": 3,
+          "dispSize": 4,
+          "expectedDisp": "0x240"
+        },
+        {
+          "rva": "0x1862470",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 74 24 20 48 89 54 24 10"
+        },
+        {
+          "rva": "0x1870220",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 55 56 48 81 ec b8 00 00 00 48 8b 05 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x186cfe0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 7c 24 18 55 48 8d 6c 24 a9"
+        },
+        {
+          "rva": "0x18de9c0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 20 48 89 4c 24 08 55 56 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x18dfe10",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 57 48 83 ec 30"
+        },
+        {
+          "rva": "0x18dfeb0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 81 c1 40 02 00 00 48 8b 01 48 ff 60 08"
+        },
+        {
+          "rva": "0x18df940",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 20 89 54 24 10 48 89 4c 24 08"
+        }
+      ]
+    },
+    "channelB.nativePrefHost": {
+      "tier": "T3",
+      "verified": true,
+      "rvas": {
+        "releaseControl": "0x16b4b0",
+        "stringCtor": "0x282ee40",
+        "stringDtor": "0x282ee70",
+        "stringResize": "0x282fd00",
+        "getPrefResource": "0xd4db90",
+        "viewFactory": "0x185c410",
+        "windowCreate": "0x1895b00",
+        "windowSetContentView": "0x18807a0",
+        "viewFindChild": "0x1864c40",
+        "viewGetRect": "0x1862690",
+        "viewConvertRectToWindow": "0x186c110",
+        "viewSetVisible": "0x18712b0",
+        "viewSetEnabled": "0x186ffd0",
+        "windowSetTitle": "0x189d390",
+        "windowCenter": "0x187e430",
+        "windowShow": "0x189d7f0",
+        "windowRunModal": "0x187ef40",
+        "windowClose": "0x1880790",
+        "osWindowRunModal": "0x19c86c0",
+        "getPropId": "0x18582e0",
+        "listBoxSetItems": "0x1988ff0",
+        "listBoxSetSelected": "0x1988eb0",
+        "listBoxConfigure": "0x1988970",
+        "listBoxGetSelected": "0x19865a0",
+        "okPropGlobal": "0x4af0560"
+      },
+      "guards": [
+        {
+          "rva": "0x1880790",
+          "kind": "offsetInsn",
+          "pattern": "48 8b 49 20",
+          "dispOffset": 3,
+          "dispSize": 1,
+          "expectedDisp": "0x20"
+        },
+        {
+          "rva": "0x19c86d2",
+          "kind": "offsetInsn",
+          "pattern": "48 83 b9 d0 00 00 00 00",
+          "dispOffset": 3,
+          "dispSize": 4,
+          "expectedDisp": "0xd0"
+        },
+        {
+          "rva": "0x16b4b0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8b 19 48 85 db"
+        },
+        {
+          "rva": "0x282ee40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8d 05 ?? ?? ?? ?? 48 8b d9"
+        },
+        {
+          "rva": "0x282ee70",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8d 05 ?? ?? ?? ?? 48 89 01"
+        },
+        {
+          "rva": "0x282fd00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 41 56 41 57 48 83 ec 60"
+        },
+        {
+          "rva": "0xd4db90",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 81 ec 90 00 00 00 48 8b 05 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x185c410",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 56 57 48 81 ec 20 01 00 00 48 8b 05 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x1895b00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 57 48 83 ec 30"
+        },
+        {
+          "rva": "0x18807a0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 55 57 41 55"
+        },
+        {
+          "rva": "0x1864c40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 56 57 41 56"
+        },
+        {
+          "rva": "0x1862690",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 50 48 8b 05 ?? ?? ?? ?? 48 33 c4"
+        },
+        {
+          "rva": "0x186c110",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 55 57 41 56"
+        },
+        {
+          "rva": "0x18712b0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x186ffd0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 55 57 41 56"
+        },
+        {
+          "rva": "0x189d390",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 48 8d ac 24 00 fd ff ff"
+        },
+        {
+          "rva": "0x187e430",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 7c 24 18 55 48 8d 6c 24 a9"
+        },
+        {
+          "rva": "0x189d7f0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 57 48 81 ec 10 01 00 00"
+        },
+        {
+          "rva": "0x187ef40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 20 48 8b d9"
+        },
+        {
+          "rva": "0x19c86c0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 4c 24 08 53 48 83 ec 20 48 8b d9 48 85 c9"
+        },
+        {
+          "rva": "0x18582e0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 30 48 8b d9 48 89 4c 24 28"
+        },
+        {
+          "rva": "0x1988ff0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 57 48 83 ec 50"
+        },
+        {
+          "rva": "0x1988eb0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x1988970",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 4c 24 08 53 55 56 57 48 83 ec 68 8b ea"
+        },
+        {
+          "rva": "0x19865a0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 4c 24 08 53 56 57 41 56 48 83 ec 68"
+        }
+      ]
+    },
+    "channelB.nativePrefPopup": {
+      "tier": "T3",
+      "verified": true,
+      "rvas": {
+        "viewRemoveFromSuperView": "0x186dc00",
+        "viewAddSubView": "0x1862470",
+        "popupButtonSetRect": "0x1901fd0",
+        "popupButtonSetItems": "0x1902070",
+        "popupButtonSetSelected": "0x1901d80",
+        "popupButtonGetSelected": "0x18fe340"
+      },
+      "guards": [
+        {
+          "rva": "0x186dc00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 55 53 56 57 41 54 41 56 41 57 48 8d 6c 24 d9"
+        },
+        {
+          "rva": "0x1862470",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 74 24 20 48 89 54 24 10"
+        },
+        {
+          "rva": "0x1901fd0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 40 48 8b d9"
+        },
+        {
+          "rva": "0x1902070",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "4c 8b dc 49 89 5b 10 49 89 4b 08 55 56 57"
+        },
+        {
+          "rva": "0x1901d80",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "4c 8b dc 49 89 5b 10 49 89 4b 08 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x18fe340",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 4c 24 08 53 56 57 48 83 ec 30 48 8b d9"
+        }
+      ]
+    },
+    "channelB.nativeSkin": {
+      "tier": "T1",
+      "verified": true,
+      "rvas": {
+        "vImageCreate": "0x2a93d90",
+        "vImageAlloc": "0x2a938e0",
+        "contextInit": "0x1967160",
+        "contextDestroy": "0x19671a0",
+        "contextSetClip": "0x1831eb0",
+        "contextAttachImage": "0x196e450",
+        "contextFill": "0x1969770",
+        "tileLock": "0x2bc2e80",
+        "tileUnlock": "0x2bc2f00",
+        "pwStringInit": "0x282ee40",
+        "pwStringDestroy": "0x282ee70",
+        "drawCheckBox": "0x18a6850",
+        "createFrame": "0x19be7d0",
+        "frameDraw": "0x19bdd60",
+        "getAtomId": "0x18582e0",
+        "paramInit": "0x18a95b0",
+        "paramDestroy": "0x18a96b0",
+        "paramPack": "0x18a98b0",
+        "eventInit": "0x1857e10",
+        "eventDestroy": "0x1857e40",
+        "uiColorTable": "0x4af3b00",
+        "frameEventGlobal": "0x4af0840"
+      },
+      "guards": [
+        {
+          "rva": "0x2a93d90",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 48 89 4c 24 08"
+        },
+        {
+          "rva": "0x18a6850",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x19be7d0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 6c 24 18 48 89 74 24 20"
+        },
+        {
+          "rva": "0x19bdd60",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 55 57 41 54"
+        }
+      ],
+      "constants": {
+        "palettePanelIdx": 6,
+        "paletteTextIdx": 7,
+        "paletteControlIdx": 20,
+        "infoIconRect": [
+          60,
+          40,
+          92,
+          72
+        ],
+        "checkIconRect": [
+          0,
+          180,
+          15,
+          195
+        ]
+      }
+    },
+    "channelB.navigatorPreview": {
+      "tier": "T2",
+      "verified": true,
+      "rvas": {
+        "navViewLayoutChildren": "0x617820",
+        "navViewSyncMain": "0x616380",
+        "navViewDtor": "0x611b70",
+        "navToolBarDtor": "0x611aa0",
+        "colorTransPrepare": "0x1a11b50",
+        "colorTransTranslateRgb": "0x1a12360",
+        "displayInvalidateCanvasRect": "0x2110690",
+        "displayInvalidateCanvasRectDelayed": "0x2110af0",
+        "displayInvalidateCanvasRectDelayedDefault": "0x2110a20",
+        "getCanvasDisplay": "0x2105960",
+        "getPWCanvasView": "0x21067d0",
+        "displayGetColorProfilePreview": "0x210a460",
+        "displaySetColorProfilePreview": "0x2111810",
+        "canvasViewFlushRenderCache": "0x1da00b0",
+        "viewGetRect": "0x1862690",
+        "viewIsVisible": "0x186aff0",
+        "viewGetWindow": "0x1868380",
+        "viewConvertRectToScreen": "0x186ba00",
+        "viewInvalidate": "0x186cfe0",
+        "nativeWindowHandleGlobal": "0x4af7698"
+      },
+      "guards": [
+        {
+          "rva": "0x617820",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 7c 24 18 55 48 8d 6c 24 d0"
+        },
+        {
+          "rva": "0x616380",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 55 57 41 56"
+        },
+        {
+          "rva": "0x611b70",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x611aa0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x1a11b50",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x1a12360",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "40 55 53 41 54 41 55 41 57 48 8d 6c 24 c9"
+        },
+        {
+          "rva": "0x2110690",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 57 48 81 ec 90 00 00 00"
+        },
+        {
+          "rva": "0x2110af0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x2110a20",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 57 48 83 ec 50"
+        },
+        {
+          "rva": "0x2105960",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 48 89 54 24 10"
+        },
+        {
+          "rva": "0x21067d0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "4c 8b dc 49 89 53 10 49 89 4b 08 53 56 57"
+        },
+        {
+          "rva": "0x210a460",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 20 48 89 4c 24 08 57 48 83 ec 30"
+        },
+        {
+          "rva": "0x2111810",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 20 89 54 24 10 48 89 4c 24 08"
+        },
+        {
+          "rva": "0x1da00b0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 57 48 83 ec 50 48 8b 05 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x1862690",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 50 48 8b 05 ?? ?? ?? ?? 48 33 c4"
+        },
+        {
+          "rva": "0x186aff0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 83 ec 58 83 b9 cc 00 00 00 00 48 8b d1"
+        },
+        {
+          "rva": "0x1868380",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 20 56 57 41 55 41 56 41 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x186ba00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 55 53 56 57 41 54 41 56 41 57 48 8d 6c 24 d9"
+        },
+        {
+          "rva": "0x186cfe0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 7c 24 18 55 48 8d 6c 24 a9"
+        }
+      ],
+      "constants": {
+        "offNavInnerView": 576,
+        "offNavToolBar": 592,
+        "offTbRow1": 576,
+        "offTbRow2": 592,
+        "offCanvasColorTrans": 104,
+        "offCanvasColorDirty": 120,
+        "offCanvasColorEnabled": 312,
+        "offColorTransPrepared": 120
+      }
+    },
+    "channelB.scrollbarHide": {
+      "tier": "T2",
+      "verified": true,
+      "rvas": {
+        "boothOnMenuButtonEvent": "0x1618310",
+        "pwsvRelayoutScrollbars": "0x18c6f90",
+        "pwsvGetBarFlags": "0x18c00c0",
+        "pwsvOnDraw": "0x18be6c0",
+        "pwsvDtor": "0x18bd960",
+        "uxsvUpdateBarVisibility": "0x2efcf40",
+        "uxsvMeasure": "0x2efd630",
+        "uxsvDtor": "0x2efbc90",
+        "sendMinMaxEvent": "0x15e17a0",
+        "boothUpdateMinMax": "0x161d070",
+        "viewGetDpiMetric": "0x1865bd0",
+        "viewGetScale": "0x1865680",
+        "pwRationalCtor": "0x283dd30",
+        "getScrollbarWidth": "0x18a5300",
+        "pwsvUpdatePageSize": "0x18bdf40",
+        "pwsvSyncContent": "0x18bddc0",
+        "viewInvalidate": "0x186cfe0",
+        "uxViewSetVisible": "0x2ec66a0",
+        "uxViewInvalidateLayout": "0x2ec4b90",
+        "menuMakeItem": "0x1908cb0",
+        "menuMakeSeparator": "0x1908d50",
+        "menuAddItem": "0x18cc880",
+        "menuGetCount": "0x8ce040",
+        "menuGetItem": "0x18ccd20",
+        "menuItemGetCmdId": "0x1908740",
+        "menuQParamCtor": "0x18cd450",
+        "menuQParamDtor": "0x18cd4f0",
+        "menuQParamUnpack": "0x18cd6c0",
+        "menuQParamGetMenu": "0x1a6850",
+        "getAtomId": "0x18582e0",
+        "eventGetType": "0x61ac50",
+        "isCommandEvent": "0x18cc510",
+        "cmdUnpackParam": "0x18cc120",
+        "cmdDtorParam": "0x18cc340",
+        "cmdPackParam": "0x18cc480",
+        "cmdSetEnabled": "0x18cc5c0",
+        "cmdSetChecked": "0x18cc560",
+        "atomQueryMenu": "0x4af1580",
+        "atomCmdExecute": "0x4af14f8",
+        "atomCmdQuery": "0x4af1520"
+      },
+      "guards": [
+        {
+          "rva": "0x1618310",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 55 56 57 41 54 41 55 41 56"
+        },
+        {
+          "rva": "0x18c6f90",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x18c00c0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 48 89 4c 24 08 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x18be6c0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 8b c4 48 89 58 18 55 56 57 41 54 41 55"
+        },
+        {
+          "rva": "0x18bd960",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20"
+        },
+        {
+          "rva": "0x2efcf40",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x2efd630",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 55 56 57 41 56 41 57 48 8d ac 24 30 fe ff ff"
+        },
+        {
+          "rva": "0x2efbc90",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x15e17a0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 55 56 57 48 83 ec 70"
+        },
+        {
+          "rva": "0x161d070",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 55 53 56 57 48 8d ac 24 38 ff ff ff 48 81 ec c8 01 00 00"
+        },
+        {
+          "rva": "0x1865bd0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 40 48 8b fa 48 83 c1 50"
+        },
+        {
+          "rva": "0x1865680",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 57 48 83 ec 50 0f 29 74 24 40"
+        },
+        {
+          "rva": "0x283dd30",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 c7 01 00 00 00 00 48 8b c1 48 c7 41 08 01 00 00 00"
+        },
+        {
+          "rva": "0x18a5300",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 83 ec 58 80 3d ?? ?? ?? ?? 00 74 ??"
+        },
+        {
+          "rva": "0x18bdf40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 50 48 8b 05 ?? ?? ?? ?? 48 33 c4"
+        },
+        {
+          "rva": "0x18bddc0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x186cfe0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 7c 24 18 55 48 8d 6c 24 a9"
+        },
+        {
+          "rva": "0x2ec66a0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 6c 24 18 48 89 74 24 20"
+        },
+        {
+          "rva": "0x2ec4b90",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 30"
+        },
+        {
+          "rva": "0x1908cb0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 6c 24 18 48 89 4c 24 08"
+        },
+        {
+          "rva": "0x1908d50",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 4c 24 08 53 48 83 ec 20 48 8b d9 b9 c0 00 00 00"
+        },
+        {
+          "rva": "0x18cc880",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 54 24 10 57 48 83 ec 20"
+        },
+        {
+          "rva": "0x8ce040",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b 41 10 48 2b 41 08 48 c1 f8 04 c3"
+        },
+        {
+          "rva": "0x18ccd20",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "4d 63 c8 49 c1 e1 04 4c 03 49 08 49 8b 01"
+        },
+        {
+          "rva": "0x1908740",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 83 c1 48 e9 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x18cd450",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 6c 24 18 48 89 74 24 20"
+        },
+        {
+          "rva": "0x18cd4f0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8d 05 ?? ?? ?? ?? 48 89 01"
+        },
+        {
+          "rva": "0x18cd6c0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x1a6850",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b 41 08 48 89 02 4c 8b 41 10 4c 89 42 08"
+        },
+        {
+          "rva": "0x18582e0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 30 48 8b d9 48 89 4c 24 28"
+        },
+        {
+          "rva": "0x61ac50",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "8b 41 08 c3"
+        },
+        {
+          "rva": "0x18cc510",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 8b d9 48 8d 0d ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x18cc120",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 55 56 57 41 56"
+        },
+        {
+          "rva": "0x18cc340",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8d 05 ?? ?? ?? ?? 48 89 01 48 83 c1 20"
+        },
+        {
+          "rva": "0x18cc480",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 57 48 83 ec 20"
+        },
+        {
+          "rva": "0x18cc5c0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "89 51 14 c7 41 10 01 00 00 00 c3"
+        },
+        {
+          "rva": "0x18cc560",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "89 51 18 c7 41 1c 01 00 00 00 c3"
+        }
+      ],
+      "constants": {
+        "offUxViewVisible": 248,
+        "offUxRootOwnerPx": 392,
+        "offUxRootOwnerPn": 400,
+        "offUxsvVbar": 408,
+        "offUxsvHbar": 424,
+        "offUxsvAxis": 440,
+        "offUxsvShowBar": 452
+      }
+    },
+    "channelB.searchBoxPopup": {
+      "tier": "T2",
+      "verified": true,
+      "rvas": {
+        "layerKeywordFieldCtor": "0x9732d0",
+        "layerKeywordFieldDtor": "0x970220",
+        "layerKeywordFieldOnDraw": "0x9706e0",
+        "runInlineEdit": "0x1910260",
+        "clearableBeginInlineEdit": "0x970e60",
+        "layerKeywordFieldClearHistory": "0x970350",
+        "layerKeywordFieldSyncPopup": "0x974bc0",
+        "popupEditCreate": "0x190f410",
+        "popupEditGetEditBox": "0x190f1d0",
+        "popupEditExecuteModal": "0x190fe20",
+        "editBoxGetLiveText": "0x18dd670",
+        "editBoxSetLiveText": "0x18dfeb0",
+        "editBoxSetText": "0x18dfe10",
+        "popupBtnShowMenu": "0x1902600",
+        "windowClose": "0x1880790",
+        "viewInvalidate": "0x186cfe0",
+        "viewGetRect": "0x1862690",
+        "viewIsVisible": "0x186aff0",
+        "viewConvertRectToScreen": "0x186ba00",
+        "viewGetWindow": "0x1868380",
+        "pwStrCtor": "0x282ee40",
+        "pwStrDtor": "0x282ee70",
+        "pwStrResize": "0x282fd00",
+        "nativeWindowHandleGlobal": "0x4af7698"
+      },
+      "guards": [
+        {
+          "rva": "0x9732d0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 20 48 89 4c 24 08 55 56 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x970220",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x9706e0",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 18 55 56 57 48 8d 6c 24 f0 48 81 ec 10 01 00 00"
+        },
+        {
+          "rva": "0x1910260",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 08 48 89 74 24 18 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x970e60",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 55 57 41 56"
+        },
+        {
+          "rva": "0x970350",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x974bc0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "4c 8b dc 49 89 5b 18 49 89 6b 20 56 57 41 54"
+        },
+        {
+          "rva": "0x190f410",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 20 55 56 57 41 54 41 55 41 56"
+        },
+        {
+          "rva": "0x190f1d0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 74 24 20 48 89 54 24 10"
+        },
+        {
+          "rva": "0x190fe20",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 6c 24 18 48 89 4c 24 08"
+        },
+        {
+          "rva": "0x18dd670",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 81 c1 40 02 00 00 48 8b 01 48 ff 60 10"
+        },
+        {
+          "rva": "0x18dfeb0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 81 c1 40 02 00 00 48 8b 01 48 ff 60 08"
+        },
+        {
+          "rva": "0x18dfe10",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 57 48 83 ec 30"
+        },
+        {
+          "rva": "0x1880790",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b 49 20 e9 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x186cfe0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 7c 24 18 55 48 8d 6c 24 a9"
+        },
+        {
+          "rva": "0x1862690",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 50 48 8b 05 ?? ?? ?? ?? 48 33 c4"
+        },
+        {
+          "rva": "0x186aff0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 83 ec 58 83 b9 cc 00 00 00 00 48 8b d1"
+        },
+        {
+          "rva": "0x186ba00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 55 53 56 57 41 54 41 56 41 57 48 8d 6c 24 d9"
+        },
+        {
+          "rva": "0x1868380",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 20 56 57 41 55 41 56 41 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x282ee40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8d 05 ?? ?? ?? ?? 48 8b d9"
+        },
+        {
+          "rva": "0x282ee70",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 20 48 8d 05 ?? ?? ?? ?? 48 89 01"
+        },
+        {
+          "rva": "0x282fd00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 41 56 41 57 48 83 ec 60"
+        }
+      ],
+      "constants": {
+        "offKeywordCurrentText": 576,
+        "offKeywordHistoryVec": 672,
+        "offKeywordPopupBtn": 696,
+        "offKeywordClearable": 712,
+        "offKeywordClearHistoryLabel": 728,
+        "offPopupBtnHasMenu": 676,
+        "offClearableStaticText": 576,
+        "offClearableClearBtn": 592,
+        "offClearableText": 608,
+        "offInlineEditRect": 48,
+        "offInlineEditFlags": 72
+      }
+    },
+    "channelB.vhsv": {
+      "tier": "T2",
+      "verified": true,
+      "rvas": {
+        "wheelModeDispatch": "0x176c1d0",
+        "wheelPaintRing": "0x1765840",
+        "wheelPaintSquare": "0x1763170",
+        "colorModelSetHsv": "0x159e340",
+        "colorModelApplyA": "0x159df20",
+        "colorModelApplyB": "0x159e210",
+        "wheelHitTest": "0x1767bf0",
+        "wheelUpdateFromPoint": "0x1767610",
+        "wheelOnDraw": "0x1768eb0",
+        "colorModelGetRgb": "0x159d330",
+        "viewInvalidate": "0x186cfe0",
+        "viewGetScale": "0x1865680",
+        "wheelCalcMetrics": "0x1764e20",
+        "wheelCalcRadius": "0x17640b0",
+        "wheelCalcInnerRadius": "0x1764ac0",
+        "imageSurfaceCtor": "0x2a9b8a0",
+        "imageSurfaceDtor": "0x2a9b8f0",
+        "imageSurfaceDraw": "0x2a9bd70",
+        "imageSurfaceAlloc": "0x2a9bb40",
+        "imageSurfacePixels": "0x2a9bb10",
+        "themeGetPalette": "0x18fb950",
+        "mouseEventUnpack": "0x18b6b20",
+        "viewGetFlags": "0x1718840",
+        "mouseEventPos": "0x18b7130",
+        "mouseEventDtor": "0x18b6e10",
+        "penEventUnpack": "0x18cd960",
+        "penEventPos": "0x18ce020",
+        "penEventDtor": "0x18cdb50",
+        "getAtomId": "0x18582e0",
+        "wheelPaintTriangle": "0x1765d00",
+        "viewSetTooltip": "0x1870e50",
+        "viewClearTooltip": "0x186d500",
+        "pwStringInit": "0x282ee40",
+        "pwStringDestroy": "0x282ee70",
+        "pwStringResize": "0x282fd00",
+        "colorModelNotify": "0x159e230",
+        "eventGetType": "0x61ac50",
+        "wheelRedirect0": "0x17cbf21",
+        "wheelRedirect1": "0x17cbf33",
+        "wheelRedirect2": "0x17cb43f",
+        "wheelRedirect3": "0x17cc409",
+        "sliderOnDraw": "0x17fc710",
+        "sliderSetValue": "0x17fc840",
+        "sliderPaintBar": "0x17fd020",
+        "sliderViewDraw": "0x16f8d20",
+        "sliderHelper1": "0x18abb60",
+        "sliderRedirect0": "0x17c8aa9",
+        "sliderRedirect1": "0x17c8ab7",
+        "sliderRedirect2": "0x17c921e",
+        "readColorA": "0x159b790",
+        "readColorB": "0x159b9e0",
+        "readColorC": "0x159bd30",
+        "readColorD": "0x159c510",
+        "readColorE": "0x167e9f0",
+        "readColorF": "0x167eb30",
+        "readColorG": "0x167edc0",
+        "remoteColorParser": "0x154b020",
+        "decSliderGetRange": "0x1775a50",
+        "decSliderSetRange": "0x1775b50",
+        "decSliderSetFormat": "0x1775d30",
+        "decSliderGetVal": "0x1775970",
+        "decSliderSetVal": "0x1776db0",
+        "decSliderSetScale": "0x1776c00",
+        "decSliderSetStep": "0x1776a40",
+        "decSliderPaint": "0x1777130",
+        "decSliderOnChange": "0x17768a0",
+        "decSliderSync": "0x1777060",
+        "decRowUpdate": "0x16f9860",
+        "decRowSync": "0x16f9780",
+        "decRowSetLabel": "0x16fa830",
+        "decRowSetControl": "0x16fb650",
+        "decDialogUpdate": "0x16b3820",
+        "decDialogInit": "0x16b3a20",
+        "decDialogSync": "0x16b2c40",
+        "decDialogPaintH": "0x16b7570",
+        "decDialogPaintS": "0x16b7190",
+        "decDialogPaintV": "0x16b7950",
+        "decDialogOnEdit": "0x16b17d0",
+        "decDialogColorSet": "0x16ac040",
+        "decSpinGetText": "0x18dcb40",
+        "decSpinSetText": "0x18dd510",
+        "decSpinSetRange": "0x18df2c0",
+        "decSpinFormat": "0x18df3b0",
+        "decEditFocusA": "0x18de110",
+        "decEditFocusB": "0x18dead0",
+        "decEditFocusC": "0x18de230",
+        "decNumericPaintA": "0x190f410",
+        "decNumericPaintB": "0x190f1d0",
+        "decNumericPaintC": "0x190fe20",
+        "decViewDispatch": "0x186eed0",
+        "decStaticPaint": "0x1873480",
+        "decStaticGetFont": "0x1874a60",
+        "decPainterInit": "0x18a93e0",
+        "decPainterGetColor": "0x18a9860",
+        "decColorInit": "0x18b5610",
+        "decViewCheckFlag": "0x186a1c0",
+        "viewGetDpiMetric": "0x1865bd0",
+        "viewGetRect": "0x1862690",
+        "viewFindChild": "0x1864c40",
+        "measureText": "0x18bbae0",
+        "staticSetText": "0x1875470",
+        "editBoxSetMaxLen": "0x18df940",
+        "editBoxSetText": "0x18dfe10",
+        "decPainterDtor": "0x18a96b0",
+        "pwStringFromAscii": "0x282eca0",
+        "pwStringCopy": "0x282eed0",
+        "pwStringCharAt": "0x282f2f0",
+        "pwRationalCtor": "0x283dd50",
+        "pwRationalAssign": "0x283e1c0",
+        "pwRationalParse": "0x2833a30",
+        "colorModelSelectTarget": "0x159df40",
+        "sliderGetValue": "0x18abd90",
+        "sliderSetLayout": "0x1560250",
+        "senderToShared": "0x18686a0",
+        "keyEventIsKey": "0x18f5d90",
+        "keyEventUnpack": "0x18f5aa0",
+        "keyEventIsCommit": "0x18f5cf0",
+        "keyEventDtor": "0x18f5c10",
+        "colorEventConnect": "0x167e310",
+        "clearConnections": "0x18ae9a0",
+        "emitEyedropper": "0x167fd80",
+        "spuitToolSlot3": "0x255c130",
+        "colorEventConnectImpl": "0x18a20c0",
+        "eventMapConnect": "0x197c400",
+        "eventSignalConnect": "0x18a24e0",
+        "eventSlotCreate": "0x18a1200",
+        "eventSlotInvoke": "0x18a2870",
+        "eventDisconnectHelper": "0x367440",
+        "decRedirect0": "0x1776982",
+        "decRedirect1": "0x17770a2",
+        "decRedirect2": "0x16b5e90",
+        "decRedirect3": "0x16b6059",
+        "decRedirect4": "0x155cc47",
+        "decRedirect5": "0x155cd2f",
+        "decRedirect6": "0x16b8b0a",
+        "decRedirect7": "0x16acd6b",
+        "decRedirect8": "0x16ad9e4",
+        "decRedirect9": "0x16ae19f",
+        "decRedirect10": "0x16ae8dc",
+        "decRedirect11": "0x17c7ffb",
+        "decRedirect12": "0x17cba4e",
+        "decRedirect13": "0x190f363",
+        "decRedirect14": "0x1910923",
+        "decRedirect15": "0x18f0b45",
+        "colorSingletonGlobal": "0x4ae73b0",
+        "colorDialogSingletonGlobal": "0x4ae9920",
+        "vhsvAtomMouseEnter": "0x4af0c60",
+        "vhsvAtomMouseMove": "0x4af0c88",
+        "vhsvAtomMouseLeave": "0x4af0cb0",
+        "vhsvAtomMouseDown": "0x4af0cd8",
+        "vhsvAtomMouseDblClick": "0x4af0d00",
+        "vhsvAtomMouseUp": "0x4af0d28",
+        "vhsvAtomPenDown": "0x4af1628",
+        "vhsvAtomPenMove": "0x4af1650",
+        "vhsvAtomPenUp": "0x4af1678",
+        "vhsvAtomFocusGain": "0x4af39a8",
+        "vhsvAtomFocusLoss": "0x4af39d0",
+        "vhsvColorKey0": "0x4ae73c0",
+        "vhsvColorKey1": "0x4ae73e8",
+        "vhsvColorKey2": "0x4ae7410",
+        "vhsvColorKey3": "0x4ae7438",
+        "vhsvColorKey4": "0x4ae74b0",
+        "vhsvColorKey5": "0x4ae7460",
+        "rowConfigTables": [
+          "0x476b860",
+          "0x476b8a0",
+          "0x476b8e0"
+        ],
+        "mainDialogReturnPcs": [
+          "0x17c7f6a",
+          "0x17c8000",
+          "0x17cb9bd",
+          "0x17cba53"
+        ],
+        "dialogCommitReturnPcs": [
+          "0x17cbb17",
+          "0x17cbb5c",
+          "0x17cbb93",
+          "0x17cbbd5",
+          "0x17c80cd",
+          "0x17c8109",
+          "0x17c8140",
+          "0x17c8179"
+        ],
+        "eyedropperReturnPcs": [
+          "0x167fdb8",
+          "0x255c30b"
+        ],
+        "ownWriteReturnPcs": [
+          "0x167e26f",
+          "0x1680ec9"
+        ]
+      },
+      "guards": [
+        {
+          "rva": "0x176c1d0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "8b 51 10 85 d2 74 ?? 83 fa 01 75 ??"
+        },
+        {
+          "rva": "0x1765840",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 41 54 41 55 41 56"
+        },
+        {
+          "rva": "0x1763170",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b c4 48 89 58 18 48 89 70 20 55 57 41 54"
+        },
+        {
+          "rva": "0x1765d00",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 41 56 41 57 48 8d 6c 24 80"
+        },
+        {
+          "rva": "0x1767bf0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 57 48 83 ec 60"
+        },
+        {
+          "rva": "0x1768eb0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 55 48 8d 6c 24 a9"
+        },
+        {
+          "rva": "0x159df40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 6c 24 10 48 89 74 24 18"
+        },
+        {
+          "rva": "0x17cbf21",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x159df20"
+        },
+        {
+          "rva": "0x17cbf33",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x159e210"
+        },
+        {
+          "rva": "0x17cb43f",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x1767bf0"
+        },
+        {
+          "rva": "0x17cc409",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x1767bf0"
+        },
+        {
+          "rva": "0x17fc710",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 55 56 57 48 83 ec 50"
+        },
+        {
+          "rva": "0x17fd020",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 48 8d 6c 24 b9 48 81 ec c0 00 00 00"
+        },
+        {
+          "rva": "0x16f8d20",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 20 48 89 4c 24 08 55 56 57 41 54"
+        },
+        {
+          "rva": "0x17c8aa9",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x159df20"
+        },
+        {
+          "rva": "0x17c8ab7",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x159e210"
+        },
+        {
+          "rva": "0x17c921e",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x17fc710"
+        },
+        {
+          "rva": "0x167edc0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 81 ec e0 00 00 00 48 8b d9"
+        },
+        {
+          "rva": "0x167e310",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 20"
+        },
+        {
+          "rva": "0x18ae9a0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 74 24 10 57 48 83 ec 30"
+        },
+        {
+          "rva": "0x167fd80",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 53 48 83 ec 50 e8 ?? ?? ?? ?? 48 8b d8"
+        },
+        {
+          "rva": "0x255c130",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 6c 24 18 56 57 41 56"
+        },
+        {
+          "rva": "0x18a2870",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 4c 24 08 53 48 83 ec 40 48 8b d9 48 8b 49 10"
+        },
+        {
+          "rva": "0x1777130",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 8b c4 48 89 58 10 48 89 70 18 55 57 41 56"
+        },
+        {
+          "rva": "0x16b17d0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 41 54 41 55 41 56"
+        },
+        {
+          "rva": "0x16b3820",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 54 24 10 55 56 57 41 56"
+        },
+        {
+          "rva": "0x16b3a20",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "40 55 53 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x16ac040",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 41 54 41 55 41 56"
+        },
+        {
+          "rva": "0x16b7570",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x16b7190",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x16b7950",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 74 24 18 48 89 7c 24 20"
+        },
+        {
+          "rva": "0x18dcb40",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 4c 24 08 53 55 56 57 48 83 ec 48 48 8b f1"
+        },
+        {
+          "rva": "0x18de110",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 6c 24 18 48 89 74 24 20"
+        },
+        {
+          "rva": "0x18dead0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 81 c1 40 02 00 00 48 8b 01 48 ff a0 30 01 00 00"
+        },
+        {
+          "rva": "0x18de230",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 57 48 83 ec 60 48 8b 05 ?? ?? ?? ??"
+        },
+        {
+          "rva": "0x1873480",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 18 55 56 57 41 54 41 55 41 56"
+        },
+        {
+          "rva": "0x190f410",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 20 55 56 57 41 54 41 55 41 56"
+        },
+        {
+          "rva": "0x190f1d0",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 08 48 89 74 24 20 48 89 54 24 10"
+        },
+        {
+          "rva": "0x190fe20",
+          "kind": "prologue",
+          "access": "call",
+          "pattern": "48 89 5c 24 10 48 89 6c 24 18 48 89 4c 24 08"
+        },
+        {
+          "rva": "0x1776982",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "48 8d 05 ?? ?? ?? ??",
+          "dispOffset": 3,
+          "insnLen": 7,
+          "expectedTargetRva": "0x1777130"
+        },
+        {
+          "rva": "0x17770a2",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "48 8d 05 ?? ?? ?? ??",
+          "dispOffset": 3,
+          "insnLen": 7,
+          "expectedTargetRva": "0x1777130"
+        },
+        {
+          "rva": "0x16b5e90",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "48 8d 05 ?? ?? ?? ??",
+          "dispOffset": 3,
+          "insnLen": 7,
+          "expectedTargetRva": "0x16b17d0"
+        },
+        {
+          "rva": "0x16b6059",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x16b3820"
+        },
+        {
+          "rva": "0x155cc47",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x1775d30"
+        },
+        {
+          "rva": "0x155cd2f",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x1775a50"
+        },
+        {
+          "rva": "0x16b8b0a",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x18df3b0"
+        },
+        {
+          "rva": "0x16acd6b",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x16b3a20"
+        },
+        {
+          "rva": "0x16ad9e4",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x16b3a20"
+        },
+        {
+          "rva": "0x16ae19f",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x16b3a20"
+        },
+        {
+          "rva": "0x16ae8dc",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x16b3a20"
+        },
+        {
+          "rva": "0x17c7ffb",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x16ac040"
+        },
+        {
+          "rva": "0x17cba4e",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x16ac040"
+        },
+        {
+          "rva": "0x190f363",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x190f410"
+        },
+        {
+          "rva": "0x1910923",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x190fe20"
+        },
+        {
+          "rva": "0x18f0b45",
+          "kind": "callSite",
+          "access": "write",
+          "pattern": "e8 ?? ?? ?? ??",
+          "dispOffset": 1,
+          "insnLen": 5,
+          "expectedTargetRva": "0x186eed0"
+        }
+      ],
+      "constants": {
+        "dialogHsvEditIds": [
+          393241,
+          393246,
+          393251
+        ],
+        "dialogSatLabelId": 393244,
+        "slotPickerRender": 176,
+        "slotPickerMouse": 384,
+        "slotPickerPen": 504,
+        "slotPickerMouseMove": 376,
+        "slotSliderDraw": 968,
+        "slotEditFocus": 464,
+        "slotEditMouse": 384,
+        "slotEditKey": 456,
+        "slotStaticPaint": 360,
+        "offSelectionViewModel": 704,
+        "offSelectionViewSliders": 816,
+        "offSlidersViewColor": 576,
+        "offSlidersViewVec": 632,
+        "offSlidersViewFlags": 656,
+        "offDialogHsv": 144,
+        "offDialogHls": 192,
+        "offDialogLch": 288,
+        "offDialogMode": 404,
+        "offDialogGuard": 480,
+        "offDialogRoot": 488,
+        "offColorSingletonMarker": 384,
+        "colorRecordSize": 88
+      }
+    },
+    "channelB.workTimeDisplay": {
+      "tier": "T1",
+      "verified": true,
+      "rvas": {
+        "formatWorkTime": "0x8f8190",
+        "findChild": "0x1864c40",
+        "staticSetText": "0x1875470",
+        "pwStringInit": "0x282ee40",
+        "pwStringResize": "0x282fd00",
+        "pwStringDestroy": "0x282ee70",
+        "sharedRelease": "0x172680"
+      },
+      "guards": [
+        {
+          "rva": "0x8f8190",
+          "kind": "prologue",
+          "access": "write",
+          "pattern": "48 89 5c 24 20 55 56 57 41 54 41 55 41 56"
+        }
+      ]
+    },
+    "channelB.sai2Blend": {
+      "tier": "T2",
+      "verified": true,
+      "rvas": {
+        "toolPropPopupSetItems": "0xf1dab0",
+        "toolPropPopupSetSelected": "0xf2ec40",
+        "toolPropPopupGetSelected": "0xf34e20",
+        "optionItem48Realloc": "0x9f6860",
+        "popupButtonGetSelected": "0x18fe340",
+        "popupButtonSetSelected": "0x1901d80",
+        "mixMode2": "0x2012160",
+        "mixMode3": "0x20153d0",
+        "toolPropCheckBoxOnChanged": "0xf33ec0",
+        "checkBoxSetChecked": "0x18a8a20",
+        "checkBoxGetChecked": "0x18a83f0",
+        "toolPropRowMapGet": "0xf1a4d0",
+        "toolPropRowGetCtrl": "0x23be360",
+        "toolPropRowSetEnabled1": "0x23c2850",
+        "toolPropRowSetEnabled2": "0x23c2f20",
+        "getOrderedPropList": "0xf19f30",
+        "getPropDescMap": "0xf19c30"
+      },
+      "guards": [
+        {
+          "rva": "0xf1dab0",
+          "kind": "prologue",
+          "pattern": "48 89 5c 24 18 55 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0xf2ec40",
+          "kind": "prologue",
+          "pattern": "48 89 5c 24 20 48 89 54 24 10 48 89 4c 24 08 55"
+        },
+        {
+          "rva": "0xf34e20",
+          "kind": "prologue",
+          "pattern": "4c 89 44 24 18 48 89 54 24 10 53 55 56 57 41 54"
+        },
+        {
+          "rva": "0x9f6860",
+          "kind": "prologue",
+          "pattern": "4c 89 44 24 18 48 89 54 24 10 48 89 4c 24 08 53"
+        },
+        {
+          "rva": "0x18fe340",
+          "kind": "prologue",
+          "pattern": "48 89 4c 24 08 53 56 57 48 83 ec 30 48 8b d9 48"
+        },
+        {
+          "rva": "0x1901d80",
+          "kind": "prologue",
+          "pattern": "4c 8b dc 49 89 5b 10 49 89 4b 08 57 48 83 ec 40"
+        },
+        {
+          "rva": "0x2012160",
+          "kind": "prologue",
+          "pattern": "48 89 5c 24 18 55 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0x20153d0",
+          "kind": "prologue",
+          "pattern": "48 89 5c 24 18 55 56 57 41 54 41 55 41 56 41 57"
+        },
+        {
+          "rva": "0xf33ec0",
+          "kind": "prologue",
+          "pattern": "48 89 5c 24 08 48 89 54 24 10 55 56 57 41 56 41 57"
+        },
+        {
+          "rva": "0x18a8a20",
+          "kind": "prologue",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 57 48 83 ec 40 48"
+        },
+        {
+          "rva": "0x18a83f0",
+          "kind": "prologue",
+          "pattern": "48 89 5c 24 18 48 89 74 24 20 48 89 4c 24 08 57"
+        },
+        {
+          "rva": "0xf1a4d0",
+          "kind": "prologue",
+          "pattern": "48 89 54 24 10 48 89 4c 24 08 53 56 57 48 83 ec"
+        },
+        {
+          "rva": "0x23be360",
+          "kind": "prologue",
+          "pattern": "4c 8b dc 49 89 53 10 53 55 56 57 41 56 48 83 ec"
+        },
+        {
+          "rva": "0x23c2850",
+          "kind": "prologue",
+          "pattern": "48 89 4c 24 08 55 53 56 57 41 54 41 56 41 57"
+        },
+        {
+          "rva": "0x23c2f20",
+          "kind": "prologue",
+          "pattern": "48 89 5c 24 10 48 89 4c 24 08 55 56 57 41 56 41 57"
+        },
+        {
+          "rva": "0xf19f30",
+          "kind": "prologue",
+          "pattern": "48 89 54 24 10 48 89 4c 24 08 53 56 57 48 83 ec 40"
+        },
+        {
+          "rva": "0xf19c30",
+          "kind": "prologue",
+          "pattern": "4c 8b dc 49 89 53 10 49 89 4b 08 53 56 57 41 56"
+        }
+      ],
+      "constants": {
+        "offPropDescId": 0,
+        "offPropDescOptionsVec": 152,
+        "offSubToolNodeWeak": 48,
+        "offNodeUuid": 128,
+        "offNodeName": 144
+      }
+    }
+  }
+}

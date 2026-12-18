@@ -1,0 +1,90 @@
+#include "winres.h"
+#pragma code_page(65001)
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅变换"
+    102 "波形"
+    110 "波的形状"
+    111 "波的数量"
+    112 "波长（最小值）"
+    113 "波长（最大值）"
+    114 "振幅（最小值）"
+    115 "振幅（最大值）"
+    116 "水平比例"
+    117 "垂直比例"
+    118 "区域外处理"
+    119 "重新生成"
+    120 "正弦波"
+    121 "三角波"
+    122 "矩形波"
+    123 "倒带"
+    124 "反复填充边缘颜色"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢變形"
+    102 "波形"
+    110 "波形"
+    111 "波數"
+    112 "波長（最小值）"
+    113 "波長（最大值）"
+    114 "振幅（最小值）"
+    115 "振幅（最大值）"
+    116 "水平比例"
+    117 "垂直比例"
+    118 "區域外的處理"
+    119 "再生成"
+    120 "正弦波"
+    121 "三角波"
+    122 "矩形波"
+    123 "倒回"
+    124 "反復填充邊緣顏色"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズ変形"
+    102 "波形"
+    110 "波の形"
+    111 "波の数"
+    112 "波長(最小値)"
+    113 "波長(最大値)"
+    114 "振幅(最小値)"
+    115 "振幅(最大値)"
+    116 "水平比率"
+    117 "垂直比率"
+    118 "領域外の処理"
+    119 "再生成"
+    120 "正弦波"
+    121 "三角波"
+    122 "矩形波"
+    123 "巻き戻す"
+    124 "端の色を繰り返し埋める"
+END
+
+LANGUAGE LANG_ENGLISH, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    101 "Smooth Distort"
+    102 "Wave"
+    110 "Shape"
+    111 "Number of waves"
+    112 "Wavelength (Minimum)"
+    113 "Wavelength (Maximum)"
+    114 "Amplitude (Minimum)"
+    115 "Amplitude (Maximum)"
+    116 "Horizontal ratio"
+    117 "Vertical ratio"
+    118 "Undefined areas"
+    119 "Regenerate"
+    120 "Sine"
+    121 "Triangle"
+    122 "Rectangular"
+    123 "Wrap around"
+    124 "Repeat edge pixels"
+END

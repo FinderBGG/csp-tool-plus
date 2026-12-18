@@ -1,0 +1,42 @@
+#include "winres.h"
+#pragma code_page(65001)
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅变换"
+    102 "失真修正"
+    110 "失真"
+    111 "中心"
+    112 "缩放倍率"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢變形"
+    102 "畸變補償"
+    110 "扭曲"
+    111 "中心"
+    112 "放大率"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズ変形"
+    102 "歪曲収差補正"
+    110 "歪み"
+    111 "中心"
+    112 "拡大率"
+END
+
+LANGUAGE LANG_ENGLISH, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    101 "Smooth Distort"
+    102 "Geometric distortion"
+    110 "Distortion"
+    111 "Center"
+    112 "Scale ratio"
+END

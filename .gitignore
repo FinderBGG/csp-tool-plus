@@ -1,0 +1,36 @@
+# Build outputs
+out/
+out-*/
+**/out/
+**/obj/
+__pycache__/
+*.py[cod]
+
+# Compiled binaries & MSVC intermediates
+*.dll
+*.exe
+*.lib
+*.exp
+*.obj
+*.pdb
+*.ilk
+*.res
+*.idb
+*.tlog
+*.lastbuildstate
+
+# Generated shader headers inside build dirs & installer artifacts
+*.zip
+*.msi
+*.log
+*.tmp
+*.bak
+
+# IDE / OS metadata
+.vs/
+.vscode/
+.idea/
+*.user
+*.suo
+Thumbs.db
+Desktop.ini

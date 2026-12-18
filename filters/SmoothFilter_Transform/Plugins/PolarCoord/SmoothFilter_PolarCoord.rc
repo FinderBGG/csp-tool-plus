@@ -1,0 +1,46 @@
+#include "winres.h"
+#pragma code_page(65001)
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅变换"
+    102 "极坐标转换"
+    103 "变换方式"
+    110 "从正交坐标到极坐标"
+    111 "从极坐标到正交坐标"
+    112 "映射到球面"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢變形"
+    102 "轉換極座標"
+    103 "變形方式"
+    110 "從直角坐標到極坐標"
+    111 "從極坐標到直角坐標"
+    112 "映射到球面"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズ変形"
+    102 "極座標変換"
+    103 "変形方式"
+    110 "直交座標から極座標"
+    111 "極座標から直交座標"
+    112 "球面に映り込む"
+END
+
+LANGUAGE LANG_ENGLISH, SUBLANG_NEUTRAL
+STRINGTABLE
+BEGIN
+    101 "Smooth Distort"
+    102 "Polar coordinates"
+    103 "Transformation method"
+    110 "Rectangular to polar"
+    111 "Polar to rectangular"
+    112 "Spherize"
+END

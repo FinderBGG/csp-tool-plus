@@ -1,0 +1,54 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    101 "Smooth Correction"
+    102 "Remove dust"
+    103 "Dust size"
+    104 "Mode"
+    110 "Remove dust from transparency"
+    111 "Remove dust from white background"
+    112 "Fill transparent gaps with surrounding color"
+    113 "Fill transparent gaps with foreground color"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズ線画修正"
+    102 "ごみ取り"
+    103 "ごみのサイズ"
+    104 "モード"
+    110 "不透明の点を消す"
+    111 "白地の中の点を消す"
+    112 "透明の穴を周囲の色で埋める"
+    113 "透明の穴を描画色で埋める"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅修正线条绘制"
+    102 "清理杂点"
+    103 "杂点大小"
+    104 "模式"
+    110 "消除不透明的点"
+    111 "消除白底中的点"
+    112 "用周围的颜色填补透明的孔"
+    113 "用描画色填补透明的孔"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢修正線稿"
+    102 "畚斗"
+    103 "雜點尺寸"
+    104 "模式"
+    110 "刪除不透明的點"
+    111 "刪除白底色中的點"
+    112 "用周圍顏色填充透明縫隙"
+    113 "用描繪色填充透明縫隙"
+END

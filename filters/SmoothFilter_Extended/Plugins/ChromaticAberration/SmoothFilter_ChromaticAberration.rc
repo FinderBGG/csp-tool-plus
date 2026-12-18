@@ -1,0 +1,54 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    100 "Smooth Effect"
+    101 "Chromatic aberration"
+    200 "Mode"
+    201 "Radial (use center point)"
+    202 "Lateral (use Angle)"
+    300 "Intensity"
+    400 "Angle"
+    500 "Center of chromatic aberration"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    100 "スムーズ効果"
+    101 "色収差(色ずれ)"
+    200 "色収差(色ずれ)の種類"
+    201 "放射状(中心点を使用)"
+    202 "並行移動(角度を使用)"
+    300 "色収差(色ずれ)の強さ"
+    400 "色収差(色ずれ)の角度"
+    500 "色収差(色ずれ)の中心"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    100 "流畅效果"
+    101 "色差（色偏）"
+    200 "色差（色偏）的类型"
+    201 "放射状（使用中心点）"
+    202 "平行移动（使用角度）"
+    300 "色差（色偏）的强度"
+    400 "色差（色偏）的角度"
+    500 "色差（色偏）的中心"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    100 "流暢效果"
+    101 "色收差(色板錯位)"
+    200 "色收差(色板錯位)的類型"
+    201 "放射狀(使用中心點)"
+    202 "並行移動(使用角度)"
+    300 "色收差(色板錯位)的強度"
+    400 "色收差(色板錯位)的角度"
+    500 "色收差(色板錯位)的中心"
+END

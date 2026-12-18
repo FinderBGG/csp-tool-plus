@@ -1,0 +1,38 @@
+#include <windows.h>
+#pragma code_page(65001)
+
+LANGUAGE LANG_ENGLISH, SUBLANG_ENGLISH_US
+STRINGTABLE
+BEGIN
+    101 "Smooth Blur"
+    102 "Gaussian Blur"
+    103 "Radius"
+    104 "Preview"
+END
+
+LANGUAGE LANG_JAPANESE, SUBLANG_DEFAULT
+STRINGTABLE
+BEGIN
+    101 "スムーズぼかし"
+    102 "ガウシアンブラー"
+    103 "半径"
+    104 "プレビュー"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_SIMPLIFIED
+STRINGTABLE
+BEGIN
+    101 "流畅模糊"
+    102 "高斯模糊"
+    103 "模糊半径"
+    104 "预览"
+END
+
+LANGUAGE LANG_CHINESE, SUBLANG_CHINESE_TRADITIONAL
+STRINGTABLE
+BEGIN
+    101 "流暢模糊"
+    102 "高斯模糊"
+    103 "模糊半徑"
+    104 "預覽"
+END
