@@ -230,6 +230,17 @@ jobs:
             fi
           fi
 
+      - name: Verify live Release asset download URLs
+        shell: bash
+        run: |
+          set -euo pipefail
+          REL_DIR="dist/release"
+          [ -d "dist/out/release" ] && REL_DIR="dist/out/release"
+          ASSET_URL="$(python3 -c "import json, pathlib; print(json.loads(pathlib.Path('$REL_DIR/latest.json').read_text('utf-8'))['asset']['urls'][-1])")"
+          echo "Checking canonical download URL: $ASSET_URL"
+          curl -fsSLI --retry 3 --retry-delay 2 "$ASSET_URL" >/dev/null
+          echo "Verified HTTP 200 for $ASSET_URL"
+
   publish-pages:
     if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
     needs: publish-release

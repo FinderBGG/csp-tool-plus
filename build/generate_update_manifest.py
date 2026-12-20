@@ -142,15 +142,18 @@ def build_update_manifest(
     })
     require(len(host_hashes) >= 1, "profiles/index.json contains 0 host hashes")
 
-    encoded_name = urllib.parse.quote(installer_name, safe="-_.~")
+    # GitHub Releases normalizes spaces in uploaded asset filenames to dots ('.').
+    github_asset_name = re.sub(r"\s+", ".", installer_name)
+    encoded_github_name = urllib.parse.quote(github_asset_name, safe="-_.~")
+    encoded_mirror_name = urllib.parse.quote(installer_name, safe="-_.~")
     tag = f"v{version}"
-    canonical_download_url = f"{GITHUB_REPO_URL}/releases/download/{tag}/{encoded_name}"
+    canonical_download_url = f"{GITHUB_REPO_URL}/releases/download/{tag}/{encoded_github_name}"
 
     urls: list[str] = []
     if mirror_base_url and mirror_base_url.strip():
         base = mirror_base_url.strip().rstrip("/")
         validate_https_url(base, "mirror_base_url")
-        urls.append(f"{base}/{tag}/{encoded_name}")
+        urls.append(f"{base}/{tag}/{encoded_mirror_name}")
     urls.append(canonical_download_url)
 
     if published_at:
@@ -233,7 +236,7 @@ def run_self_test() -> None:
         )
         require(len(doc["asset"]["urls"]) == 2, "Expected mirror + canonical URL")
         require(doc["asset"]["urls"][0] == "https://dl.example.com/releases/v26w52a/CSP%20Tool%20PLUS-26w52a-Setup.exe", "Mirror URL mismatch")
-        require(doc["asset"]["urls"][1].startswith(f"{GITHUB_REPO_URL}/releases/download/v26w52a/"), "Canonical URL mismatch")
+        require(doc["asset"]["urls"][1] == f"{GITHUB_REPO_URL}/releases/download/v26w52a/CSP.Tool.PLUS-26w52a-Setup.exe", "Canonical GitHub asset URL mismatch")
         verify_update_manifest(out_feed, rel_mf)
 
         rejected = False
