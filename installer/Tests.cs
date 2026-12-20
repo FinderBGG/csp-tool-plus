@@ -796,21 +796,55 @@ public static class Tests {
             File.WriteAllText(iniPath, userIni, Encoding.Unicode);
 
             // 1. Mid-swap failure during upgrade: must run in 1 journal and restore exact v1 core + v1 receipt + settings
+            // Also simulate a transient ~90ms Windows Defender FileShare.Read scan lock on CSPPlus-pending.json right as
+            // rollback begins, proving ForgetPending / HashFile bounded retry survives transient sharing violations.
             int journals = 0;
-            Engine.TransactionCheckpoint = s => { if (s == "journal_published") journals++; };
-            Engine.BeforeSwap = idx => { if (idx == 2) throw new IOException("SYNTHETIC_IO_FAILURE"); };
+            System.Threading.Thread lockerThread = null;
+            System.Threading.ManualResetEventSlim lockAcquired = new System.Threading.ManualResetEventSlim(false);
+            Engine.TransactionCheckpoint = s => {
+                if (s == "journal_published") journals++;
+            };
+            Engine.BeforeSwap = idx => {
+                if (idx == 2) {
+                    string pendingPath = Engine.Safe(dir, Engine.PendingName);
+                    lockerThread = new System.Threading.Thread(() => {
+                        try {
+                            using (new FileStream(pendingPath, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                                lockAcquired.Set();
+                                System.Threading.Thread.Sleep(90);
+                            }
+                        } catch {
+                            lockAcquired.Set();
+                        }
+                    });
+                    lockerThread.IsBackground = true;
+                    lockerThread.Start();
+                    lockAcquired.Wait(2000);
+                    throw new IOException("SYNTHETIC_IO_FAILURE");
+                }
+            };
+            var upgradeReport = new Report("install", exe, Path.Combine(work, "r14"));
             bool threw = false;
-            try { Engine.InstallFiles(dir, new Report("install", exe, Path.Combine(work, "r14")), () => { }, "CLIPStudioPaint.exe", true); }
-            catch (Exception e) { threw = e.ToString().Contains("SYNTHETIC_IO_FAILURE"); }
+            string upgradeErr = null;
+            try { Engine.InstallFiles(dir, upgradeReport, () => { }, "CLIPStudioPaint.exe", true); }
+            catch (Exception e) { threw = e.ToString().Contains("SYNTHETIC_IO_FAILURE"); upgradeErr = e.Message; }
             Engine.TransactionCheckpoint = null;
             Engine.BeforeSwap = null;
+            if (lockerThread != null) lockerThread.Join(3000);
+            lockAcquired.Dispose();
             Check(threw, "I01: Injected swap failure threw");
             Check(journals == 1, "I01: Upgrade MUST execute as 1 single transaction, got journals=" + journals);
             Check(File.Exists(Path.Combine(dir, "CSPPlusCore.dll")) && Engine.HashFile(Path.Combine(dir, "CSPPlusCore.dll")) == v1CoreHash,
                 "I01: Previous working CSPPlusCore.dll restored byte-for-byte");
             Check(File.Exists(Engine.Safe(dir, Engine.ReceiptName)) && Engine.ReadReceipt(dir).InstallationId == v1ReceiptId,
                 "I01: Previous working InstallationId receipt restored");
-            Check(!File.Exists(Engine.Safe(dir, Engine.PendingName)), "I01: Pending journal cleared");
+            object rbOutcome;
+            upgradeReport.Fields.TryGetValue("transactionOutcome", out rbOutcome);
+            object rbErrorsObj;
+            upgradeReport.Fields.TryGetValue("rollbackErrors", out rbErrorsObj);
+            string rbDiag = "outcome=" + (rbOutcome ?? "<null>") + " errors=" + (rbErrorsObj != null ? Engine.Json.Serialize(rbErrorsObj) : "<null>") + " msg=" + (upgradeErr ?? "");
+            Check(Object.Equals(rbOutcome, "rolled_back"), "I01: Rollback outcome rolled_back (" + rbDiag + ")");
+            Check(!File.Exists(Engine.Safe(dir, Engine.PendingName)), "I01: Pending journal cleared (" + rbDiag + ")");
             Check(File.ReadAllText(iniPath, Encoding.Unicode) == userIni, "I01: User settings preserved");
 
             // 2. Monitor-start failure during upgrade: must roll back to exact v1 receipt & files

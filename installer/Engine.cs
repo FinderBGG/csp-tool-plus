@@ -323,9 +323,48 @@ public static class Engine {
         return BitConverter.ToString(bytes).Replace("-", "").ToLowerInvariant();
     }
 
+    static readonly int[] TransientRetryDelaysMs = { 25, 50, 75, 100, 150, 200, 250, 300 };
+
+    static bool IsTransientFileLock(Exception ex, bool allowAccessDenied) {
+        if (ex == null) return false;
+        if (ex is FileNotFoundException || ex is DirectoryNotFoundException || ex is PathTooLongException) return false;
+        if (allowAccessDenied && ex is UnauthorizedAccessException) return true;
+        var io = ex as IOException;
+        if (io == null) return false;
+        int hr = io.HResult;
+        if ((hr & unchecked((int)0xFFFF0000)) != unchecked((int)0x80070000)) return false;
+        int code = hr & 0xFFFF;
+        return code == 32 || code == 33 || (allowAccessDenied && code == 5) ||
+               code == 1175 || code == 1176 || code == 1177;
+    }
+
+    static T RetryTransientIo<T>(Func<T> op, bool allowAccessDenied = false) {
+        for (int attempt = 0; ; attempt++) {
+            try {
+                return op();
+            } catch (Exception ex) {
+                if (attempt >= TransientRetryDelaysMs.Length || !IsTransientFileLock(ex, allowAccessDenied))
+                    throw;
+                Thread.Sleep(TransientRetryDelaysMs[attempt]);
+            }
+        }
+    }
+
+    static void RetryTransientIo(Action op, bool allowAccessDenied = false) {
+        RetryTransientIo<int>(() => { op(); return 0; }, allowAccessDenied);
+    }
+
+    static void DeleteFileRetry(string path) {
+        RetryTransientIo(() => {
+            if (File.Exists(path)) File.Delete(path);
+        }, true);
+    }
+
     public static string HashFile(string path) {
-        using (var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
-        using (var h = SHA256.Create()) return Hex(h.ComputeHash(s));
+        return RetryTransientIo(() => {
+            using (var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var h = SHA256.Create()) return Hex(h.ComputeHash(s));
+        }, false);
     }
 
     static string HashStream(FileStream stream, out long bytesRead) {
@@ -724,8 +763,10 @@ public static class Engine {
 #endif
 
     static void Put(string source, string destination) {
-        if (File.Exists(destination)) File.Replace(source, destination, null);
-        else File.Move(source, destination);
+        RetryTransientIo(() => {
+            if (File.Exists(destination)) File.Replace(source, destination, null);
+            else File.Move(source, destination);
+        }, true);
     }
 
     static void DurableBytes(string path, byte[] bytes) {
@@ -736,11 +777,13 @@ public static class Engine {
     }
 
     static void DurableCopy(string source, string destination) {
-        using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
-        using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.WriteThrough)) {
-            input.CopyTo(output);
-            output.Flush(true);
-        }
+        RetryTransientIo(() => {
+            using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.Read))
+            using (var output = new FileStream(destination, FileMode.CreateNew, FileAccess.Write, FileShare.None, 65536, FileOptions.WriteThrough)) {
+                input.CopyTo(output);
+                output.Flush(true);
+            }
+        }, false);
     }
 
     static string DurableCopyAndHashStream(FileStream input, string destination, out long bytesCopied) {
@@ -762,10 +805,12 @@ public static class Engine {
     }
 
     static byte[] BoundedBytes(string path) {
-        using (var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)) {
-            if (s.Length > 256 * 1024) throw new IOException(SetupLang.T("安装事务记录过大。", "Installation transaction journal exceeds size limit."));
-            using (var r = new BinaryReader(s)) return r.ReadBytes((int)s.Length);
-        }
+        return RetryTransientIo(() => {
+            using (var s = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read)) {
+                if (s.Length > 256 * 1024) throw new IOException(SetupLang.T("安装事务记录过大。", "Installation transaction journal exceeds size limit."));
+                using (var r = new BinaryReader(s)) return r.ReadBytes((int)s.Length);
+            }
+        }, false);
     }
 
     static bool BackupPath(string relative) {
@@ -810,8 +855,11 @@ public static class Engine {
     }
 
     static void ForgetPending(string root, string expected, Report report) {
-        CheckPendingIdentity(root, expected);
-        File.Delete(Safe(root, PendingName));
+        string pending = Safe(root, PendingName);
+        RetryTransientIo(() => {
+            CheckPendingIdentity(root, expected);
+            File.Delete(pending);
+        }, true);
         report.Event("pending_transaction_cleared", expected);
     }
 
@@ -860,7 +908,7 @@ public static class Engine {
             if (current == f.Before) continue;
             if (current != f.After) throw new IOException(SetupLang.T("恢复期间文件发生变化：", "File changed during recovery: ") + f.Name);
             if (f.Before == null) {
-                File.Delete(destination);
+                DeleteFileRetry(destination);
             } else {
                 string source = ResolveBackupFile(backup, f.BackupSlot, f.Name);
                 if (HashFile(source) != f.Before) throw new IOException(SetupLang.T("恢复期间备份变化：", "Backup file changed during recovery: ") + f.Name);
@@ -888,7 +936,7 @@ public static class Engine {
         if (ExistingHash(marker) != markerHash) throw new IOException(SetupLang.T("恢复安装记录前检测到并发更改。", "Concurrent modification detected before restoring receipt."));
         if (markerHash != p.BeforeReceiptHash) {
             if (p.BeforeReceiptHash == null) {
-                File.Delete(marker);
+                DeleteFileRetry(marker);
             } else {
                 byte[] bytes = BoundedBytes(beforeMarker);
                 if (Hash(bytes) != p.BeforeReceiptHash) throw new IOException(SetupLang.T("原安装记录备份变化。", "Previous receipt backup changed."));
@@ -1079,10 +1127,10 @@ public static class Engine {
             string pending = Safe(root, PendingName), journalTemp = pending + ".s" + id.Substring(0, 8);
             try {
                 DurableBytes(journalTemp, journalBytes);
-                File.Move(journalTemp, pending);
+                RetryTransientIo(() => File.Move(journalTemp, pending), true);
                 journalPublished = true;
             } finally {
-                if (File.Exists(journalTemp) && HashFile(journalTemp) == journalHash) File.Delete(journalTemp);
+                if (File.Exists(journalTemp) && HashFile(journalTemp) == journalHash) DeleteFileRetry(journalTemp);
             }
             report.Event("pending_transaction_published", new { id = id, sha256 = journalHash });
 #if TEST
@@ -1107,7 +1155,7 @@ public static class Engine {
 #endif
                 index++;
                 if (p.After == null) {
-                    if (File.Exists(dest)) File.Delete(dest);
+                    if (File.Exists(dest)) DeleteFileRetry(dest);
                 } else {
                     Put(p.Stage, dest);
                 }
@@ -1150,7 +1198,7 @@ public static class Engine {
             if (TransactionCheckpoint != null) TransactionCheckpoint("before_receipt_commit");
 #endif
             if (afterMarker == null) {
-                if (File.Exists(marker)) File.Delete(marker);
+                if (File.Exists(marker)) DeleteFileRetry(marker);
             } else {
                 string temp = marker + ".s" + id.Substring(0, 8);
                 DurableBytes(temp, afterMarker);
@@ -1207,7 +1255,7 @@ public static class Engine {
         } finally {
             if (ownsHostSession && hostLock != null) hostLock.Dispose();
             foreach (var p in stages) try {
-                if (File.Exists(p.Stage) && HashFile(p.Stage) == p.After) File.Delete(p.Stage);
+                if (File.Exists(p.Stage) && HashFile(p.Stage) == p.After) DeleteFileRetry(p.Stage);
             } catch (Exception e) { report.Event("stage_cleanup_failed", e.Message); }
         }
     }
@@ -1618,7 +1666,7 @@ public static class Engine {
                 throw new IOException(SetupLang.T("安装代次或记录已改变，操作已停止。", "Installation generation or receipt changed; operation stopped."));
             Put(temp, path);
         } finally {
-            if (File.Exists(temp)) File.Delete(temp);
+            if (File.Exists(temp)) DeleteFileRetry(temp);
         }
     }
 
@@ -1744,7 +1792,7 @@ public static class Engine {
             if (plan.Count == 0) {
                 if (ExistingHash(Safe(root, ReceiptName)) != receiptHash)
                     throw new IOException(SetupLang.T("安装记录发生变化，停止操作。", "Installation receipt changed unexpectedly; operation aborted."));
-                File.Delete(Safe(root, ReceiptName));
+                DeleteFileRetry(Safe(root, ReceiptName));
             } else {
                 Apply(root, plan, report, ensureClosed, null, ExecutableName(r), null, false, receiptHash, true, false);
             }
