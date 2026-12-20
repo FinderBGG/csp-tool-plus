@@ -1085,6 +1085,11 @@ public static class Tests {
             Check(Object.Equals(postRep.Fields["transactionOutcome"], "committed_post_error"),
                 "I01: transactionOutcome records committed_post_error");
             Check(Engine.ReadReceipt(dirPost).InstallationId != prevId, "I01: Committed receipt keeps new InstallationId");
+            // Force Gen2 GC before RecoverPending to verify structural SavedFilesEqual is immune to
+            // .NET Framework reflection cache field-order changes.
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
+            GC.WaitForPendingFinalizers();
+            GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, true);
             string recState = Engine.RecoverPending(dirPost, new Report("recover", exePost, Path.Combine(work, "r19")), () => { }, "Sample.exe");
             Check(recState == "committed", "I01: RecoverPending finalizes already-committed transaction: " + recState);
         });

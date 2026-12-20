@@ -493,9 +493,11 @@ public static class Engine {
 
     public static string InstallationIdentity(InstallReceipt receipt) {
         if (!String.IsNullOrEmpty(receipt.InstallationId)) return receipt.InstallationId;
-        return "legacy:" + Hash(Encoding.UTF8.GetBytes(Json.Serialize(new {
+        // Use a deterministic ordered JSON array rather than reflected object properties,
+        // because .NET Framework reflection cache ordering can vary across Gen2 GC cycles.
+        return "legacy:" + Hash(Encoding.UTF8.GetBytes(Json.Serialize(new[] {
             receipt.Target, receipt.Backup, receipt.HostHash, receipt.InstalledUtc,
-            ExecutableName = ExecutableName(receipt)
+            ExecutableName(receipt)
         })));
     }
 
@@ -819,6 +821,28 @@ public static class Engine {
         return leaf.Length > 0 && leaf != "." && leaf != ".." && leaf.IndexOfAny(new[] { '/', '\\', ':' }) < 0;
     }
 
+    static bool SavedFileEquals(SavedFile a, SavedFile b) {
+        if (ReferenceEquals(a, b)) return true;
+        if (a == null || b == null) return false;
+        return String.Equals(a.Name, b.Name, StringComparison.Ordinal) &&
+               String.Equals(a.Before, b.Before, StringComparison.Ordinal) &&
+               String.Equals(a.After, b.After, StringComparison.Ordinal) &&
+               a.PreserveOnUninstall == b.PreserveOnUninstall &&
+               String.Equals(a.BackupSlot, b.BackupSlot, StringComparison.Ordinal) &&
+               a.HasBaseline == b.HasBaseline &&
+               String.Equals(a.BaselineBefore, b.BaselineBefore, StringComparison.Ordinal) &&
+               String.Equals(a.BaselineSlot, b.BaselineSlot, StringComparison.Ordinal);
+    }
+
+    static bool SavedFilesEqual(List<SavedFile> a, List<SavedFile> b) {
+        if (ReferenceEquals(a, b)) return true;
+        if (a == null || b == null || a.Count != b.Count) return false;
+        for (int i = 0; i < a.Count; i++) {
+            if (!SavedFileEquals(a[i], b[i])) return false;
+        }
+        return true;
+    }
+
     static PendingTransaction ReadPending(string root, out string hash) {
         byte[] bytes = BoundedBytes(Safe(root, PendingName));
         hash = Hash(bytes);
@@ -844,7 +868,7 @@ public static class Engine {
         var saved = Json.Deserialize<InstallReceipt>(Encoding.UTF8.GetString(BoundedBytes(Safe(Safe(root, p.Backup), "receipt.json"))));
         if (saved == null || saved.InstallationId != p.Id || saved.Target != p.Target || saved.Backup != p.Backup ||
             saved.ExecutableName != p.ExecutableName || saved.OriginalExecutableHash != p.HostHash ||
-            Json.Serialize(saved.Files) != Json.Serialize(p.Files))
+            !SavedFilesEqual(saved.Files, p.Files))
             throw new IOException(SetupLang.T("待恢复事务与原始备份计划不一致，保留现场并停止恢复。", "Pending transaction does not match backup receipt; recovery stopped."));
         return p;
     }
