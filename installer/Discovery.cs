@@ -80,9 +80,9 @@ public static class Discovery {
                         foreach (string exe in TargetProcesses.KnownExecutables)
                             using (var key = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\App Paths\" + exe)) {
                                 if (key == null) continue;
-                                hints.Add(new InstallHint(ExecutableFromCommand(key.GetValue("") as string), "注册表 App Paths", true));
+                                hints.Add(new InstallHint(ExecutableFromCommand(key.GetValue("") as string), SetupLang.T("注册表 App Paths", "Registry App Paths"), true));
                                 var directory = key.GetValue("Path") as string;
-                                if (!String.IsNullOrWhiteSpace(directory)) hints.Add(new InstallHint(directory, "注册表 App Paths"));
+                                if (!String.IsNullOrWhiteSpace(directory)) hints.Add(new InstallHint(directory, SetupLang.T("注册表 App Paths", "Registry App Paths")));
                             }
                         using (var uninstall = root.OpenSubKey(@"Software\Microsoft\Windows\CurrentVersion\Uninstall"))
                             if (uninstall != null)
@@ -91,18 +91,18 @@ public static class Discovery {
                                         using (var key = uninstall.OpenSubKey(name)) {
                                             if (key == null || !Product((key.GetValue("DisplayName") as string) + " " + name)) continue;
                                             string location = key.GetValue("InstallLocation") as string;
-                                            if (!String.IsNullOrWhiteSpace(location)) hints.Add(new InstallHint(location, "注册表安装目录"));
+                                            if (!String.IsNullOrWhiteSpace(location)) hints.Add(new InstallHint(location, SetupLang.T("注册表安装目录", "Registry InstallLocation")));
                                             string icon = ExecutableFromCommand(key.GetValue("DisplayIcon") as string);
                                             if (!String.IsNullOrEmpty(icon)) {
                                                 if (TargetProcesses.KnownExecutables.Contains(System.IO.Path.GetFileName(icon), StringComparer.OrdinalIgnoreCase))
-                                                    hints.Add(new InstallHint(icon, "注册表程序图标", true));
-                                                hints.Add(new InstallHint(System.IO.Path.GetDirectoryName(icon), "注册表程序目录"));
+                                                    hints.Add(new InstallHint(icon, SetupLang.T("注册表程序图标", "Registry DisplayIcon"), true));
+                                                hints.Add(new InstallHint(System.IO.Path.GetDirectoryName(icon), SetupLang.T("注册表程序目录", "Registry App Folder")));
                                             }
                                         }
                                     } catch { }
                     }
                 } catch (Exception e) {
-                    result.Warnings.Add("注册表 " + hive + " / " + view + "：" + e.Message);
+                    result.Warnings.Add(SetupLang.T("注册表 ", "Registry ") + hive + " / " + view + SetupLang.T("：", ": ") + e.Message);
                 }
     }
 
@@ -111,10 +111,10 @@ public static class Discovery {
         var hints = new List<InstallHint>();
         try {
             if (File.Exists(RecentFile) && new FileInfo(RecentFile).Length < 65536)
-                hints.Add(new InstallHint(File.ReadAllText(RecentFile), "上次选择", true));
+                hints.Add(new InstallHint(File.ReadAllText(RecentFile), SetupLang.T("上次选择", "Recent Selection"), true));
         } catch { }
         foreach (var row in TargetProcesses.Observe(null))
-            if (row.Executable != null) hints.Add(new InstallHint(row.Executable, "正在运行", true));
+            if (row.Executable != null) hints.Add(new InstallHint(row.Executable, SetupLang.T("正在运行", "Running Process"), true));
         RegistryHints(hints, result);
         var bases = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var folder in new[] { Environment.SpecialFolder.ProgramFiles, Environment.SpecialFolder.ProgramFilesX86, Environment.SpecialFolder.LocalApplicationData }) {
@@ -135,9 +135,9 @@ public static class Discovery {
                 if (!Directory.Exists(parent)) continue;
                 foreach (string directory in Directory.EnumerateDirectories(parent).Take(2000))
                     if (Product(System.IO.Path.GetFileName(directory)))
-                        hints.Add(new InstallHint(directory, "常见安装目录"));
+                        hints.Add(new InstallHint(directory, SetupLang.T("常见安装目录", "Common Install Directory")));
             } catch (Exception e) {
-                result.Warnings.Add("目录搜索：" + e.Message);
+                result.Warnings.Add(SetupLang.T("目录搜索：", "Directory scan: ") + e.Message);
             }
         return Scan(hints, result);
     }

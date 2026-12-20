@@ -2,7 +2,7 @@
 #include <optional>
 
 namespace vhsv {
-// SAI reference ABI only. These are NOT CSP native color layouts.
+// V-HSV color model reference ABI only. These are NOT host native color layouts.
 struct VHsv { float v, s, h6, a; };
 struct Bgra { float b, g, r, a; };
 enum class Model { SaiVhsv, Hsv };

@@ -7,20 +7,29 @@
  * deterministic serialization and depth/malformed-input guards.
  */
 
-#include <cerrno>
+#include <charconv>
 #include <cmath>
 #include <cstdint>
-#include <cstdio>
-#include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <map>
 #include <string>
 #include <string_view>
+#include <system_error>
 #include <utility>
 #include <vector>
 
 namespace CustomAdjJson
 {
+
+enum class IntReadStatus : uint8_t
+{
+    Ok = 0,
+    Missing,
+    TypeError,
+    RangeError,
+    PrecisionError
+};
 
 class Node
 {
@@ -63,6 +72,37 @@ public:
         return v;
     }
 
+    static Node MakeOverflowDouble(double v) noexcept
+    {
+        Node n(v);
+        n.intOverflow_ = true;
+        return n;
+    }
+
+    static Node MakeParsedDouble(double v, std::string rawToken, bool intOverflow = false)
+    {
+        Node n(v);
+        n.intOverflow_ = intOverflow;
+        n.rawNumber_ = std::move(rawToken);
+        return n;
+    }
+
+    static const char* TypeName(Type t) noexcept
+    {
+        switch (t)
+        {
+        case Type::Null:   return "null";
+        case Type::Bool:   return "bool";
+        case Type::Int:    return "int64";
+        case Type::UInt:   return "uint64";
+        case Type::Double: return "double";
+        case Type::String: return "string";
+        case Type::Array:  return "array";
+        case Type::Object: return "object";
+        }
+        return "unknown";
+    }
+
     Type GetType() const noexcept { return type_; }
     bool IsNull() const noexcept { return type_ == Type::Null; }
     bool IsBool() const noexcept { return type_ == Type::Bool; }
@@ -82,27 +122,390 @@ public:
         return fallback;
     }
 
+    int64_t RawInt64() const noexcept { return intVal_; }
+    uint64_t RawUInt64() const noexcept { return uintVal_; }
+    bool IsIntegerOverflowedDouble() const noexcept { return type_ == Type::Double && intOverflow_; }
+    const std::string& RawNumberLexeme() const noexcept { return rawNumber_; }
+
+    // Exact arbitrary-precision decimal integer evaluation on a parsed JSON numeric lexeme.
+    // Avoids IEEE-754 double rounding loss (e.g. 1.0000000000000001 or 2147483647.00000001
+    // rounding to an integer in double before integrality check).
+    static IntReadStatus EvaluateDecimalInteger(std::string_view token, bool& outIsNeg, uint64_t& outMag,
+        const char*& outReason) noexcept
+    {
+        outIsNeg = false;
+        outMag = 0;
+        outReason = nullptr;
+        const size_t n = token.size();
+        size_t i = 0;
+        if (i < n && token[i] == '-')
+        {
+            outIsNeg = true;
+            ++i;
+        }
+        const size_t intBegin = i;
+        while (i < n && token[i] >= '0' && token[i] <= '9')
+            ++i;
+        const size_t intEnd = i;
+        if (intEnd == intBegin)
+        {
+            outReason = "precision error: invalid decimal numeric token";
+            return IntReadStatus::PrecisionError;
+        }
+
+        size_t fracBegin = i;
+        size_t fracEnd = i;
+        if (i < n && token[i] == '.')
+        {
+            ++i;
+            fracBegin = i;
+            while (i < n && token[i] >= '0' && token[i] <= '9')
+                ++i;
+            fracEnd = i;
+            if (fracEnd == fracBegin)
+            {
+                outReason = "precision error: invalid fractional numeric token";
+                return IntReadStatus::PrecisionError;
+            }
+        }
+
+        int64_t expVal = 0;
+        if (i < n && (token[i] == 'e' || token[i] == 'E'))
+        {
+            ++i;
+            bool expNeg = false;
+            if (i < n && (token[i] == '+' || token[i] == '-'))
+            {
+                expNeg = (token[i] == '-');
+                ++i;
+            }
+            const size_t expBegin = i;
+            constexpr int64_t kMaxAbsExp = 1000000000LL;
+            int64_t expMag = 0;
+            while (i < n && token[i] >= '0' && token[i] <= '9')
+            {
+                if (expMag < kMaxAbsExp)
+                    expMag = expMag * 10 + static_cast<int64_t>(token[i] - '0');
+                ++i;
+            }
+            if (i == expBegin)
+            {
+                outReason = "precision error: invalid exponent in numeric token";
+                return IntReadStatus::PrecisionError;
+            }
+            expVal = expNeg ? -expMag : expMag;
+        }
+
+        if (i != n)
+        {
+            outReason = "precision error: trailing characters in numeric token";
+            return IntReadStatus::PrecisionError;
+        }
+
+        const size_t intLen = intEnd - intBegin;
+        const size_t fracLen = fracEnd - fracBegin;
+        const size_t totalDigits = intLen + fracLen;
+        auto digitAt = [&](size_t idx) noexcept -> char {
+            return (idx < intLen) ? token[intBegin + idx] : token[fracBegin + (idx - intLen)];
+        };
+
+        size_t firstNz = static_cast<size_t>(-1);
+        size_t lastNz = static_cast<size_t>(-1);
+        for (size_t k = 0; k < totalDigits; ++k)
+        {
+            if (digitAt(k) != '0')
+            {
+                if (firstNz == static_cast<size_t>(-1))
+                    firstNz = k;
+                lastNz = k;
+            }
+        }
+
+        // All digits are zero (e.g. 0.0, -0.0, 0e0, 0e100) -> exact integer 0
+        if (firstNz == static_cast<size_t>(-1))
+        {
+            outIsNeg = false;
+            outMag = 0;
+            return IntReadStatus::Ok;
+        }
+
+        const int64_t lowestPower = static_cast<int64_t>(intLen) - 1 - static_cast<int64_t>(lastNz) + expVal;
+        if (lowestPower < 0)
+        {
+            outReason = "precision error: non-integer decimal literal has non-zero fractional digits";
+            return IntReadStatus::PrecisionError;
+        }
+
+        const int64_t highestPower = static_cast<int64_t>(intLen) - 1 - static_cast<int64_t>(firstNz) + expVal;
+        if (highestPower > 19)
+        {
+            outReason = "range error: decimal integer literal exceeds 64-bit integer range";
+            return IntReadStatus::RangeError;
+        }
+
+        uint64_t mag = 0;
+        constexpr uint64_t kMaxU64 = (std::numeric_limits<uint64_t>::max)();
+        for (size_t k = firstNz; k <= lastNz; ++k)
+        {
+            const uint64_t d = static_cast<uint64_t>(digitAt(k) - '0');
+            if (mag > (kMaxU64 - d) / 10ull)
+            {
+                outReason = "range error: decimal integer literal exceeds 64-bit integer range";
+                return IntReadStatus::RangeError;
+            }
+            mag = mag * 10ull + d;
+        }
+        for (int64_t p = 0; p < lowestPower; ++p)
+        {
+            if (mag > kMaxU64 / 10ull)
+            {
+                outReason = "range error: decimal integer literal exceeds 64-bit integer range";
+                return IntReadStatus::RangeError;
+            }
+            mag *= 10ull;
+        }
+
+        outMag = mag;
+        return IntReadStatus::Ok;
+    }
+
+    IntReadStatus TryAsInt64(int64_t& out, std::string* err = nullptr, const char* fieldName = nullptr) const
+    {
+        auto fail = [&](IntReadStatus st, const char* reason) -> IntReadStatus {
+            if (err)
+            {
+                err->clear();
+                if (fieldName && *fieldName)
+                {
+                    *err += "field '";
+                    *err += fieldName;
+                    *err += "': ";
+                }
+                *err += reason;
+            }
+            return st;
+        };
+
+        if (type_ == Type::Int)
+        {
+            out = intVal_;
+            return IntReadStatus::Ok;
+        }
+        if (type_ == Type::UInt)
+        {
+            if (uintVal_ > static_cast<uint64_t>((std::numeric_limits<int64_t>::max)()))
+                return fail(IntReadStatus::RangeError, "range error: unsigned integer exceeds int64 max");
+            out = static_cast<int64_t>(uintVal_);
+            return IntReadStatus::Ok;
+        }
+        if (type_ == Type::Double)
+        {
+            if (!rawNumber_.empty())
+            {
+                bool isNeg = false;
+                uint64_t mag = 0;
+                const char* reason = nullptr;
+                const IntReadStatus decSt = EvaluateDecimalInteger(rawNumber_, isNeg, mag, reason);
+                if (decSt != IntReadStatus::Ok)
+                    return fail(decSt, reason ? reason : "invalid decimal integer literal");
+                constexpr uint64_t kMaxPosI64 = static_cast<uint64_t>((std::numeric_limits<int64_t>::max)());
+                constexpr uint64_t kMaxNegI64Mag = kMaxPosI64 + 1ull;
+                if (isNeg)
+                {
+                    if (mag > kMaxNegI64Mag)
+                        return fail(IntReadStatus::RangeError, "range error: decimal integer literal below int64 min");
+                    out = (mag == kMaxNegI64Mag)
+                        ? (std::numeric_limits<int64_t>::min)()
+                        : -static_cast<int64_t>(mag);
+                    return IntReadStatus::Ok;
+                }
+                if (mag > kMaxPosI64)
+                    return fail(IntReadStatus::RangeError, "range error: decimal integer literal exceeds int64 max");
+                out = static_cast<int64_t>(mag);
+                return IntReadStatus::Ok;
+            }
+            if (intOverflow_)
+                return fail(IntReadStatus::RangeError, "range error: integer literal overflowed int64 range");
+            if (!std::isfinite(doubleVal_))
+                return fail(IntReadStatus::RangeError, "range error: non-finite floating-point value");
+            if (std::trunc(doubleVal_) != doubleVal_)
+                return fail(IntReadStatus::PrecisionError, "precision error: non-integer floating-point value");
+            // 2^63 == 9223372036854775808.0 is strictly out of signed int64_t range on the positive side
+            constexpr double kTwoPow63 = 9223372036854775808.0;
+            constexpr double kMaxExactIntDouble = 9007199254740992.0; // 2^53
+            if (doubleVal_ < -kTwoPow63 || doubleVal_ >= kTwoPow63)
+                return fail(IntReadStatus::RangeError, "range error: floating-point value outside int64 range");
+            if (std::fabs(doubleVal_) > kMaxExactIntDouble)
+                return fail(IntReadStatus::PrecisionError, "precision error: floating-point value exceeds exact 53-bit integer precision");
+            out = static_cast<int64_t>(doubleVal_);
+            return IntReadStatus::Ok;
+        }
+        if (err)
+        {
+            err->clear();
+            if (fieldName && *fieldName)
+            {
+                *err += "field '";
+                *err += fieldName;
+                *err += "': ";
+            }
+            *err += "type error: expected integer, got ";
+            *err += TypeName(type_);
+        }
+        return IntReadStatus::TypeError;
+    }
+
+    IntReadStatus TryAsUInt64(uint64_t& out, std::string* err = nullptr, const char* fieldName = nullptr) const
+    {
+        auto fail = [&](IntReadStatus st, const char* reason) -> IntReadStatus {
+            if (err)
+            {
+                err->clear();
+                if (fieldName && *fieldName)
+                {
+                    *err += "field '";
+                    *err += fieldName;
+                    *err += "': ";
+                }
+                *err += reason;
+            }
+            return st;
+        };
+
+        if (type_ == Type::UInt)
+        {
+            out = uintVal_;
+            return IntReadStatus::Ok;
+        }
+        if (type_ == Type::Int)
+        {
+            if (intVal_ < 0)
+                return fail(IntReadStatus::RangeError, "range error: negative integer cannot be read as uint64");
+            out = static_cast<uint64_t>(intVal_);
+            return IntReadStatus::Ok;
+        }
+        if (type_ == Type::Double)
+        {
+            if (!rawNumber_.empty())
+            {
+                bool isNeg = false;
+                uint64_t mag = 0;
+                const char* reason = nullptr;
+                const IntReadStatus decSt = EvaluateDecimalInteger(rawNumber_, isNeg, mag, reason);
+                if (decSt != IntReadStatus::Ok)
+                    return fail(decSt, reason ? reason : "invalid decimal integer literal");
+                if (isNeg)
+                    return fail(IntReadStatus::RangeError, "range error: negative decimal literal cannot be read as uint64");
+                out = mag;
+                return IntReadStatus::Ok;
+            }
+            if (intOverflow_)
+                return fail(IntReadStatus::RangeError, "range error: integer literal overflowed uint64 range");
+            if (!std::isfinite(doubleVal_))
+                return fail(IntReadStatus::RangeError, "range error: non-finite floating-point value");
+            if (std::trunc(doubleVal_) != doubleVal_)
+                return fail(IntReadStatus::PrecisionError, "precision error: non-integer floating-point value");
+            constexpr double kTwoPow64 = 18446744073709551616.0;
+            constexpr double kMaxExactIntDouble = 9007199254740992.0; // 2^53
+            if (doubleVal_ < 0.0 || doubleVal_ >= kTwoPow64)
+                return fail(IntReadStatus::RangeError, "range error: floating-point value outside uint64 range");
+            if (doubleVal_ > kMaxExactIntDouble)
+                return fail(IntReadStatus::PrecisionError, "precision error: floating-point value exceeds exact 53-bit integer precision");
+            out = static_cast<uint64_t>(doubleVal_);
+            return IntReadStatus::Ok;
+        }
+        if (err)
+        {
+            err->clear();
+            if (fieldName && *fieldName)
+            {
+                *err += "field '";
+                *err += fieldName;
+                *err += "': ";
+            }
+            *err += "type error: expected unsigned integer, got ";
+            *err += TypeName(type_);
+        }
+        return IntReadStatus::TypeError;
+    }
+
+    IntReadStatus TryAsInt32(int32_t& out, std::string* err = nullptr, const char* fieldName = nullptr) const
+    {
+        int64_t v = 0;
+        const IntReadStatus st = TryAsInt64(v, err, fieldName);
+        if (st != IntReadStatus::Ok)
+            return st;
+        if (v < (std::numeric_limits<int32_t>::min)() || v > (std::numeric_limits<int32_t>::max)())
+        {
+            if (err)
+            {
+                err->clear();
+                if (fieldName && *fieldName)
+                {
+                    *err += "field '";
+                    *err += fieldName;
+                    *err += "': ";
+                }
+                *err += "range error: integer outside int32 range";
+            }
+            return IntReadStatus::RangeError;
+        }
+        out = static_cast<int32_t>(v);
+        return IntReadStatus::Ok;
+    }
+
+    IntReadStatus TryAsUInt32(uint32_t& out, std::string* err = nullptr, const char* fieldName = nullptr) const
+    {
+        uint64_t v = 0;
+        const IntReadStatus st = TryAsUInt64(v, err, fieldName);
+        if (st != IntReadStatus::Ok)
+            return st;
+        if (v > (std::numeric_limits<uint32_t>::max)())
+        {
+            if (err)
+            {
+                err->clear();
+                if (fieldName && *fieldName)
+                {
+                    *err += "field '";
+                    *err += fieldName;
+                    *err += "': ";
+                }
+                *err += "range error: integer outside uint32 range";
+            }
+            return IntReadStatus::RangeError;
+        }
+        out = static_cast<uint32_t>(v);
+        return IntReadStatus::Ok;
+    }
+
     int64_t AsInt64(int64_t fallback = 0) const noexcept
     {
-        if (type_ == Type::Int) return intVal_;
-        if (type_ == Type::UInt) return static_cast<int64_t>(uintVal_);
-        if (type_ == Type::Double && std::isfinite(doubleVal_)) return static_cast<int64_t>(doubleVal_);
-        return fallback;
+        int64_t v = fallback;
+        return TryAsInt64(v, nullptr, nullptr) == IntReadStatus::Ok ? v : fallback;
     }
 
     uint64_t AsUInt64(uint64_t fallback = 0) const noexcept
     {
-        if (type_ == Type::UInt) return uintVal_;
-        if (type_ == Type::Int && intVal_ >= 0) return static_cast<uint64_t>(intVal_);
-        if (type_ == Type::Double && std::isfinite(doubleVal_) && doubleVal_ >= 0.0)
-            return static_cast<uint64_t>(doubleVal_);
-        return fallback;
+        uint64_t v = fallback;
+        return TryAsUInt64(v, nullptr, nullptr) == IntReadStatus::Ok ? v : fallback;
+    }
+
+    int32_t AsInt32(int32_t fallback = 0) const noexcept
+    {
+        int32_t v = fallback;
+        return TryAsInt32(v, nullptr, nullptr) == IntReadStatus::Ok ? v : fallback;
     }
 
     uint32_t AsUInt(uint32_t fallback = 0) const noexcept
     {
-        const uint64_t v = AsUInt64(fallback);
-        return v <= 0xFFFFFFFFull ? static_cast<uint32_t>(v) : fallback;
+        uint32_t v = fallback;
+        return TryAsUInt32(v, nullptr, nullptr) == IntReadStatus::Ok ? v : fallback;
+    }
+
+    uint32_t AsUInt32(uint32_t fallback = 0) const noexcept
+    {
+        return AsUInt(fallback);
     }
 
     double AsDouble(double fallback = 0.0) const noexcept
@@ -155,6 +558,80 @@ public:
     {
         const Node* v = Find(key);
         return v ? v->AsUInt(fallback) : fallback;
+    }
+
+    IntReadStatus TryGetInt32(const char* key, int32_t& out, std::string* err = nullptr) const
+    {
+        const Node* v = Find(key);
+        if (!v)
+        {
+            if (err)
+            {
+                *err = "field '";
+                *err += (key ? key : "");
+                *err += "': missing required field";
+            }
+            return IntReadStatus::Missing;
+        }
+        return v->TryAsInt32(out, err, key);
+    }
+
+    IntReadStatus TryGetUInt32(const char* key, uint32_t& out, std::string* err = nullptr) const
+    {
+        const Node* v = Find(key);
+        if (!v)
+        {
+            if (err)
+            {
+                *err = "field '";
+                *err += (key ? key : "");
+                *err += "': missing required field";
+            }
+            return IntReadStatus::Missing;
+        }
+        return v->TryAsUInt32(out, err, key);
+    }
+
+    IntReadStatus TryGetInt(const char* key, int32_t& out, std::string* err = nullptr) const
+    {
+        return TryGetInt32(key, out, err);
+    }
+
+    IntReadStatus TryGetUInt(const char* key, uint32_t& out, std::string* err = nullptr) const
+    {
+        return TryGetUInt32(key, out, err);
+    }
+
+    IntReadStatus TryGetInt64(const char* key, int64_t& out, std::string* err = nullptr) const
+    {
+        const Node* v = Find(key);
+        if (!v)
+        {
+            if (err)
+            {
+                *err = "field '";
+                *err += (key ? key : "");
+                *err += "': missing required field";
+            }
+            return IntReadStatus::Missing;
+        }
+        return v->TryAsInt64(out, err, key);
+    }
+
+    IntReadStatus TryGetUInt64(const char* key, uint64_t& out, std::string* err = nullptr) const
+    {
+        const Node* v = Find(key);
+        if (!v)
+        {
+            if (err)
+            {
+                *err = "field '";
+                *err += (key ? key : "");
+                *err += "': missing required field";
+            }
+            return IntReadStatus::Missing;
+        }
+        return v->TryAsUInt64(out, err, key);
     }
 
     // Array helpers
@@ -212,9 +689,11 @@ public:
 private:
     Type type_ = Type::Null;
     bool boolVal_ = false;
+    bool intOverflow_ = false;
     int64_t intVal_ = 0;
     uint64_t uintVal_ = 0;
     double doubleVal_ = 0.0;
+    std::string rawNumber_;
     std::string strVal_;
     std::vector<Node> arrVal_;
     std::map<std::string, Node> objVal_;
@@ -372,17 +851,31 @@ private:
                         return false;
                     }
                     pos_ += 4;
+                    if (cp >= 0xDC00u && cp <= 0xDFFFu)
+                    {
+                        SetErr(err, "unexpected lone low surrogate in \\u escape");
+                        return false;
+                    }
                     if (cp >= 0xD800u && cp <= 0xDBFFu)
                     {
-                        if (pos_ + 6 <= s_.size() && s_[pos_] == '\\' && s_[pos_ + 1] == 'u')
+                        if (pos_ + 6 > s_.size() || s_[pos_] != '\\' || s_[pos_ + 1] != 'u')
                         {
-                            uint32_t low = 0;
-                            if (ParseHex4(s_.data() + pos_ + 2, low) && low >= 0xDC00u && low <= 0xDFFFu)
-                            {
-                                pos_ += 6;
-                                cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
-                            }
+                            SetErr(err, "unpaired high surrogate in \\u escape");
+                            return false;
                         }
+                        uint32_t low = 0;
+                        if (!ParseHex4(s_.data() + pos_ + 2, low))
+                        {
+                            SetErr(err, "invalid low surrogate \\u hex escape");
+                            return false;
+                        }
+                        if (low < 0xDC00u || low > 0xDFFFu)
+                        {
+                            SetErr(err, "expected low surrogate after high surrogate");
+                            return false;
+                        }
+                        pos_ += 6;
+                        cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
                     }
                     AppendUtf8(out, cp);
                     break;
@@ -392,9 +885,79 @@ private:
                     return false;
                 }
             }
-            else
+            else if (c < 0x80u)
             {
                 out.push_back(static_cast<char>(c));
+            }
+            else
+            {
+                // Strict RFC 3629 UTF-8 validation for unescaped multibyte sequences
+                if (c >= 0xC2u && c <= 0xDFu)
+                {
+                    if (pos_ >= s_.size())
+                    {
+                        SetErr(err, "truncated 2-byte UTF-8 sequence in string");
+                        return false;
+                    }
+                    const unsigned char b1 = static_cast<unsigned char>(s_[pos_]);
+                    if (b1 < 0x80u || b1 > 0xBFu)
+                    {
+                        SetErr(err, "invalid 2-byte UTF-8 sequence in string");
+                        return false;
+                    }
+                    ++pos_;
+                    out.push_back(static_cast<char>(c));
+                    out.push_back(static_cast<char>(b1));
+                }
+                else if (c >= 0xE0u && c <= 0xEFu)
+                {
+                    if (pos_ + 1 >= s_.size())
+                    {
+                        SetErr(err, "truncated 3-byte UTF-8 sequence in string");
+                        return false;
+                    }
+                    const unsigned char b1 = static_cast<unsigned char>(s_[pos_]);
+                    const unsigned char b2 = static_cast<unsigned char>(s_[pos_ + 1]);
+                    const unsigned char b1Min = (c == 0xE0u) ? 0xA0u : 0x80u;
+                    const unsigned char b1Max = (c == 0xEDu) ? 0x9Fu : 0xBFu; // rejects UTF-8 surrogates U+D800..U+DFFF
+                    if (b1 < b1Min || b1 > b1Max || b2 < 0x80u || b2 > 0xBFu)
+                    {
+                        SetErr(err, "invalid 3-byte UTF-8 sequence in string");
+                        return false;
+                    }
+                    pos_ += 2;
+                    out.push_back(static_cast<char>(c));
+                    out.push_back(static_cast<char>(b1));
+                    out.push_back(static_cast<char>(b2));
+                }
+                else if (c >= 0xF0u && c <= 0xF4u)
+                {
+                    if (pos_ + 2 >= s_.size())
+                    {
+                        SetErr(err, "truncated 4-byte UTF-8 sequence in string");
+                        return false;
+                    }
+                    const unsigned char b1 = static_cast<unsigned char>(s_[pos_]);
+                    const unsigned char b2 = static_cast<unsigned char>(s_[pos_ + 1]);
+                    const unsigned char b3 = static_cast<unsigned char>(s_[pos_ + 2]);
+                    const unsigned char b1Min = (c == 0xF0u) ? 0x90u : 0x80u;
+                    const unsigned char b1Max = (c == 0xF4u) ? 0x8Fu : 0xBFu; // rejects > U+10FFFF
+                    if (b1 < b1Min || b1 > b1Max || b2 < 0x80u || b2 > 0xBFu || b3 < 0x80u || b3 > 0xBFu)
+                    {
+                        SetErr(err, "invalid 4-byte UTF-8 sequence in string");
+                        return false;
+                    }
+                    pos_ += 3;
+                    out.push_back(static_cast<char>(c));
+                    out.push_back(static_cast<char>(b1));
+                    out.push_back(static_cast<char>(b2));
+                    out.push_back(static_cast<char>(b3));
+                }
+                else
+                {
+                    SetErr(err, "invalid UTF-8 lead byte in string");
+                    return false;
+                }
             }
         }
         SetErr(err, "unterminated string");
@@ -452,39 +1015,42 @@ private:
             while (pos_ < s_.size() && s_[pos_] >= '0' && s_[pos_] <= '9')
                 ++pos_;
         }
-        const std::string token(s_.substr(start, pos_ - start));
-        char* endPtr = nullptr;
+        const char* const tokBegin = s_.data() + start;
+        const char* const tokEnd = s_.data() + pos_;
+        bool integerLiteralOverflowed = false;
         if (!isFloat)
         {
             if (!isNeg)
             {
-                errno = 0;
-                const unsigned long long uv = std::strtoull(token.c_str(), &endPtr, 10);
-                if (errno == 0 && endPtr && *endPtr == '\0')
+                uint64_t uv = 0;
+                const auto res = std::from_chars(tokBegin, tokEnd, uv, 10);
+                if (res.ec == std::errc{} && res.ptr == tokEnd)
                 {
-                    out = Node(static_cast<uint64_t>(uv));
+                    out = Node(uv);
                     return true;
                 }
+                integerLiteralOverflowed = true;
             }
             else
             {
-                errno = 0;
-                const long long iv = std::strtoll(token.c_str(), &endPtr, 10);
-                if (errno == 0 && endPtr && *endPtr == '\0')
+                int64_t iv = 0;
+                const auto res = std::from_chars(tokBegin, tokEnd, iv, 10);
+                if (res.ec == std::errc{} && res.ptr == tokEnd)
                 {
-                    out = Node(static_cast<int64_t>(iv));
+                    out = Node(iv);
                     return true;
                 }
+                integerLiteralOverflowed = true;
             }
         }
-        errno = 0;
-        const double dv = std::strtod(token.c_str(), &endPtr);
-        if (errno != 0 || !endPtr || *endPtr != '\0' || !std::isfinite(dv))
+        double dv = 0.0;
+        const auto dRes = std::from_chars(tokBegin, tokEnd, dv);
+        if (dRes.ec != std::errc{} || dRes.ptr != tokEnd || !std::isfinite(dv))
         {
             SetErr(err, "number out of range");
             return false;
         }
-        out = Node(dv);
+        out = Node::MakeParsedDouble(dv, std::string(tokBegin, tokEnd), integerLiteralOverflowed);
         return true;
     }
 
@@ -634,9 +1200,9 @@ inline void EscapeString(std::string& out, const std::string& s)
         default:
             if (c < 0x20u)
             {
-                char buf[8]{};
-                std::snprintf(buf, sizeof(buf), "\\u%04x", static_cast<unsigned>(c));
-                out += buf;
+                static constexpr char kHex[] = "0123456789abcdef";
+                char buf[7] = {'\\', 'u', '0', '0', kHex[(c >> 4) & 0xFu], kHex[c & 0xFu], '\0'};
+                out.append(buf, 6);
             }
             else
             {
@@ -662,11 +1228,21 @@ inline void SerializeImpl(std::string& out, const Node& v, bool pretty, int inde
         out += v.AsBool() ? "true" : "false";
         break;
     case Node::Type::Int:
-        out += std::to_string(v.AsInt64());
+    {
+        char buf[32]{};
+        const auto res = std::to_chars(buf, buf + sizeof(buf), v.RawInt64(), 10);
+        if (res.ec == std::errc{})
+            out.append(buf, static_cast<size_t>(res.ptr - buf));
         break;
+    }
     case Node::Type::UInt:
-        out += std::to_string(v.AsUInt64());
+    {
+        char buf[32]{};
+        const auto res = std::to_chars(buf, buf + sizeof(buf), v.RawUInt64(), 10);
+        if (res.ec == std::errc{})
+            out.append(buf, static_cast<size_t>(res.ptr - buf));
         break;
+    }
     case Node::Type::Double:
     {
         const double d = v.AsDouble();
@@ -677,8 +1253,11 @@ inline void SerializeImpl(std::string& out, const Node& v, bool pretty, int inde
         else
         {
             char buf[64]{};
-            std::snprintf(buf, sizeof(buf), "%.17g", d);
-            out += buf;
+            const auto res = std::to_chars(buf, buf + sizeof(buf), d);
+            if (res.ec == std::errc{})
+                out.append(buf, static_cast<size_t>(res.ptr - buf));
+            else
+                out += "null";
         }
         break;
     }

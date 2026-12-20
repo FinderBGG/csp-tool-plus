@@ -1,7 +1,6 @@
 #pragma once
 #include "QueueCoalescer.h"
 #include <algorithm>
-#include <cassert>
 #include <cstdint>
 
 namespace BrushLabPreviewPace {
@@ -62,7 +61,7 @@ struct State {
         timerDelayMs = 0;
         cancelTimer = false;
         ++counters.entries;
-        assert(ops.start);
+        BRUSHLAB_CONTRACT_CHECK(ops.start);
 
         if (!canDefer || !curEpoch || !manager || !borrowed ||
             borrowed->object != manager || !borrowed->control ||

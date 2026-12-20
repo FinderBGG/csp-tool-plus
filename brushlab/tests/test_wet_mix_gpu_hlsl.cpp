@@ -3,7 +3,7 @@
 #include <d3dcompiler.h>
 
 #include "VramDabDevice.h"
-#include "Sai2BlendMath.h"
+#include "ColorMixMath.h"
 
 #include <algorithm>
 #include <cmath>
@@ -15,12 +15,12 @@
 namespace {
 
 using namespace BrushLabVram;
-namespace Sai2Blend = Sai2BlendMath;
+namespace ColorMix = ColorMixMath;
 
 int AbsDiff(int a, int b) noexcept { return a >= b ? (a - b) : (b - a); }
 
-bool TestStrokeCompositeSai2(VramDabDevice& dev) {
-    // First verify ALL 8 native blend modes remain 0-LSB bit-exact when sai2PaintMode == 0
+bool TestStrokeCompositeColorMix(VramDabDevice& dev) {
+    // First verify ALL 8 native blend modes remain 0-LSB bit-exact when colorMixPaintMode == 0
     if (!dev.WarmupStrokeCompositeSelfTest()) {
         std::printf("[FAIL] WarmupStrokeCompositeSelfTest failed!\n");
         return false;
@@ -84,7 +84,7 @@ bool TestStrokeCompositeSai2(VramDabDevice& dev) {
     uint32_t totalChecked = 0;
     uint32_t totalChangedFromNormal = 0;
 
-    for (uint32_t sai2Mode : {0u, 1u, 2u}) {
+    for (uint32_t colorMixMode : {0u, 1u, 2u}) {
         for (int variant = 0; variant < 4; ++variant) {
             const bool alphaLock = (variant == 1);
             const bool useMask = (variant == 2);
@@ -103,7 +103,7 @@ bool TestStrokeCompositeSai2(VramDabDevice& dev) {
             params.constG = constG;
             params.constB = constB;
             params.usePerPixelStrokeColor = perPixelColor ? 1u : 0u;
-            params.sai2PaintMode = sai2Mode;
+            params.colorMixPaintMode = colorMixMode;
 
             StrokeCompositeTileInput in{};
             in.strokeKey = seedJob.key;
@@ -127,11 +127,11 @@ bool TestStrokeCompositeSai2(VramDabDevice& dev) {
             in.maskOffsetBytes = 0u;
 
             if (!dev.SubmitStrokeToLayerComposite(params, {in}, maskBytes, false, nullptr)) {
-                std::printf("[FAIL] SubmitStrokeToLayerComposite returned false (mode=%u var=%d)\n", sai2Mode, variant);
+                std::printf("[FAIL] SubmitStrokeToLayerComposite returned false (mode=%u var=%d)\n", colorMixMode, variant);
                 return false;
             }
 
-            const int tol = (sai2Mode == 0u) ? 0 : 1;
+            const int tol = (colorMixMode == 0u) ? 0 : 1;
             for (uint32_t i = 0; i < kN; ++i) {
                 const uint32_t baseBgra = (baseColor[i] & 0x00FFFFFFu) | (uint32_t(baseAlpha[i]) << 24);
                 uint8_t sR = constR, sG = constG, sB = constB;
@@ -141,13 +141,13 @@ bool TestStrokeCompositeSai2(VramDabDevice& dev) {
                     sR = static_cast<uint8_t>((strokeColor[i] >> 16) & 0xFFu);
                 }
 
-                const uint32_t expBgra = Sai2Blend::ComputeSai2StrokeToLayerPixel(
+                const uint32_t expBgra = ColorMix::ComputeColorMixStrokeToLayerPixel(
                     strokeAlpha[i], baseBgra, sR, sG, sB,
-                    static_cast<Sai2Blend::PaintMode>(sai2Mode),
+                    static_cast<ColorMix::PaintMode>(colorMixMode),
                     opacity, alphaLock ? 0u : 1u, useMask, maskBytes[i]);
-                const uint32_t normBgra = Sai2Blend::ComputeSai2StrokeToLayerPixel(
+                const uint32_t normBgra = ColorMix::ComputeColorMixStrokeToLayerPixel(
                     strokeAlpha[i], baseBgra, sR, sG, sB,
-                    Sai2Blend::PaintMode::Normal,
+                    ColorMix::PaintMode::Normal,
                     opacity, alphaLock ? 0u : 1u, useMask, maskBytes[i]);
                 const uint8_t expB = static_cast<uint8_t>(expBgra & 0xFFu);
                 const uint8_t expG = static_cast<uint8_t>((expBgra >> 8) & 0xFFu);
@@ -170,10 +170,10 @@ bool TestStrokeCompositeSai2(VramDabDevice& dev) {
                 if (em > maxErrAll) maxErrAll = em;
                 if (em > tol) {
                     std::printf("[FAIL] StrokeComposite mode=%u var=%d px=%u got=(%u,%u,%u,%u) exp=(%u,%u,%u,%u) err=%d\n",
-                        sai2Mode, variant, i, gotR, gotG, gotB, gotA, expR, expG, expB, expA, em);
+                        colorMixMode, variant, i, gotR, gotG, gotB, gotA, expR, expG, expB, expA, em);
                     return false;
                 }
-                if (sai2Mode != 0u && (gotR != normR || gotG != normG || gotB != normB)) {
+                if (colorMixMode != 0u && (gotR != normR || gotG != normG || gotB != normB)) {
                     ++totalChangedFromNormal;
                 }
                 ++totalChecked;
@@ -181,7 +181,7 @@ bool TestStrokeCompositeSai2(VramDabDevice& dev) {
         }
     }
     dev.FlushAllDirtyAndEvict();
-    std::printf("[PASS] GPU StrokeComposite SAI2 parity: checked=%u px, maxErr=%d LSB, vivid/deep diffPixels=%u\n",
+    std::printf("[PASS] GPU StrokeComposite ColorMix parity: checked=%u px, maxErr=%d LSB, vivid/deep diffPixels=%u\n",
         totalChecked, maxErrAll, totalChangedFromNormal);
     if (totalChangedFromNormal <= 100u) return false;
 
@@ -246,7 +246,7 @@ bool TestStrokeCompositeSai2(VramDabDevice& dev) {
                         std::printf("[FAIL] NormTrans bm=%u blank px=%u dA0=%u dA1=%u dALock=%u\n", bm, i, dA0[i], dA1[i], dALock[i]);
                         return false;
                     }
-                    const uint32_t exp = Sai2Blend::ComputePorterDuffNormTransPixel(0u, 0u, 240u, 180u, 50u, a15);
+                    const uint32_t exp = ColorMix::ComputePorterDuffNormTransPixel(0u, 0u, 240u, 180u, 50u, a15);
                     if (dA1[i] != (exp >> 24) || (dC1[i] & 0xFFFFFFu) != (exp & 0xFFFFFFu)) {
                         std::printf("[FAIL] NormTrans bm=%u blank mismatch\n", bm);
                         return false;
@@ -260,9 +260,9 @@ bool TestStrokeCompositeSai2(VramDabDevice& dev) {
                 } else {
                     // 0 < baseA < 255: exact Porter-Duff match against CPU helper (un-matted for bm==1 Darken!)
                     const uint32_t cspRef = (bm == 1u)
-                        ? Sai2Blend::ComputeUnmattedBlendOpaquePixel(1, 150u, 100u, 40u, 240u, 180u, 50u, a15)
+                        ? ColorMix::ComputeUnmattedBlendOpaquePixel(1, 150u, 100u, 40u, 240u, 180u, 50u, a15)
                         : (dC0[i] & 0xFFFFFFu);
-                    const uint32_t exp = Sai2Blend::ComputePorterDuffNormTransPixel(bA[i], cspRef, 240u, 180u, 50u, a15);
+                    const uint32_t exp = ColorMix::ComputePorterDuffNormTransPixel(bA[i], cspRef, 240u, 180u, 50u, a15);
                     if (dA1[i] != (exp >> 24) || (dC1[i] & 0xFFFFFFu) != (exp & 0xFFFFFFu)) {
                         std::printf("[FAIL] NormTrans bm=%u semi px=%u got=(%06X,%u) exp=(%06X,%u)\n",
                             bm, i, dC1[i] & 0xFFFFFFu, dA1[i], exp & 0xFFFFFFu, exp >> 24);
@@ -285,7 +285,7 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
 
     const uint32_t ochreBgr = 80u | (120u << 8) | (180u << 16);
 
-    // 1. Exact GPU UpdateSai2TipCS (sai2.exe @ 0x32300) + Dab2D + StrokeComposite:
+    // 1. Exact GPU UpdateColorMixTipCS (bristle-carry model) + Dab2D + StrokeComposite:
     //    6-Pass Continuous Hatching [16..96] + 3D Post-Overlap Exit [96..160] on Blank & White (Vivid & Deep)!
     //    Verifies: Blank Pass 1 stays pure fg, soft progression (Vivid > Deep), smooth post-overlap color CARRY
     //    (does NOT snap back to fg on leaving overlap!), and velvety gradient (<= 4 LSB/px, ZERO step cliffs!).
@@ -301,14 +301,14 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
                 std::vector<uint32_t> bC(kN, isWhite ? 0x00FFFFFFu : 0u);
                 const uintptr_t baseImg = 0xC0500000ULL + uint64_t(isWhite) * 16u + mode;
 
-                dev.ResetSai2TipState(true);
+                dev.ResetColorMixTipState(true);
                 dev.SetActiveStrokeBaseImg(baseImg);
-                Sai2PrefetchBaseTile pf{};
+                ColorMixPrefetchBaseTile pf{};
                 pf.key = {baseImg, 0, 0, kW, kH};
                 pf.host.alphaData = bA.data(); pf.host.alphaPitch = int32_t(kW);
                 pf.host.colorData = reinterpret_cast<uint8_t*>(bC.data()); pf.host.colorPitch = int32_t(kW * 4u);
                 pf.host.colorStep = 4; pf.host.pagedBlock = baseImg; pf.host.gen = 1u;
-                dev.PrefetchSai2BaseTiles({pf});
+                dev.PrefetchColorMixBaseTiles({pf});
 
                 SingleTileDab2D job{};
                 job.key = {0xC1000000ULL + uint64_t(isWhite) * 32u + mode * 2u,
@@ -324,9 +324,9 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
                 job.desc.targetAlpha = 32768u;
                 job.desc.color0 = ochreBgr;
                 job.desc.tipMode = 1u;
-                job.desc.sai2Flags = (mode & 3u) | 4u | 8u;
-                job.desc.sai2FgColorBgr = ochreBgr;
-                job.desc.sai2SelfMixGainQ15 = 32768u;
+                job.desc.colorMixFlags = (mode & 3u) | 4u | 8u;
+                job.desc.colorMixFgColorBgr = ochreBgr;
+                job.desc.colorMixSelfMixGainQ15 = 32768u;
 
                 uint32_t dabIdx = 0u;
                 auto stampAt = [&](int32_t cx) {
@@ -334,7 +334,7 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
                     job.desc.clipY = 16 - kD / 2;
                     job.desc.width = uint32_t(kD);
                     job.desc.height = uint32_t(kD);
-                    Sai2TipUpdateJob tj{};
+                    ColorMixTipUpdateJob tj{};
                     tj.clipX = job.desc.clipX; tj.clipY = job.desc.clipY;
                     tj.width = job.desc.width; tj.height = job.desc.height;
                     tj.mode = mode;
@@ -343,7 +343,7 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
                     tj.strokeOpacity15 = 32768u;
                     tj.blending = 0.45f; tj.dilution = 0.0f; tj.persistence = 0.55f; tj.steps = 1.0f;
                     tj.epochTag = mode;
-                    dev.DispatchSai2TipUpdate(tj, {job});
+                    dev.DispatchColorMixTipUpdate(tj, {job});
                     dev.SubmitDab2DTiles({job}, false);
                     ++dabIdx;
                 };
@@ -354,8 +354,8 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
                     StrokeCompositeParams p{};
                     p.blendMode = 0u; p.opacity = 32768u; p.alphaWriteEnabled = 1u;
                     p.constR = 180u; p.constG = 120u; p.constB = 80u;
-                    p.sai2PaintMode = mode; p.useSai2SelfMixedColor = 1u;
-                    p.sai2BlendingQ15 = 14746u;
+                    p.colorMixPaintMode = mode; p.useColorMixSelfMixedColor = 1u;
+                    p.colorMixingQ15 = 14746u;
                     StrokeCompositeTileInput in{};
                     in.strokeKey = job.key; in.subW = kW; in.subH = kH;
                     in.hasBase = true;
@@ -370,7 +370,7 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
                 for (int32_t cx = 16; cx <= 96; cx += 2) stampAt(cx);
                 std::vector<uint32_t> p1Out;
                 if (!compositeCanvas(p1Out, baseImg + 0x2000u)) {
-                    std::printf("[FAIL] GPU 0x32300 Pass1 composite failed\n");
+                    std::printf("[FAIL] GPU bristle-carry Pass1 composite failed\n");
                     return false;
                 }
                 const uint32_t p1Mid = p1Out[16u * kW + 56u];
@@ -389,7 +389,7 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
 
                 std::vector<uint32_t> endOut;
                 if (!compositeCanvas(endOut, baseImg + 0x3000u)) {
-                    std::printf("[FAIL] GPU 0x32300 End composite failed\n");
+                    std::printf("[FAIL] GPU bristle-carry End composite failed\n");
                     return false;
                 }
                 dev.FlushAllDirtyAndEvict();
@@ -409,62 +409,62 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
 
                 if (!isWhite) {
                     blankOvG[mode - 1u] = ovG;
-                    // Real sai2.exe @ 0x32300 Brush (0x10, softOpaqueCap=0) on Blank: Pass 1 gently self-mixes
+                    // Real bristle-carry model Brush (0x10, softOpaqueCap=0) on Blank: Pass 1 gently self-mixes
                     // trailing tail (100..119), Pass 6 deepens smoothly (< 102), post-overlap exit (+0.5D & +3.25D)
                     // KEEPS the carried mixed color smoothly along blank exit, with velvety gradient maxGrad <= 3 LSB/px!
                     if (p1G < 100u || p1G > 119u ||
                         ovG >= 102u || exNearG >= p1G - 10u || exFarG >= p1G - 8u || maxGrad > 3) {
-                        std::printf("[FAIL] GPU Solid 0x32300 Blank mode=%u: P1=(%u,%u,%u) ovG=%u exNearG=%u exFarG=%u maxGrad=%d\n",
+                        std::printf("[FAIL] GPU Solid bristle-carry Blank mode=%u: P1=(%u,%u,%u) ovG=%u exNearG=%u exFarG=%u maxGrad=%d\n",
                             mode, p1R, p1G, p1B, ovG, exNearG, exFarG, maxGrad);
                         return false;
                     }
-                    std::printf("[PASS] GPU Solid 0x32300 Blank mode=%u: P1=(%u,%u,%u) -> 6passG=%u -> +0.5D=%u -> +3.25D=%u (maxGrad=%d LSB/px)\n",
+                    std::printf("[PASS] GPU Solid bristle-carry Blank mode=%u: P1=(%u,%u,%u) -> 6passG=%u -> +0.5D=%u -> +3.25D=%u (maxGrad=%d LSB/px)\n",
                         mode, p1R, p1G, p1B, ovG, exNearG, exFarG, maxGrad);
                 } else {
                     whiteOvG[mode - 1u] = ovG;
                     // On opaque White (Brush 0x10 full kLoad): Pass 1 soft pastel, Pass 6 rich mix, exit carries
                     // across +0.5D and smoothly lightens back toward fresh White by +3.25D!
                     if (p1G < 170u || ovG >= p1G - 35u || exNearG >= p1G - 20u || exFarG <= exNearG + 8u || maxGrad > 3) {
-                        std::printf("[FAIL] GPU Solid 0x32300 White mode=%u: P1G=%u ovG=%u exNearG=%u exFarG=%u maxGrad=%d\n",
+                        std::printf("[FAIL] GPU Solid bristle-carry White mode=%u: P1G=%u ovG=%u exNearG=%u exFarG=%u maxGrad=%d\n",
                             mode, p1G, ovG, exNearG, exFarG, maxGrad);
                         return false;
                     }
-                    std::printf("[PASS] GPU Solid 0x32300 White mode=%u: P1G=%u -> 6passG=%u -> +0.5D=%u -> +3.25D=%u (maxGrad=%d LSB/px)\n",
+                    std::printf("[PASS] GPU Solid bristle-carry White mode=%u: P1G=%u -> 6passG=%u -> +0.5D=%u -> +3.25D=%u (maxGrad=%d LSB/px)\n",
                         mode, p1G, ovG, exNearG, exFarG, maxGrad);
                 }
             }
         }
         if (blankOvG[0] <= blankOvG[1] || whiteOvG[0] <= whiteOvG[1]) {
-            std::printf("[FAIL] GPU Solid 0x32300 Vivid must be brighter than Deep: blank=(%u,%u) white=(%u,%u)\n",
+            std::printf("[FAIL] GPU Solid bristle-carry Vivid must be brighter than Deep: blank=(%u,%u) white=(%u,%u)\n",
                 blankOvG[0], blankOvG[1], whiteOvG[0], whiteOvG[1]);
             return false;
         }
     }
 
-    // 2. MultiDab2D & DabRows 0-LSB parity with Dab2D using GPU sai2TipState!
+    // 2. MultiDab2D & DabRows 0-LSB parity with Dab2D using GPU colorMixTipState!
     {
         constexpr uint32_t kW = 16u, kH = 16u, kN = kW * kH;
         const uint32_t redBgr = 255u << 16;
-        const uint32_t sai2FlagsVivid = 1u | 4u | 8u;
+        const uint32_t colorMixFlagsVivid = 1u | 4u | 8u;
         std::vector<uint8_t> whiteA(kN, 255u);
         std::vector<uint32_t> whiteC(kN, 0x00FFFFFFu);
         const uintptr_t baseImg = 0xC2009999ULL;
 
         auto primeTipOverWhite = [&](const TileKey& key) {
-            dev.ResetSai2TipState(true);
+            dev.ResetColorMixTipState(true);
             dev.SetActiveStrokeBaseImg(baseImg);
-            Sai2PrefetchBaseTile pf{};
+            ColorMixPrefetchBaseTile pf{};
             pf.key = {baseImg, 0, 0, kW, kH};
             pf.host.alphaData = whiteA.data(); pf.host.alphaPitch = int32_t(kW);
             pf.host.colorData = reinterpret_cast<uint8_t*>(whiteC.data()); pf.host.colorPitch = int32_t(kW * 4u);
             pf.host.colorStep = 4; pf.host.pagedBlock = baseImg; pf.host.gen = 1u;
-            dev.PrefetchSai2BaseTiles({pf});
+            dev.PrefetchColorMixBaseTiles({pf});
             SingleTileDab2D ref{};
             ref.key = key;
             ref.desc.width = kW; ref.desc.height = kH;
-            Sai2TipUpdateJob tj{};
+            ColorMixTipUpdateJob tj{};
             tj.width = kW; tj.height = kH; tj.mode = 1u; tj.fgColorBgr = redBgr; tj.resetState = 1u;
-            dev.DispatchSai2TipUpdate(tj, {ref});
+            dev.DispatchColorMixTipUpdate(tj, {ref});
         };
 
         std::vector<uint16_t> aSeq(kN, 0u), aMulti(kN, 0u), aRow(kN, 0u);
@@ -479,7 +479,7 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
         job.desc.width = kW; job.desc.height = kH; job.desc.tipW = 1; job.desc.tipH = 1;
         job.desc.inkDensity = 16384u; job.desc.targetAlpha = 32768u;
         job.desc.color0 = redBgr; job.desc.tipMode = 1u;
-        job.desc.sai2Flags = sai2FlagsVivid; job.desc.sai2FgColorBgr = redBgr;
+        job.desc.colorMixFlags = colorMixFlagsVivid; job.desc.colorMixFgColorBgr = redBgr;
 
         primeTipOverWhite(job.key);
         for (int i = 0; i < 3; ++i) dev.SubmitDab2DTiles({job}, false);
@@ -516,17 +516,17 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
             s.row.colors[0] = redBgr;
             rows.push_back(s);
         }
-        dev.ResetSai2TipState(true);
+        dev.ResetColorMixTipState(true);
         dev.SetActiveStrokeBaseImg(baseImg);
-        Sai2PrefetchBaseTile pfRow{};
+        ColorMixPrefetchBaseTile pfRow{};
         pfRow.key = {baseImg, 0, 0, kW, kH};
         pfRow.host.alphaData = whiteA.data(); pfRow.host.alphaPitch = int32_t(kW);
         pfRow.host.colorData = reinterpret_cast<uint8_t*>(whiteC.data()); pfRow.host.colorPitch = int32_t(kW * 4u);
         pfRow.host.colorStep = 4; pfRow.host.pagedBlock = baseImg; pfRow.host.gen = 1u;
-        dev.PrefetchSai2BaseTiles({pfRow});
-        Sai2TipUpdateJob tjRow{};
+        dev.PrefetchColorMixBaseTiles({pfRow});
+        ColorMixTipUpdateJob tjRow{};
         tjRow.width = kW; tjRow.height = kH; tjRow.mode = 1u; tjRow.fgColorBgr = redBgr; tjRow.resetState = 1u;
-        dev.DispatchSai2TipUpdateRows(tjRow, rows);
+        dev.DispatchColorMixTipUpdateRows(tjRow, rows);
         for (int i = 0; i < 3; ++i) dev.SubmitDabRows(rows, nullptr, 1u | 4u | 8u, redBgr, 32768u, 0u);
         dev.FlushAllDirtyAndEvict();
         if (aRow != aSeq || cRow != cSeq) {
@@ -545,12 +545,12 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
         maxJob.host.alphaBlock = 0xC4001001ULL; maxJob.host.colorBlock = 0xC4001002ULL;
         maxJob.desc.maxMode = 1u;
         // Dab 0: Red tip state
-        dev.ResetSai2TipState(true);
-        maxJob.desc.color0 = redBgr; maxJob.desc.sai2FgColorBgr = redBgr;
+        dev.ResetColorMixTipState(true);
+        maxJob.desc.color0 = redBgr; maxJob.desc.colorMixFgColorBgr = redBgr;
         dev.SubmitDab2DTiles({maxJob}, false);
         // Dab 1: Blue tip state (blends smoothly with Red while keeping alpha capped at 16384!)
         const uint32_t blueBgr = 255u;
-        maxJob.desc.color0 = blueBgr; maxJob.desc.sai2FgColorBgr = blueBgr;
+        maxJob.desc.color0 = blueBgr; maxJob.desc.colorMixFgColorBgr = blueBgr;
         dev.SubmitDab2DTiles({maxJob}, false);
         dev.FlushAllDirtyAndEvict();
         const uint32_t maxR = (cMax[0] >> 16) & 255u, maxB = cMax[0] & 255u;
@@ -560,7 +560,7 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
             return false;
         }
 
-        // 4. Dab2DMip + MultiDab2DMip with sai2TipState
+        // 4. Dab2DMip + MultiDab2DMip with colorMixTipState
         std::vector<uint32_t> tip8(64, 0x000000FFu);
         dev.BindTip(0xCC0009ULL, 8u, 8u, tip8);
         std::vector<uint16_t> aMip(kN, 0u);
@@ -582,11 +582,11 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
         dev.FlushAllDirtyAndEvict();
         dev.SetMipmapEnabled(false);
         if ((cMip[0] & 0xC0000000u) != 0xC0000000u) {
-            std::printf("[FAIL] Dab2DMip/MultiDab2DMip sai2TipState failed: c=%08X\n", cMip[0]);
+            std::printf("[FAIL] Dab2DMip/MultiDab2DMip colorMixTipState failed: c=%08X\n", cMip[0]);
             return false;
         }
 
-        // 5. Dab-0 Fallback (bit30 == 0 on non-blank layer before BaseLayer upload) matches ComputeSai2Dab0Color8!
+        // 5. Dab-0 Fallback (bit30 == 0 on non-blank layer before BaseLayer upload) matches ComputeColorMixDab0Color8!
         dev.BindTip(0xCC0001ULL, 1u, 1u, tip1);
         for (uint32_t mode : {1u, 2u}) {
             std::vector<uint16_t> aD0(kN, 0u);
@@ -598,11 +598,11 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
             d0Job.host.alphaBlock = d0Job.key.alphaImage + 0x1000u;
             d0Job.host.colorBlock = d0Job.key.colorImage + 0x1000u;
             d0Job.desc.inkDensity = 32768u; d0Job.desc.color0 = ochreBgr;
-            d0Job.desc.sai2Flags = (mode & 3u) | 4u | 8u; d0Job.desc.sai2FgColorBgr = ochreBgr;
-            dev.ResetSai2TipState(true); // activeStrokeBaseImg_ == 0 -> bit30 stays 0!
-            Sai2TipUpdateJob tj{};
+            d0Job.desc.colorMixFlags = (mode & 3u) | 4u | 8u; d0Job.desc.colorMixFgColorBgr = ochreBgr;
+            dev.ResetColorMixTipState(true); // activeStrokeBaseImg_ == 0 -> bit30 stays 0!
+            ColorMixTipUpdateJob tj{};
             tj.width = kW; tj.height = kH; tj.mode = mode; tj.fgColorBgr = ochreBgr; tj.resetState = 1u;
-            dev.DispatchSai2TipUpdate(tj, {d0Job});
+            dev.DispatchColorMixTipUpdate(tj, {d0Job});
             dev.SubmitDab2DTiles({d0Job}, false);
 
             std::vector<uint8_t> dA = whiteA;
@@ -610,7 +610,7 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
             StrokeCompositeParams p{};
             p.blendMode = 0u; p.opacity = 32768u; p.alphaWriteEnabled = 1u;
             p.constR = 180u; p.constG = 120u; p.constB = 80u;
-            p.sai2PaintMode = mode; p.useSai2SelfMixedColor = 1u; p.sai2BlendingQ15 = 14746u;
+            p.colorMixPaintMode = mode; p.useColorMixSelfMixedColor = 1u; p.colorMixingQ15 = 14746u;
             StrokeCompositeTileInput in{};
             in.strokeKey = d0Job.key; in.subW = kW; in.subH = kH;
             in.hasBase = true;
@@ -627,8 +627,8 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
             }
             dev.FlushAllDirtyAndEvict();
             uint8_t expR = 0, expG = 0, expB = 0;
-            Sai2Blend::ComputeSai2Dab0Color8(180u, 120u, 80u, 255u, 255u, 255u, 255u,
-                static_cast<Sai2Blend::PaintMode>(mode), 0.45f, expR, expG, expB);
+            ColorMix::ComputeColorMixDab0Color8(180u, 120u, 80u, 255u, 255u, 255u, 255u,
+                static_cast<ColorMix::PaintMode>(mode), 0.45f, expR, expG, expB);
             const uint32_t gotR = (dC[0] >> 16) & 255u, gotG = (dC[0] >> 8) & 255u, gotB = dC[0] & 255u;
             if ((cD0[0] & 0xC0000000u) != 0x80000000u ||
                 AbsDiff(int(gotR), int(expR)) > 1 || AbsDiff(int(gotG), int(expG)) > 1 || AbsDiff(int(gotB), int(expB)) > 1) {
@@ -639,11 +639,11 @@ bool TestNormalBrushSelfMixShaders(VramDabDevice& dev) {
         }
     }
 
-    std::printf("[PASS] GPU Solid-Brush SAI2 0x32300 Bristle Engine (all 5 shaders + UpdateSai2TipCS + Dab0 fallback + maxMode smooth blend)\n");
+    std::printf("[PASS] GPU Solid-Brush ColorMix bristle-carry Bristle Engine (all 5 shaders + UpdateColorMixTipCS + Dab0 fallback + maxMode smooth blend)\n");
     return true;
 }
 
-bool TestWetM3Sai2(VramDabDevice& dev) {
+bool TestWetM3ColorMix(VramDabDevice& dev) {
     constexpr uint32_t kW = 16, kH = 16, kN = kW * kH;
     // Solid 1x1 tip with alpha=255 so every pixel gets exact coverage = (255*4 * inkDensity) / 1020 = inkDensity
     std::vector<uint32_t> tip(1, 0x000000FFu);
@@ -689,7 +689,7 @@ bool TestWetM3Sai2(VramDabDevice& dev) {
         job.desc.inkDensity = inkDensity;
         job.desc.paintAlpha = paintAlpha;
         job.desc.brushR = brushR; job.desc.brushG = brushG; job.desc.brushB = brushB;
-        job.desc.sai2PaintMode = mode;
+        job.desc.colorMixPaintMode = mode;
 
         dev.SubmitWetM3Tiles({job}, nullptr);
         dev.FlushAllDirtyAndEvict();
@@ -705,10 +705,10 @@ bool TestWetM3Sai2(VramDabDevice& dev) {
             const uint32_t expA = (covPaint + (32768u - cov) * dstA + 16384u) >> 15;
             uint16_t effR = brushR, effG = brushG, effB = brushB;
             if (mode != 0u && dstA != 0u) {
-                Sai2Blend::ModulateSai2Color16(
+                ColorMix::ModulateColorMixColor16(
                     brushR, brushG, brushB,
                     static_cast<uint16_t>(dstR), static_cast<uint16_t>(dstG), static_cast<uint16_t>(dstB),
-                    static_cast<uint16_t>(dstA), static_cast<Sai2Blend::PaintMode>(mode),
+                    static_cast<uint16_t>(dstA), static_cast<ColorMix::PaintMode>(mode),
                     effR, effG, effB);
             }
             uint32_t expR = effR, expG = effG, expB = effB;
@@ -740,11 +740,11 @@ bool TestWetM3Sai2(VramDabDevice& dev) {
             }
         }
     }
-    std::printf("[PASS] GPU WetM3 SAI2 parity: compiled+ran on D3D11, maxErr=%d/65535, diffPixels=%u\n", maxErr, diffCount);
+    std::printf("[PASS] GPU WetM3 ColorMix parity: compiled+ran on D3D11, maxErr=%d/65535, diffPixels=%u\n", maxErr, diffCount);
     return diffCount > 50u;
 }
 
-bool TestWetM2Sai2(VramDabDevice& dev) {
+bool TestWetM2ColorMix(VramDabDevice& dev) {
     constexpr uint32_t kW = 16, kH = 16, kN = kW * kH;
     std::vector<uint32_t> tip(1, 0x000000FFu);
     dev.BindTip(0xBB0001ULL, 1u, 1u, tip);
@@ -811,7 +811,7 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
         job.desc.prePureB16 = mainB * 257u;
         job.desc.paintAmt = 32768u;
         job.desc.samplerEnabled = 0u; // explicitly test underlay read when samplerEnabled == 0!
-        job.desc.sai2PaintMode = mode;
+        job.desc.colorMixPaintMode = mode;
 
         dev.SubmitWetM2Tiles({job}, nullptr);
         dev.FlushAllDirtyAndEvict();
@@ -851,10 +851,10 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
                 }
                 if (cA16 != 0u) {
                     const uint16_t pR = srcR, pG = srcG, pB = srcB;
-                    Sai2Blend::ModulateSai2Color16(
+                    ColorMix::ModulateColorMixColor16(
                         pR, pG, pB,
                         static_cast<uint16_t>(cR16), static_cast<uint16_t>(cG16), static_cast<uint16_t>(cB16),
-                        static_cast<uint16_t>(cA16), static_cast<Sai2Blend::PaintMode>(mode),
+                        static_cast<uint16_t>(cA16), static_cast<ColorMix::PaintMode>(mode),
                         srcR, srcG, srcB);
                 }
             }
@@ -893,7 +893,7 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             }
         }
     }
-    std::printf("[PASS] GPU WetM2 SAI2 parity (incl. samplerEnabled=0 underlay): compiled+ran on D3D11, maxErr=%d/65535, diffPixels=%u\n",
+    std::printf("[PASS] GPU WetM2 ColorMix parity (incl. samplerEnabled=0 underlay): compiled+ran on D3D11, maxErr=%d/65535, diffPixels=%u\n",
         maxErr, diffCount);
     if (diffCount <= 50u) return false;
 
@@ -920,7 +920,7 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             stC[i * 4 + 2] = 255u * 257u;
             if (i == 0) { uA[i] = 0u; stA[i] = 0u; } // pixel 0 tests NormTrans blank underlay!
         }
-        Sai2Blend::Sai2BrushCarryState carry{};
+        ColorMix::ColorMixBrushCarryState carry{};
         uint16_t liveSampR = 255u * 257u, liveSampG = 220u * 257u, liveSampB = 0u;
         for (int dab = 0; dab < 40; ++dab) {
             SingleTileWetM2 job{};
@@ -947,11 +947,11 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             job.desc.sampA = 65535u; job.desc.sampW = 19661u;
             job.desc.sampR16 = liveSampR; job.desc.sampG16 = liveSampG; job.desc.sampB16 = liveSampB;
             job.desc.samplerEnabled = 1u;
-            job.desc.sai2PaintMode = 1u; // Vivid
-            job.desc.sai2ExtraFlags = 1u | 2u; // normTrans | selfMixUnstall
+            job.desc.colorMixPaintMode = 1u; // Vivid
+            job.desc.colorMixExtraFlags = 1u | 2u; // normTrans | selfMixUnstall
             if (carry.valid) {
-                job.desc.sai2CarryRG = uint32_t(carry.carryR16) | (uint32_t(carry.carryG16) << 16);
-                job.desc.sai2CarryBW = uint32_t(carry.carryB16) | (11469u << 16);
+                job.desc.colorMixCarryRG = uint32_t(carry.carryR16) | (uint32_t(carry.carryG16) << 16);
+                job.desc.colorMixCarryBW = uint32_t(carry.carryB16) | (11469u << 16);
             }
             SamplerAccumDelta delta{};
             dev.SubmitWetM2Tiles({job}, &delta);
@@ -961,7 +961,7 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
                 liveSampB = static_cast<uint16_t>((std::min)(uint64_t(65535u), delta.sumB / delta.sumA));
                 carry.AdvanceDab(255u * 257u, 220u * 257u, 0u, liveSampR, liveSampG, liveSampB,
                                  static_cast<uint16_t>((std::min)(uint64_t(65535u), delta.sumA / delta.count)),
-                                 Sai2Blend::PaintMode::Vivid, 14746u);
+                                 ColorMix::PaintMode::Vivid, 14746u);
             }
         }
         dev.FlushAllDirtyAndEvict();
@@ -976,7 +976,7 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             stC[4 + 2] / 257, stC[4 + 1] / 257, stC[4 + 0] / 257, h);
     }
 
-    // A2. WetM2 (0x0438=2 叠色) exact 0x32300 precomputed Brush-curve self-mix on Blank layer (Vivid vs Deep):
+    // A2. WetM2 (0x0438=2 叠色) exact bristle-carry precomputed Brush-curve self-mix on Blank layer (Vivid vs Deep):
     //     Verifies blank layer reaches full alpha (32768) and produces strong, unmistakable Vivid/Deep shifts
     //     with perceptualMode bypassed (= 0) and isWatercolorTool = false!
     {
@@ -986,10 +986,10 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             std::vector<uint16_t> stC(kN * 4u, 0u);
             std::vector<uint8_t> uA(kN, 0u);
             std::vector<uint32_t> uC(kN, 0u);
-            Sai2Blend::Sai2Exact0x32300State exact{};
-            Sai2Blend::Sai2TipStepConfig cfg{};
-            cfg.softOpaqueCap = false; // WetM2 0x0438=2 primary SAI2 Brush curve!
-            cfg.useSai2BatchPers = true;
+            ColorMix::ColorMixBristleCarryState exact{};
+            ColorMix::ColorMixTipStepConfig cfg{};
+            cfg.softOpaqueCap = false; // WetM2 0x0438=2 primary ColorMix Brush curve!
+            cfg.useColorMixBatchPers = true;
             for (int dab = 0; dab < 12; ++dab) {
                 SingleTileWetM2 job{};
                 job.key = {0xF9210000ULL + m, 0xF9220000ULL + m, 0, 0, kW, kH};
@@ -1010,14 +1010,14 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
                 job.desc.tipMode = 1u;
                 job.desc.mainR8 = 200u; job.desc.mainG8 = 100u; job.desc.mainB8 = 50u;
                 job.desc.paintAmt = 22938u; // 70% MixColor -> Blending = 30%
-                job.desc.perceptualMode = 0u; // Bypassed for SAI2 Vivid/Deep!
+                job.desc.perceptualMode = 0u; // Bypassed for ColorMix Vivid/Deep!
                 job.desc.samplerEnabled = 1u;
-                job.desc.sai2PaintMode = m;
+                job.desc.colorMixPaintMode = m;
                 if (m != 0u && exact.valid) {
-                    job.desc.sai2CarryRG = uint32_t(exact.paintR16) | (uint32_t(exact.paintG16) << 16);
-                    job.desc.sai2CarryBW = uint32_t(exact.paintB16);
-                    job.desc.sai2Pad = uint32_t(exact.paintAlpha15);
-                    job.desc.sai2ExtraFlags = 2u | 4u; // selfMix + precomputed exact 0x32300
+                    job.desc.colorMixCarryRG = uint32_t(exact.paintR16) | (uint32_t(exact.paintG16) << 16);
+                    job.desc.colorMixCarryBW = uint32_t(exact.paintB16);
+                    job.desc.colorMixPad = uint32_t(exact.paintAlpha15);
+                    job.desc.colorMixExtraFlags = 2u | 4u; // selfMix + precomputed exact bristle-carry
                 }
                 SamplerAccumDelta delta{};
                 dev.SubmitWetM2Tiles({job}, &delta);
@@ -1025,7 +1025,7 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
                     exact.AdvanceFromSamplerDelta16(
                         200u * 257u, 100u * 257u, 50u * 257u,
                         delta.sumA, delta.sumR, delta.sumG, delta.sumB, delta.count,
-                        static_cast<Sai2Blend::PaintMode>(m), 0.30f, 0.0f, 0.24f, 1.0f, cfg);
+                        static_cast<ColorMix::PaintMode>(m), 0.30f, 0.0f, 0.24f, 1.0f, cfg);
                 }
             }
             dev.FlushAllDirtyAndEvict();
@@ -1063,7 +1063,7 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             wetC[i * 4 + 1] = 220u * 257u;
             wetC[i * 4 + 2] = 255u * 257u;
         }
-        Sai2Blend::Sai2BrushCarryState carry{};
+        ColorMix::ColorMixBrushCarryState carry{};
         uint16_t liveSampR = 255u * 257u, liveSampG = 220u * 257u, liveSampB = 0u;
         for (int dab = 0; dab < 40; ++dab) {
             SingleTileWetM3 job{};
@@ -1081,12 +1081,12 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             job.desc.brushG = (220u * 257u * 40u + uint32_t(liveSampG) * 60u) / 100u;
             job.desc.brushB = (0u * 40u + uint32_t(liveSampB) * 60u) / 100u;
             job.desc.samplerEnabled = 1u;
-            job.desc.sai2PaintMode = 2u; // Deep
-            job.desc.sai2FgColorBgr = (0u) | (220u << 8) | (255u << 16);
-            job.desc.sai2ExtraFlags = 2u; // hasFg
+            job.desc.colorMixPaintMode = 2u; // Deep
+            job.desc.colorMixFgColorBgr = (0u) | (220u << 8) | (255u << 16);
+            job.desc.colorMixExtraFlags = 2u; // hasFg
             if (carry.valid) {
-                job.desc.sai2CarryRG = uint32_t(carry.carryR16) | (uint32_t(carry.carryG16) << 16);
-                job.desc.sai2CarryBW = uint32_t(carry.carryB16) | (11469u << 16);
+                job.desc.colorMixCarryRG = uint32_t(carry.carryR16) | (uint32_t(carry.carryG16) << 16);
+                job.desc.colorMixCarryBW = uint32_t(carry.carryB16) | (11469u << 16);
             }
             SamplerAccumDelta delta{};
             dev.SubmitWetM3Tiles({job}, &delta);
@@ -1096,7 +1096,7 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
                 liveSampB = static_cast<uint16_t>((std::min)(uint64_t(65535u), delta.sumB / delta.sumA));
                 carry.AdvanceDab(255u * 257u, 220u * 257u, 0u, liveSampR, liveSampG, liveSampB,
                                  static_cast<uint16_t>((std::min)(uint64_t(65535u), delta.sumA / delta.count)),
-                                 Sai2Blend::PaintMode::Deep, 14746u);
+                                 ColorMix::PaintMode::Deep, 14746u);
             }
         }
         dev.FlushAllDirtyAndEvict();
@@ -1140,8 +1140,8 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             job.desc.sampA = 65535u; job.desc.sampW = 16384u;
             job.desc.sampR16 = liveSampR; job.desc.sampG16 = liveSampG; job.desc.sampB16 = liveSampB;
             job.desc.samplerEnabled = 1u;
-            job.desc.sai2PaintMode = 1u; // Vivid
-            job.desc.sai2ExtraFlags = 2u; // selfMixUnstall
+            job.desc.colorMixPaintMode = 1u; // Vivid
+            job.desc.colorMixExtraFlags = 2u; // selfMixUnstall
             SamplerAccumDelta delta{};
             dev.SubmitWetM2Tiles({job}, &delta);
             if (delta.count > 0 && delta.sumA > 0) {
@@ -1163,7 +1163,7 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             stA[0], stC[2] / 257u, outG, stC[0] / 257u);
     }
 
-    // D. Exact 0x32300 Bristle Engine (sai2ExtraFlags |= 4u) on GPU WetM3 & WetM2:
+    // D. Exact bristle-carry Bristle Engine (colorMixExtraFlags |= 4u) on GPU WetM3 & WetM2:
     //    6-Pass Continuous Hatching [16..96] + 3D Post-Overlap Exit [96..160] on Blank (Vivid & Deep)!
     {
         constexpr uint32_t kHW = 192u, kHH = 32u, kHN = kHW * kHH;
@@ -1184,11 +1184,11 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             job.desc.inkDensity = 16384u; // 50%
             job.desc.paintAlpha = 65535u;
             job.desc.samplerEnabled = 1u;
-            job.desc.sai2PaintMode = mode;
-            job.desc.sai2FgColorBgr = 80u | (120u << 8) | (180u << 16);
-            job.desc.sai2ExtraFlags = 2u | 4u; // hasFg | sai2Precomputed
+            job.desc.colorMixPaintMode = mode;
+            job.desc.colorMixFgColorBgr = 80u | (120u << 8) | (180u << 16);
+            job.desc.colorMixExtraFlags = 2u | 4u; // hasFg | colorMixPrecomputed
 
-            Sai2Blend::Sai2Exact0x32300State m3Tip{};
+            ColorMix::ColorMixBristleCarryState m3Tip{};
             uint16_t curR = 180u * 257u, curG = 120u * 257u, curB = 80u * 257u;
             auto stampM3 = [&](int32_t cx) {
                 job.desc.clipX = cx - kD / 2; job.desc.clipY = 16 - kD / 2;
@@ -1198,7 +1198,7 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
                 dev.SubmitWetM3Tiles({job}, &delta);
                 m3Tip.AdvanceFromSamplerDelta16(180u * 257u, 120u * 257u, 80u * 257u,
                     delta.sumA, delta.sumR, delta.sumG, delta.sumB, delta.count,
-                    static_cast<Sai2Blend::PaintMode>(mode), 0.45f, 0.0f, 0.55f, 1.0f);
+                    static_cast<ColorMix::PaintMode>(mode), 0.45f, 0.0f, 0.55f, 1.0f);
                 curR = m3Tip.paintR16; curG = m3Tip.paintG16; curB = m3Tip.paintB16;
             };
             for (int32_t cx = 16; cx <= 96; cx += 2) stampM3(cx);
@@ -1220,11 +1220,11 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             }
             m3OvG[mode - 1u] = ovG;
             if (ovG >= 102u || exNearG >= 104u || exFarG >= 106u || maxGrad > 3) {
-                std::printf("[FAIL] GPU WetM3 0x32300 mode=%u: ovG=%u exNearG=%u exFarG=%u maxGrad=%d\n",
+                std::printf("[FAIL] GPU WetM3 bristle-carry mode=%u: ovG=%u exNearG=%u exFarG=%u maxGrad=%d\n",
                     mode, ovG, exNearG, exFarG, maxGrad);
                 return false;
             }
-            std::printf("[PASS] GPU WetM3 0x32300 mode=%u: 6passG=%u -> +0.5D=%u -> +3.25D=%u (maxGrad=%d LSB/px)\n",
+            std::printf("[PASS] GPU WetM3 bristle-carry mode=%u: 6passG=%u -> +0.5D=%u -> +3.25D=%u (maxGrad=%d LSB/px)\n",
                 mode, ovG, exNearG, exFarG, maxGrad);
 
             // D2. WetM2 continuous 6-pass hatching + 3D post-overlap color carry
@@ -1251,22 +1251,22 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             m2.desc.mainR8 = 180u; m2.desc.mainG8 = 120u; m2.desc.mainB8 = 80u;
             m2.desc.paintAmt = 32768u;
             m2.desc.samplerEnabled = 1u;
-            m2.desc.sai2PaintMode = mode;
-            m2.desc.sai2ExtraFlags = 2u | 4u; // unstall | sai2Precomputed
+            m2.desc.colorMixPaintMode = mode;
+            m2.desc.colorMixExtraFlags = 2u | 4u; // unstall | colorMixPrecomputed
 
-            Sai2Blend::Sai2Exact0x32300State m2Tip{};
+            ColorMix::ColorMixBristleCarryState m2Tip{};
             uint16_t m2R = 180u * 257u, m2G = 120u * 257u, m2B = 80u * 257u;
             auto stampM2 = [&](int32_t cx) {
                 m2.desc.clipX = cx - kD / 2; m2.desc.clipY = 16 - kD / 2;
                 m2.desc.width = uint32_t(kD); m2.desc.height = uint32_t(kD);
-                m2.desc.sai2CarryRG = uint32_t(m2R) | (uint32_t(m2G) << 16);
-                m2.desc.sai2CarryBW = uint32_t(m2B);
-                m2.desc.sai2Pad = m2Tip.valid ? uint32_t(m2Tip.paintAlpha15) : 32768u;
+                m2.desc.colorMixCarryRG = uint32_t(m2R) | (uint32_t(m2G) << 16);
+                m2.desc.colorMixCarryBW = uint32_t(m2B);
+                m2.desc.colorMixPad = m2Tip.valid ? uint32_t(m2Tip.paintAlpha15) : 32768u;
                 SamplerAccumDelta delta{};
                 dev.SubmitWetM2Tiles({m2}, &delta);
                 m2Tip.AdvanceFromSamplerDelta16(180u * 257u, 120u * 257u, 80u * 257u,
                     delta.sumA, delta.sumR, delta.sumG, delta.sumB, delta.count,
-                    static_cast<Sai2Blend::PaintMode>(mode), 0.45f, 0.0f, 0.55f, 1.0f);
+                    static_cast<ColorMix::PaintMode>(mode), 0.45f, 0.0f, 0.55f, 1.0f);
                 m2R = m2Tip.paintR16; m2G = m2Tip.paintG16; m2B = m2Tip.paintB16;
             };
             for (int32_t cx = 16; cx <= 96; cx += 2) stampM2(cx);
@@ -1288,25 +1288,25 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             }
             m2OvG[mode - 1u] = m2OvG_;
             if (m2OvG_ >= 102u || m2NearG >= 104u || m2FarG >= 106u || m2Grad > 3) {
-                std::printf("[FAIL] GPU WetM2 0x32300 mode=%u: ovG=%u exNearG=%u exFarG=%u maxGrad=%d\n",
+                std::printf("[FAIL] GPU WetM2 bristle-carry mode=%u: ovG=%u exNearG=%u exFarG=%u maxGrad=%d\n",
                     mode, m2OvG_, m2NearG, m2FarG, m2Grad);
                 return false;
             }
-            std::printf("[PASS] GPU WetM2 0x32300 mode=%u: 6passG=%u -> +0.5D=%u -> +3.25D=%u (maxGrad=%d LSB/px)\n",
+            std::printf("[PASS] GPU WetM2 bristle-carry mode=%u: 6passG=%u -> +0.5D=%u -> +3.25D=%u (maxGrad=%d LSB/px)\n",
                 mode, m2OvG_, m2NearG, m2FarG, m2Grad);
         }
         if (m3OvG[0] <= m3OvG[1] || m2OvG[0] <= m2OvG[1]) {
-            std::printf("[FAIL] GPU Wet 0x32300 Vivid must be brighter than Deep: M3=(%u,%u) M2=(%u,%u)\n",
+            std::printf("[FAIL] GPU Wet bristle-carry Vivid must be brighter than Deep: M3=(%u,%u) M2=(%u,%u)\n",
                 m3OvG[0], m3OvG[1], m2OvG[0], m2OvG[1]);
             return false;
         }
     }
 
-    // E. WetM2 Longitudinal Color Cross-Fade (sai2CarryBW[31:16] = sai2ColorFlow15):
+    // E. WetM2 Longitudinal Color Cross-Fade (colorMixCarryBW[31:16] = colorMixColorFlow15):
     //    Verify on real D3D11 GPU:
     //      1) stA == 0 lands 100% exact Dab-0 color + full alpha (crisp outer contour!)
-    //      2) stA == 32768 (hard round brush alpha==32768) blends smoothly by sai2ColorFlow15 (NO 100% coin snap!)
-    //      3) Diluted stA == 16384 (effTargetAlpha==16384) ALSO blends smoothly by sai2ColorFlow15!
+    //      2) stA == 32768 (hard round brush alpha==32768) blends smoothly by colorMixColorFlow15 (NO 100% coin snap!)
+    //      3) Diluted stA == 16384 (effTargetAlpha==16384) ALSO blends smoothly by colorMixColorFlow15!
     //      4) Low-density coverage (6554 < 9283) is NOT slowed down (min(wSrc, effFlow15) == 6554)!
     {
         constexpr uint32_t kFW = 32, kFH = 32, kFN = kFW * kFH;
@@ -1329,14 +1329,14 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             j.desc.width = kFW; j.desc.height = kFH; j.desc.tipW = 1; j.desc.tipH = 1;
             j.desc.inkDensity = inkDens; j.desc.targetAlpha = 32768u; j.desc.tipMode = 1u;
             j.desc.mainR8 = 255u; j.desc.mainG8 = 0u; j.desc.mainB8 = 0u;
-            j.desc.sai2PaintMode = 1u;
-            j.desc.sai2ExtraFlags = 2u | 4u;
-            j.desc.sai2CarryRG = uint32_t(r16) | (uint32_t(g16) << 16);
-            j.desc.sai2CarryBW = uint32_t(b16) | (flow15 << 16);
-            j.desc.sai2Pad = outA15;
+            j.desc.colorMixPaintMode = 1u;
+            j.desc.colorMixExtraFlags = 2u | 4u;
+            j.desc.colorMixCarryRG = uint32_t(r16) | (uint32_t(g16) << 16);
+            j.desc.colorMixCarryBW = uint32_t(b16) | (flow15 << 16);
+            j.desc.colorMixPad = outA15;
             return j;
         };
-        const uint32_t flow10 = Sai2Blend::ComputeSai2ColorFlowQ15(0.10); // ~9283 (~28.3%)
+        const uint32_t flow10 = ColorMix::ComputeColorMixColorFlowQ15(0.10); // ~9283 (~28.3%)
         // Step 1: Dab 0 on blank (stA==0) with Red(65535,0,0) -> MUST land exact BGRA=(0,0,65535) & A=32768!
         dev.SubmitWetM2Tiles({makeJob(65535u, 0u, 0u, flow10, 32768u, 32768u)}, nullptr);
         dev.FlushAllDirtyAndEvict();
@@ -1369,13 +1369,13 @@ bool TestWetM2Sai2(VramDabDevice& dev) {
             std::printf("[FAIL] GPU WetM2 ColorFlow diluted cross-fade: A=%u gotB=%u expB=%u\n", fA[0], fC[0], expB);
             return false;
         }
-        std::printf("[PASS] GPU WetM2 Longitudinal Color Cross-Fade (sai2ColorFlow15=%u): Dab0=exact, hardFade=%u/65535, lowDens=%u/65535, diluted=%u/65535\n",
+        std::printf("[PASS] GPU WetM2 Longitudinal Color Cross-Fade (colorMixColorFlow15=%u): Dab0=exact, hardFade=%u/65535, lowDens=%u/65535, diluted=%u/65535\n",
             flow10, fC[0], expG, expB);
     }
     return true;
 }
 
-bool TestWetM1Sai2(VramDabDevice& dev) {
+bool TestWetM1ColorMix(VramDabDevice& dev) {
     constexpr uint32_t kW = 16, kH = 16, kN = kW * kH;
     std::vector<uint32_t> tip(1, 0x000000FFu);
     dev.BindTip(0xDD0001ULL, 1u, 1u, tip);
@@ -1404,9 +1404,9 @@ bool TestWetM1Sai2(VramDabDevice& dev) {
         job.desc.brushR = bR; job.desc.brushG = bG; job.desc.brushB = bB;
         job.desc.blurOriginX = 0; job.desc.blurOriginY = 0; job.desc.blurDim = int32_t(kW);
         job.desc.blurSubX = 0; job.desc.blurSubY = 0; job.desc.blurSubW = kW; job.desc.blurSubH = kH;
-        job.desc.sai2PaintMode = mode;
-        job.desc.sai2FgColorBgr = 255u << 16;
-        job.desc.sai2ExtraFlags = extraFlags;
+        job.desc.colorMixPaintMode = mode;
+        job.desc.colorMixFgColorBgr = 255u << 16;
+        job.desc.colorMixExtraFlags = extraFlags;
         dev.SubmitWetM1Tiles({job}, blurPx, false);
         dev.FlushAllDirtyAndEvict();
         outG16 = wetC[1];
@@ -1416,17 +1416,17 @@ bool TestWetM1Sai2(VramDabDevice& dev) {
     runMode(0u, 2u, 65535u, 0u, 0u, gNorm);
     runMode(1u, 2u, 65535u, 0u, 0u, gVivid);
     runMode(2u, 2u, 65535u, 0u, 0u, gDeep);
-    // Precomputed 0x32300 bristle color (bit 2 = 4u): uses brushRGB verbatim without double modulation!
+    // Precomputed bristle-carry bristle color (bit 2 = 4u): uses brushRGB verbatim without double modulation!
     runMode(1u, 2u | 4u, 65535u, 32768u, 32768u, gPre);
     if (gVivid <= gNorm + 10000u || gDeep <= gNorm + 10000u || AbsDiff(int(gPre), 49152) > 4) {
-        std::printf("[FAIL] GPU WetM1 SAI2 check failed: gNorm=%u gVivid=%u gDeep=%u gPre=%u\n", gNorm, gVivid, gDeep, gPre);
+        std::printf("[FAIL] GPU WetM1 ColorMix check failed: gNorm=%u gVivid=%u gDeep=%u gPre=%u\n", gNorm, gVivid, gDeep, gPre);
         return false;
     }
-    std::printf("[PASS] GPU WetM1 SAI2 compiled+ran on D3D11: gNorm=%u gVivid=%u gDeep=%u gPre=%u\n", gNorm, gVivid, gDeep, gPre);
+    std::printf("[PASS] GPU WetM1 ColorMix compiled+ran on D3D11: gNorm=%u gVivid=%u gDeep=%u gPre=%u\n", gNorm, gVivid, gDeep, gPre);
     return true;
 }
 
-bool TestGpuTipMaskAndExact0x32300Parity(VramDabDevice& dev) {
+bool TestGpuTipMaskAndBristleCarryParity(VramDabDevice& dev) {
     constexpr uint32_t kW = 32u, kH = 32u, kN = kW * kH;
     std::vector<uint32_t> paper1(1, 128u);
     dev.BindPaper(0xEE0002ULL, 1u, 1u, paper1);
@@ -1452,14 +1452,14 @@ bool TestGpuTipMaskAndExact0x32300Parity(VramDabDevice& dev) {
             }
         }
         const uintptr_t baseImg = 0xEE100001ULL;
-        dev.ResetSai2TipState(true);
+        dev.ResetColorMixTipState(true);
         dev.SetActiveStrokeBaseImg(baseImg);
-        Sai2PrefetchBaseTile pf{};
+        ColorMixPrefetchBaseTile pf{};
         pf.key = {baseImg, 0, 0, kW, kH};
         pf.host.alphaData = bA.data(); pf.host.alphaPitch = int32_t(kW);
         pf.host.colorData = reinterpret_cast<uint8_t*>(bC.data()); pf.host.colorPitch = int32_t(kW * 4u);
         pf.host.colorStep = 4; pf.host.pagedBlock = baseImg; pf.host.gen = 1u;
-        dev.PrefetchSai2BaseTiles({pf});
+        dev.PrefetchColorMixBaseTiles({pf});
 
         std::vector<uint16_t> sA(kN, 0u);
         std::vector<uint32_t> sC(kN, 0u);
@@ -1480,15 +1480,15 @@ bool TestGpuTipMaskAndExact0x32300Parity(VramDabDevice& dev) {
         job.desc.inkDensity = 32768u; job.desc.targetAlpha = 32768u;
         job.desc.tipMode = 1u;
         job.desc.color0 = 0u | (255u << 8) | (0u << 16); // Pure Green FG
-        job.desc.sai2Flags = 1u | 4u | 8u;
-        job.desc.sai2FgColorBgr = job.desc.color0;
+        job.desc.colorMixFlags = 1u | 4u | 8u;
+        job.desc.colorMixFgColorBgr = job.desc.color0;
 
-        Sai2TipUpdateJob tj{};
+        ColorMixTipUpdateJob tj{};
         tj.clipX = 0; tj.clipY = 0; tj.width = kW; tj.height = kH;
         tj.mode = 1u; tj.fgColorBgr = job.desc.color0; tj.resetState = 1u;
         tj.blending = 0.80f; tj.dilution = 0.0f; tj.persistence = 0.55f; tj.steps = 1.0f;
         tj.epochTag = 701u;
-        dev.DispatchSai2TipUpdate(tj, {job});
+        dev.DispatchColorMixTipUpdate(tj, {job});
         dev.SubmitDab2DTiles({job}, false);
         dev.FlushAllDirtyAndEvict();
 
@@ -1499,10 +1499,10 @@ bool TestGpuTipMaskAndExact0x32300Parity(VramDabDevice& dev) {
             std::printf("[FAIL] GPU TipMask sampling leaked blue half! rGot=%u bGot=%u\n", rGot, bGot);
             return false;
         }
-        std::printf("[PASS] GPU UpdateSai2TipCS exact 1-bit TipMask (t3 gTipTex): left-half Red picked cleanly (R=%u, B=%u)\n", rGot, bGot);
+        std::printf("[PASS] GPU UpdateColorMixTipCS exact 1-bit TipMask (t3 gTipTex): left-half Red picked cleanly (R=%u, B=%u)\n", rGot, bGot);
     }
 
-    // 2. Brush (softOpaqueCap=0) vs Watercolor (softOpaqueCap=1), Live Pressure (0x4cb5e),
+    // 2. Brush (softOpaqueCap=0) vs Watercolor (softOpaqueCap=1), Live Pressure (pressure modulation),
     //    Dilution > 0 (outA15 scaling in Dab2D), & PaintMode::Multiply (3) on real D3D11 GPU!
     {
         std::vector<uint32_t> solidTip(1, 0x000000FFu);
@@ -1514,14 +1514,14 @@ bool TestGpuTipMaskAndExact0x32300Parity(VramDabDevice& dev) {
             std::vector<uint8_t> bA(kN, whiteBase ? 255u : 0u);
             std::vector<uint32_t> bC(kN, whiteBase ? 0x00FFFFFFu : 0u);
             const uintptr_t baseImg = 0xEE200000ULL + tag;
-            dev.ResetSai2TipState(true);
+            dev.ResetColorMixTipState(true);
             dev.SetActiveStrokeBaseImg(baseImg);
-            Sai2PrefetchBaseTile pf{};
+            ColorMixPrefetchBaseTile pf{};
             pf.key = {baseImg, 0, 0, kW, kH};
             pf.host.alphaData = bA.data(); pf.host.alphaPitch = int32_t(kW);
             pf.host.colorData = reinterpret_cast<uint8_t*>(bC.data()); pf.host.colorPitch = int32_t(kW * 4u);
             pf.host.colorStep = 4; pf.host.pagedBlock = baseImg; pf.host.gen = 1u;
-            dev.PrefetchSai2BaseTiles({pf});
+            dev.PrefetchColorMixBaseTiles({pf});
 
             std::vector<uint16_t> sA(kN, 0u);
             std::vector<uint32_t> sC(kN, 0u);
@@ -1537,16 +1537,16 @@ bool TestGpuTipMaskAndExact0x32300Parity(VramDabDevice& dev) {
             job.desc.inkDensity = 32768u; job.desc.targetAlpha = 32768u;
             job.desc.tipMode = 1u;
             job.desc.color0 = (0u) | (0u << 8) | (255u << 16); // Pure Red FG
-            job.desc.sai2Flags = (mode & 3u) | 4u | 8u;
-            job.desc.sai2FgColorBgr = job.desc.color0;
+            job.desc.colorMixFlags = (mode & 3u) | 4u | 8u;
+            job.desc.colorMixFgColorBgr = job.desc.color0;
 
-            Sai2TipUpdateJob tj{};
+            ColorMixTipUpdateJob tj{};
             tj.width = kW; tj.height = kH;
             tj.mode = mode; tj.fgColorBgr = job.desc.color0; tj.resetState = 1u;
             tj.blending = blending; tj.dilution = dilution; tj.persistence = 0.55f; tj.steps = 1.0f;
             tj.tipFlags = tipFlags; tj.pressure = pressure; tj.maxAlpha = maxAlpha;
             tj.epochTag = 800u + tag;
-            dev.DispatchSai2TipUpdate(tj, {job});
+            dev.DispatchColorMixTipUpdate(tj, {job});
             dev.SubmitDab2DTiles({job}, false);
             dev.FlushAllDirtyAndEvict();
             outColorBgr = sC[16u * kW + 16u] & 0x00FFFFFFu;
@@ -1568,11 +1568,11 @@ bool TestGpuTipMaskAndExact0x32300Parity(VramDabDevice& dev) {
         const uint32_t gHeavy = (cHeavyP >> 8) & 255u;
         const uint32_t gDeep  = (cDeep  >> 8) & 255u;
         if (gBrush + 8u >= gWc) {
-            std::printf("[FAIL] GPU Brush vs WC 0x32a5f failed: gBrush=%u gWc=%u\n", gBrush, gWc);
+            std::printf("[FAIL] GPU Brush vs WC stroke-end/opacity control failed: gBrush=%u gWc=%u\n", gBrush, gWc);
             return false;
         }
         if (gLight <= gHeavy + 10u) {
-            std::printf("[FAIL] GPU live pressure 0x4cb5e failed (inverted?): gLight=%u gHeavy=%u\n", gLight, gHeavy);
+            std::printf("[FAIL] GPU live pressure pressure modulation failed (inverted?): gLight=%u gHeavy=%u\n", gLight, gHeavy);
             return false;
         }
         // Dilution 0.50 on blank -> outA = 0.5^1.6 = 0.3299 -> aDil ~ 10810
@@ -1585,7 +1585,7 @@ bool TestGpuTipMaskAndExact0x32300Parity(VramDabDevice& dev) {
             std::printf("[FAIL] GPU Deep vs Vivid over White mismatch: gDeep=%u gBrush=%u\n", gDeep, gBrush);
             return false;
         }
-        std::printf("[PASS] GPU UpdateSai2TipCS+Dab2D parity: BrushG=%u < WcG=%u, LightPG=%u > HeavyPG=%u, DilA15=%u (~10810), DeepG=%u\n",
+        std::printf("[PASS] GPU UpdateColorMixTipCS+Dab2D parity: BrushG=%u < WcG=%u, LightPG=%u > HeavyPG=%u, DilA15=%u (~10810), DeepG=%u\n",
             gBrush, gWc, gLight, gHeavy, aDil, gDeep);
     }
     return true;
@@ -1656,8 +1656,8 @@ bool TestGpuExtraNormTransAndNonTs(VramDabDevice& dev) {
             const uint8_t br = static_cast<uint8_t>((bC[i] >> 16) & 255u);
             const uint8_t bg = static_cast<uint8_t>((bC[i] >> 8) & 255u);
             const uint8_t bb = static_cast<uint8_t>(bC[i] & 255u);
-            const uint32_t csp = (bA[i] == 0u) ? 0u : Sai2Blend::ComputeUnmattedBlendOpaquePixel(int32_t(bm), br, bg, bb, srcR, srcG, srcB, a15);
-            const uint32_t exp = Sai2Blend::ComputePorterDuffNormTransPixel(bA[i], csp, srcR, srcG, srcB, a15);
+            const uint32_t csp = (bA[i] == 0u) ? 0u : ColorMix::ComputeUnmattedBlendOpaquePixel(int32_t(bm), br, bg, bb, srcR, srcG, srcB, a15);
+            const uint32_t exp = ColorMix::ComputePorterDuffNormTransPixel(bA[i], csp, srcR, srcG, srcB, a15);
             const int eR = AbsDiff(int((dC[i] >> 16) & 255u), int((exp >> 16) & 255u));
             const int eG = AbsDiff(int((dC[i] >> 8) & 255u),  int((exp >> 8) & 255u));
             const int eB = AbsDiff(int(dC[i] & 255u),         int(exp & 255u));
@@ -1673,7 +1673,7 @@ bool TestGpuExtraNormTransAndNonTs(VramDabDevice& dev) {
         }
     }
 
-    // 2. SAI2 non-[TS] mode on GPU for all 6 GPU special modes (4, 11, 17, 18, 20, 21) -> <= 1 LSB vs C++ oracle!
+    // 2. ColorMix non-[TS] mode on GPU for all 6 GPU special modes (4, 11, 17, 18, 20, 21) -> <= 1 LSB vs C++ oracle!
     int maxErrNonTs = 0;
     for (uint32_t bm : {4u, 11u, 17u, 18u, 20u, 21u}) {
         std::vector<uint8_t> dA = bA;
@@ -1703,7 +1703,7 @@ bool TestGpuExtraNormTransAndNonTs(VramDabDevice& dev) {
             const uint8_t br = static_cast<uint8_t>((bC[i] >> 16) & 255u);
             const uint8_t bg = static_cast<uint8_t>((bC[i] >> 8) & 255u);
             const uint8_t bb = static_cast<uint8_t>(bC[i] & 255u);
-            const uint32_t exp = Sai2Blend::ComputeNonTsNormTransPixel(int32_t(bm), br, bg, bb, bA[i], srcR, srcG, srcB, a15);
+            const uint32_t exp = ColorMix::ComputeNonTsNormTransPixel(int32_t(bm), br, bg, bb, bA[i], srcR, srcG, srcB, a15);
             const int eR = AbsDiff(int((dC[i] >> 16) & 255u), int((exp >> 16) & 255u));
             const int eG = AbsDiff(int((dC[i] >> 8) & 255u),  int((exp >> 8) & 255u));
             const int eB = AbsDiff(int(dC[i] & 255u),         int(exp & 255u));
@@ -1719,7 +1719,7 @@ bool TestGpuExtraNormTransAndNonTs(VramDabDevice& dev) {
         }
     }
     dev.FlushAllDirtyAndEvict();
-    std::printf("[PASS] GPU Extra NormTrans (all 11 modes: maxErr=%d LSB) & SAI2 non-[TS] (6 GPU modes: maxErr=%d LSB)\n",
+    std::printf("[PASS] GPU Extra NormTrans (all 11 modes: maxErr=%d LSB) & ColorMix non-[TS] (6 GPU modes: maxErr=%d LSB)\n",
         maxErrTs, maxErrNonTs);
     return true;
 }
@@ -1736,7 +1736,7 @@ bool TestStrokeEndDeferredCompositeNoGrayRect(VramDabDevice& dev) {
     std::vector<uint32_t> paper1(1, 255u);
     dev.BindPaper(0xF10002ULL, 1u, 1u, paper1);
 
-    dev.ResetSai2TipState(true);
+    dev.ResetColorMixTipState(true);
     dev.SetActiveStrokeBaseImg(0u);
 
     std::vector<uint16_t> sA(kN, 0u);
@@ -1758,18 +1758,18 @@ bool TestStrokeEndDeferredCompositeNoGrayRect(VramDabDevice& dev) {
     job.desc.targetAlpha = 32768u;
     job.desc.tipMode = 1u;
     job.desc.color0 = fgBgr;
-    job.desc.sai2Flags = 1u | 4u | 8u; // Vivid + selfMix + pureAlpha
-    job.desc.sai2FgColorBgr = fgBgr;
-    job.desc.sai2SelfMixGainQ15 = 32768u;
+    job.desc.colorMixFlags = 1u | 4u | 8u; // Vivid + selfMix + pureAlpha
+    job.desc.colorMixFgColorBgr = fgBgr;
+    job.desc.colorMixSelfMixGainQ15 = 32768u;
 
     for (uint32_t d = 0; d < 40u; ++d) {
-        Sai2TipUpdateJob tj{};
+        ColorMixTipUpdateJob tj{};
         tj.width = kW; tj.height = kH;
         tj.mode = 1u; tj.fgColorBgr = fgBgr; tj.resetState = (d == 0u) ? 1u : 0u;
         tj.blending = 0.25f; tj.dilution = 0.0f; tj.persistence = 0.25f; tj.steps = 1.0f;
         tj.tipFlags = 0u; tj.pressure = 1.0f; tj.maxAlpha = 1.0f;
         tj.epochTag = 901u;
-        dev.DispatchSai2TipUpdate(tj, {job});
+        dev.DispatchColorMixTipUpdate(tj, {job});
         dev.SubmitDab2DTiles({job}, false);
     }
 
@@ -1777,9 +1777,9 @@ bool TestStrokeEndDeferredCompositeNoGrayRect(VramDabDevice& dev) {
     cp.blendMode = 0u; cp.opacity = 32768u; cp.alphaWriteEnabled = 1u;
     cp.constR = 126u; cp.constG = 126u; cp.constB = 141u;
     cp.usePerPixelStrokeColor = 0u; // Single-color Solid Brush (comp+0x168 == nullptr!)
-    cp.sai2PaintMode = 1u;
-    cp.useSai2SelfMixedColor = 1u;
-    cp.sai2BlendingQ15 = 14746u;
+    cp.colorMixPaintMode = 1u;
+    cp.useColorMixSelfMixedColor = 1u;
+    cp.colorMixingQ15 = 14746u;
 
     // 1. Mid-stroke composite covers [0..32, 0..64)
     StrokeCompositeTileInput inMid{};
@@ -1819,7 +1819,7 @@ bool TestStrokeEndDeferredCompositeNoGrayRect(VramDabDevice& dev) {
 
     // 3. Evict AFTER final composite (HandleStrokeEnd), and confirm post-evict composite would reject (catching old order)
     dev.FlushAllDirtyAndEvict();
-    dev.ResetSai2TipState(true);
+    dev.ResetColorMixTipState(true);
     if (dev.SubmitStrokeToLayerComposite(cp, {inEnd}, {}, false, nullptr)) {
         std::printf("[FAIL] StrokeEnd regression: expected GPU composite reject after eviction!\n");
         return false;
@@ -1829,15 +1829,15 @@ bool TestStrokeEndDeferredCompositeNoGrayRect(VramDabDevice& dev) {
     return true;
 }
 
-// STEP 8: Regression test for single-straight-line zero-drift (sai2UnderlayOnly + Sai2SelfOverlapTracker)
+// STEP 8: Regression test for single-straight-line zero-drift (colorMixUnderlayOnly + ColorMixSelfOverlapTracker)
 //         AND rect-scoped FlushDirtyInRect (only flushes dirty tiles overlapping rect!).
 bool TestWetM2SingleStraightLineAndRectFlush(VramDabDevice& dev) {
-    using namespace Sai2BlendMath;
-    // 1. Verify geometric Sai2SelfOverlapTracker: 0 false positives on straight/L-turn/S-curve,
+    using namespace ColorMixMath;
+    // 1. Verify geometric ColorMixSelfOverlapTracker: 0 false positives on straight/L-turn/S-curve,
     //    immediate overlap detection on back-and-forth reverse pass!
     const double D = 50.0;
     {
-        Sai2SelfOverlapTracker ov{};
+        ColorMixSelfOverlapTracker ov{};
         int straightHits = 0;
         for (int i = 0; i < 400; ++i) {
             if (ov.UpdateAndCheckOverlap(i * 0.02 * D, 100.0, D)) ++straightHits;
@@ -1871,10 +1871,10 @@ bool TestWetM2SingleStraightLineAndRectFlush(VramDabDevice& dev) {
         }
     }
 
-    // 2. Verify GPU WetM2 HLSL sai2UnderlayOnly (sai2ExtraFlags |= 8u):
+    // 2. Verify GPU WetM2 HLSL colorMixUnderlayOnly (colorMixExtraFlags |= 8u):
     //    On a blank underlay with dense overlapping stroke tiles, 16-dab straight-line sample
     //    MUST report sumA==0 -> 0-LSB pure foreground (#7E7E8D) with ZERO darkening drift!
-    //    Then flipping sai2UnderlayOnly OFF (inSelfOverlap=true) MUST sample stroke color and darken Deep!
+    //    Then flipping colorMixUnderlayOnly OFF (inSelfOverlap=true) MUST sample stroke color and darken Deep!
     constexpr uint32_t kW = 64, kH = 64, kN = kW * kH;
     std::vector<uint32_t> solidTip(1, 255u);
     std::vector<uint32_t> paper(1, 128u);
@@ -1884,10 +1884,10 @@ bool TestWetM2SingleStraightLineAndRectFlush(VramDabDevice& dev) {
     std::vector<uint16_t> stA(kN, 0u), stC(kN * 4u, 0u);
     std::vector<uint8_t> uA(kN, 0u);
     std::vector<uint32_t> uC(kN, 0u);
-    Sai2Exact0x32300State exact{};
+    ColorMixBristleCarryState exact{};
     const uint16_t fgR16 = 0x7Eu * 257u, fgG16 = 0x7Eu * 257u, fgB16 = 0x8Du * 257u;
 
-    // 2A: 10 dense dabs with sai2UnderlayOnly=1 (bit 3 = 8u) on blank canvas -> MUST stay #7E7E8D!
+    // 2A: 10 dense dabs with colorMixUnderlayOnly=1 (bit 3 = 8u) on blank canvas -> MUST stay #7E7E8D!
     for (int d = 0; d < 10; ++d) {
         SingleTileWetM2 job{};
         job.key = {0xF8100000ULL, 0xF8200000ULL, 0, 0, kW, kH};
@@ -1905,17 +1905,17 @@ bool TestWetM2SingleStraightLineAndRectFlush(VramDabDevice& dev) {
         job.desc.inkDensity = 32768u; job.desc.targetAlpha = 32768u; job.desc.tipMode = 1u;
         job.desc.mainR8 = 0x7Eu; job.desc.mainG8 = 0x7Eu; job.desc.mainB8 = 0x8Du;
         job.desc.samplerEnabled = 1u;
-        job.desc.sai2PaintMode = 2u; // Deep
-        job.desc.sai2ExtraFlags = 2u | 8u | (exact.valid ? 4u : 0u); // sai2UnderlayOnly!
+        job.desc.colorMixPaintMode = 2u; // Deep
+        job.desc.colorMixExtraFlags = 2u | 8u | (exact.valid ? 4u : 0u); // colorMixUnderlayOnly!
         if (exact.valid) {
-            job.desc.sai2CarryRG = uint32_t(exact.paintR16) | (uint32_t(exact.paintG16) << 16);
-            job.desc.sai2CarryBW = uint32_t(exact.paintB16);
-            job.desc.sai2Pad = uint32_t(exact.paintAlpha15);
+            job.desc.colorMixCarryRG = uint32_t(exact.paintR16) | (uint32_t(exact.paintG16) << 16);
+            job.desc.colorMixCarryBW = uint32_t(exact.paintB16);
+            job.desc.colorMixPad = uint32_t(exact.paintAlpha15);
         }
         SamplerAccumDelta delta{};
         dev.SubmitWetM2Tiles({job}, &delta);
         if (delta.sumA != 0u) {
-            std::printf("[FAIL] WetM2 sai2UnderlayOnly leaked stroke alpha into sampler: sumA=%llu\n",
+            std::printf("[FAIL] WetM2 colorMixUnderlayOnly leaked stroke alpha into sampler: sumA=%llu\n",
                 static_cast<unsigned long long>(delta.sumA));
             return false;
         }
@@ -1951,11 +1951,11 @@ bool TestWetM2SingleStraightLineAndRectFlush(VramDabDevice& dev) {
         job.desc.inkDensity = 32768u; job.desc.targetAlpha = 32768u; job.desc.tipMode = 1u;
         job.desc.mainR8 = 0x7Eu; job.desc.mainG8 = 0x7Eu; job.desc.mainB8 = 0x8Du;
         job.desc.samplerEnabled = 1u;
-        job.desc.sai2PaintMode = 2u; // Deep
-        job.desc.sai2ExtraFlags = 2u | 4u | 8u; // C1-weighted self-overlap active via sai2Pad[31:16]!
-        job.desc.sai2CarryRG = uint32_t(exact.paintR16) | (uint32_t(exact.paintG16) << 16);
-        job.desc.sai2CarryBW = uint32_t(exact.paintB16);
-        job.desc.sai2Pad = (stW15 << 16) | (uint32_t(exact.paintAlpha15) & 0xFFFFu);
+        job.desc.colorMixPaintMode = 2u; // Deep
+        job.desc.colorMixExtraFlags = 2u | 4u | 8u; // C1-weighted self-overlap active via colorMixPad[31:16]!
+        job.desc.colorMixCarryRG = uint32_t(exact.paintR16) | (uint32_t(exact.paintG16) << 16);
+        job.desc.colorMixCarryBW = uint32_t(exact.paintB16);
+        job.desc.colorMixPad = (stW15 << 16) | (uint32_t(exact.paintAlpha15) & 0xFFFFu);
         SamplerAccumDelta delta{};
         dev.SubmitWetM2Tiles({job}, &delta);
         if (d == 0) halfSumA = delta.sumA;
@@ -2012,7 +2012,7 @@ bool TestWetM2SingleStraightLineAndRectFlush(VramDabDevice& dev) {
 //     SubmitWetM2Tiles sampler deltas must transition smoothly with ZERO 1/128 hard cliff!
 // =============================================================================
 bool TestWetM2TransparentExitAndJitteredMaterial(VramDabDevice& dev) {
-    using namespace Sai2BlendMath;
+    using namespace ColorMixMath;
     constexpr uint32_t kTileW = 64, kTileH = 64, kN = kTileW * kTileH;
     std::vector<uint32_t> tip(1, 0x000000FFu);
     std::vector<uint32_t> paper(1, 0x00000000u);
@@ -2032,7 +2032,7 @@ bool TestWetM2TransparentExitAndJitteredMaterial(VramDabDevice& dev) {
         }
     }
 
-    Sai2Exact0x32300State exact{};
+    ColorMixBristleCarryState exact{};
     int prevR = -1;
     int maxStepR = 0;
     const uint16_t fgR16 = 0u, fgG16 = 0u, fgB16 = 65535u; // BLUE
@@ -2056,11 +2056,11 @@ bool TestWetM2TransparentExitAndJitteredMaterial(VramDabDevice& dev) {
         job.desc.inkDensity = 32768u; job.desc.targetAlpha = 32768u; job.desc.tipMode = 1u;
         job.desc.mainR8 = 0u; job.desc.mainG8 = 0u; job.desc.mainB8 = 255u;
         job.desc.samplerEnabled = 1u;
-        job.desc.sai2PaintMode = 1u; // Vivid
-        job.desc.sai2ExtraFlags = 2u | 8u | (exact.valid ? 4u : 0u); // Underlay-only straight line (stW15=0)
-        job.desc.sai2CarryRG = exact.valid ? (uint32_t(exact.paintR16) | (uint32_t(exact.paintG16) << 16)) : 0u;
-        job.desc.sai2CarryBW = exact.valid ? uint32_t(exact.paintB16) : 0u;
-        job.desc.sai2Pad = exact.valid ? (uint32_t(exact.paintAlpha15) & 0xFFFFu) : 0u;
+        job.desc.colorMixPaintMode = 1u; // Vivid
+        job.desc.colorMixExtraFlags = 2u | 8u | (exact.valid ? 4u : 0u); // Underlay-only straight line (stW15=0)
+        job.desc.colorMixCarryRG = exact.valid ? (uint32_t(exact.paintR16) | (uint32_t(exact.paintG16) << 16)) : 0u;
+        job.desc.colorMixCarryBW = exact.valid ? uint32_t(exact.paintB16) : 0u;
+        job.desc.colorMixPad = exact.valid ? (uint32_t(exact.paintAlpha15) & 0xFFFFu) : 0u;
         SamplerAccumDelta delta{};
         dev.SubmitWetM2Tiles({job}, &delta);
         exact.AdvanceFromSamplerDelta16(fgR16, fgG16, fgB16, delta.sumA, delta.sumR, delta.sumG, delta.sumB, delta.count,
@@ -2092,7 +2092,7 @@ bool TestWetM2HybridPerPixelSpatialGradAndIgnDither(VramDabDevice& dev) {
     std::vector<uint32_t> solidTip(1, 255u);
     dev.BindTip(0xFACE0101ULL, 1u, 1u, solidTip);
 
-    // Part A: Along-Stroke Spatial Gradient (sai2ExtraFlags |= 16u)
+    // Part A: Along-Stroke Spatial Gradient (colorMixExtraFlags |= 16u)
     {
         std::vector<uint16_t> aBuf(size_t(kW) * kH, 0u);
         std::vector<uint16_t> cBuf(size_t(kW) * kH * 4u, 0u);
@@ -2115,19 +2115,19 @@ bool TestWetM2HybridPerPixelSpatialGradAndIgnDither(VramDabDevice& dev) {
         job.desc.tipW = 1; job.desc.tipH = 1;
         job.desc.inkDensity = 32768u; job.desc.targetAlpha = 32768u; job.desc.tipMode = 1u;
         job.desc.mainR8 = 200u; job.desc.mainG8 = 100u; job.desc.mainB8 = 50u;
-        job.desc.sai2PaintMode = 1u; // Vivid
-        job.desc.sai2ExtraFlags = 2u | 4u | 8u | 16u; // precomputed + spatial gradient
+        job.desc.colorMixPaintMode = 1u; // Vivid
+        job.desc.colorMixExtraFlags = 2u | 4u | 8u | 16u; // precomputed + spatial gradient
         // Tail = (10000, 20000, 50000), Cur = (50000, 20000, 10000), center=(32,16), diam=64 along +X
-        job.desc.sai2CarryRG = 50000u | (20000u << 16);
-        job.desc.sai2CarryBW = 10000u | (32768u << 16);
-        job.desc.sai2Pad = 32768u;
-        job.desc.sai2TailRG = 10000u | (20000u << 16);
-        job.desc.sai2TailBK = 50000u | (32768u << 16);
-        job.desc.sai2GradOriginX = 32.0f;
-        job.desc.sai2GradOriginY = 16.0f;
-        job.desc.sai2GradDirX = 1.0f / 64.0f;
-        job.desc.sai2GradDirY = 0.0f;
-        job.desc.sai2HybridLocalW15 = 0u;
+        job.desc.colorMixCarryRG = 50000u | (20000u << 16);
+        job.desc.colorMixCarryBW = 10000u | (32768u << 16);
+        job.desc.colorMixPad = 32768u;
+        job.desc.colorMixTailRG = 10000u | (20000u << 16);
+        job.desc.colorMixTailBK = 50000u | (32768u << 16);
+        job.desc.colorMixGradOriginX = 32.0f;
+        job.desc.colorMixGradOriginY = 16.0f;
+        job.desc.colorMixGradDirX = 1.0f / 64.0f;
+        job.desc.colorMixGradDirY = 0.0f;
+        job.desc.colorMixHybridLocalW15 = 0u;
         dev.SubmitWetM2Tiles({job}, nullptr);
         dev.FlushAllDirtyAndEvict();
         const uint16_t r0  = cBuf[(16u * kW + 0u) * 4u + 2u];
@@ -2177,14 +2177,14 @@ bool TestWetM2HybridPerPixelSpatialGradAndIgnDither(VramDabDevice& dev) {
         job.desc.tipW = 1; job.desc.tipH = 1;
         job.desc.inkDensity = 32768u; job.desc.targetAlpha = 32768u; job.desc.tipMode = 1u;
         job.desc.mainR8 = 200u; job.desc.mainG8 = 200u; job.desc.mainB8 = 60u; // Warm yellow FG
-        job.desc.sai2PaintMode = 1u; // Vivid
-        job.desc.sai2ExtraFlags = 2u | 4u | 8u;
+        job.desc.colorMixPaintMode = 1u; // Vivid
+        job.desc.colorMixExtraFlags = 2u | 4u | 8u;
         const uint16_t carryR = 32000u, carryG = 32000u, carryB = 32000u;
-        job.desc.sai2CarryRG = uint32_t(carryR) | (uint32_t(carryG) << 16);
-        job.desc.sai2CarryBW = uint32_t(carryB) | (32768u << 16);
-        job.desc.sai2Pad = 32768u; // stW15=0 (straight pass), outA15=32768
-        job.desc.sai2TailBK = (16384u << 16); // localKLoad15 = 0.5
-        job.desc.sai2HybridLocalW15 = 24576u; // 75% per-pixel local anchoring
+        job.desc.colorMixCarryRG = uint32_t(carryR) | (uint32_t(carryG) << 16);
+        job.desc.colorMixCarryBW = uint32_t(carryB) | (32768u << 16);
+        job.desc.colorMixPad = 32768u; // stW15=0 (straight pass), outA15=32768
+        job.desc.colorMixTailBK = (16384u << 16); // localKLoad15 = 0.5
+        job.desc.colorMixHybridLocalW15 = 24576u; // 75% per-pixel local anchoring
         dev.SubmitWetM2Tiles({job}, nullptr);
         dev.FlushAllDirtyAndEvict();
         const uint16_t blueZ_R = cBuf[(16u * kW + 8u) * 4u + 2u];
@@ -2286,7 +2286,7 @@ bool TestWetM2HybridPerPixelSpatialGradAndIgnDither(VramDabDevice& dev) {
     return true;
 }
 
-bool TestWetM2Sai2Reservoir2DAdvection(VramDabDevice& dev) {
+bool TestWetM2ColorMixReservoir2DAdvection(VramDabDevice& dev) {
     // 1. Dual-color multi-bristle advection: Top=Blue / Bottom=Red dragged rightward onto Neutral Gray
     //    with ZERO 36-byte GPU->CPU sampler readbacks!
     {
@@ -2317,14 +2317,14 @@ bool TestWetM2Sai2Reservoir2DAdvection(VramDabDevice& dev) {
         }
 
         dev.ResetStats();
-        dev.ResetSai2Reservoir();
-        const float halfSpan = Sai2BlendMath::ComputeSai2ReservoirHalfSpanPx(double(kDiam));
+        dev.ResetColorMixReservoir();
+        const float halfSpan = ColorMixMath::ComputeColorMixReservoirHalfSpanPx(double(kDiam));
         const double stepD = 10.0 / double(kDiam);
-        const float diffRate = Sai2BlendMath::ComputeSai2ReservoirDiffusionRate(-1.0f, 0.25f);
-        const float diffW = Sai2BlendMath::ComputeSai2ReservoirDiffusionWeight(stepD, diffRate);
+        const float diffRate = ColorMixMath::ComputeColorMixReservoirDiffusionRate(-1.0f, 0.25f);
+        const float diffW = ColorMixMath::ComputeColorMixReservoirDiffusionWeight(stepD, diffRate);
         const float kPers1 = std::pow(1.0f - 0.72f, 2.4f);
-        const float kPersB = Sai2BlendMath::ComputeSai2BatchPersistence(kPers1, Sai2BlendMath::kSai2RefBatchCount);
-        const float kpRgb = Sai2BlendMath::ComputeSai2SubstepPersistence(kPersB, 1.0f, static_cast<float>(stepD / Sai2BlendMath::kSai2RefBatchSpanD));
+        const float kPersB = ColorMixMath::ComputeColorMixBatchPersistence(kPers1, ColorMixMath::kColorMixRefBatchCount);
+        const float kpRgb = ColorMixMath::ComputeColorMixSubstepPersistence(kPersB, 1.0f, static_cast<float>(stepD / ColorMixMath::kColorMixRefBatchSpanD));
 
         for (int step = 0; step < 6; ++step) {
             const int32_t cx = 32 + step * 10; // 32 -> 82 (crosses x=64 onto Neutral Gray!)
@@ -2353,27 +2353,27 @@ bool TestWetM2Sai2Reservoir2DAdvection(VramDabDevice& dev) {
             d.inkDensity = 32768u; d.targetAlpha = 32768u; d.tipMode = 1u;
             d.mainR8 = 220u; d.mainG8 = 220u; d.mainB8 = 180u;
             d.samplerEnabled = 0u; // ZERO 36-byte GPU->CPU readback!
-            d.sai2PaintMode = 1u;  // Vivid
-            d.sai2ExtraFlags = 2u | 8u; // selfMixUnstall + weighted stA
-            d.sai2Pad = 0u | 32768u;    // stW15 = 0 (straight line -> pure underlay!)
-            d.sai2GradOriginX = float(cx);
-            d.sai2GradOriginY = float(cy);
-            d.sai2HybridFlags = 1u | ((step == 0) ? 2u : 0u);
-            d.sai2ResHalfSpan = halfSpan;
-            d.sai2ResKpRgb = (step == 0) ? 1.0f : kpRgb;
-            d.sai2ResKpA   = (step == 0) ? 1.0f : kpRgb;
-            d.sai2ResDiffW = (step == 0) ? 0.0f : diffW;
-            d.sai2ResKLoad = std::pow(1.0f - 0.70f, 1.6f); // blending=0.70 -> rich color pickup
-            d.sai2ResKDilute = 1.0f;
-            d.sai2ResBlending = 0.70f;
-            d.sai2ResMaxAlpha = 1.0f;
+            d.colorMixPaintMode = 1u;  // Vivid
+            d.colorMixExtraFlags = 2u | 8u; // selfMixUnstall + weighted stA
+            d.colorMixPad = 0u | 32768u;    // stW15 = 0 (straight line -> pure underlay!)
+            d.colorMixGradOriginX = float(cx);
+            d.colorMixGradOriginY = float(cy);
+            d.colorMixHybridFlags = 1u | ((step == 0) ? 2u : 0u);
+            d.colorMixResHalfSpan = halfSpan;
+            d.colorMixResKpRgb = (step == 0) ? 1.0f : kpRgb;
+            d.colorMixResKpA   = (step == 0) ? 1.0f : kpRgb;
+            d.colorMixResDiffW = (step == 0) ? 0.0f : diffW;
+            d.colorMixResKLoad = std::pow(1.0f - 0.70f, 1.6f); // blending=0.70 -> rich color pickup
+            d.colorMixResKDilute = 1.0f;
+            d.colorMixResBlending = 0.70f;
+            d.colorMixResMaxAlpha = 1.0f;
             dev.SubmitWetM2Tiles({job}, nullptr);
         }
         dev.FlushAllDirtyAndEvict();
         const auto stats = dev.Stats();
-        if (stats.sai2ReservoirDispatches != 6u || stats.wetM2SamplerBytesRead != 0u || stats.runtimeShaderCompiles != 0u) {
+        if (stats.colorMixReservoirDispatches != 6u || stats.wetM2SamplerBytesRead != 0u || stats.runtimeShaderCompiles != 0u) {
             std::printf("[FAIL] GPU Reservoir2D stats: dispatches=%llu readBytes=%llu rtCompile=%llu\n",
-                        (unsigned long long)stats.sai2ReservoirDispatches,
+                        (unsigned long long)stats.colorMixReservoirDispatches,
                         (unsigned long long)stats.wetM2SamplerBytesRead,
                         (unsigned long long)stats.runtimeShaderCompiles);
             return false;
@@ -2404,8 +2404,8 @@ bool TestWetM2Sai2Reservoir2DAdvection(VramDabDevice& dev) {
         for (uint32_t i = 0; i < kW * kH; ++i) {
             uC[i * 4u + 0u] = 140u; uC[i * 4u + 1u] = 140u; uC[i * 4u + 2u] = 140u; uC[i * 4u + 3u] = 255u;
         }
-        dev.ResetSai2Reservoir();
-        const float halfSpan = Sai2BlendMath::ComputeSai2ReservoirHalfSpanPx(double(kDiam));
+        dev.ResetColorMixReservoir();
+        const float halfSpan = ColorMixMath::ComputeColorMixReservoirHalfSpanPx(double(kDiam));
         auto submitAt = [&](int32_t cx, uint32_t stW15, bool isFirst) {
             SingleTileWetM2 job{};
             job.key = {0x99B001ULL, 0x99B002ULL, 0, 0, kW, kH};
@@ -2430,19 +2430,19 @@ bool TestWetM2Sai2Reservoir2DAdvection(VramDabDevice& dev) {
             d.inkDensity = 32768u; d.targetAlpha = 32768u; d.tipMode = 1u;
             d.mainR8 = 80u; d.mainG8 = 120u; d.mainB8 = 100u;
             d.samplerEnabled = 0u;
-            d.sai2PaintMode = 2u; // Deep
-            d.sai2ExtraFlags = 2u | 8u;
-            d.sai2Pad = (stW15 << 16) | 32768u;
-            d.sai2GradOriginX = float(cx); d.sai2GradOriginY = 32.0f;
-            d.sai2HybridFlags = 1u | (isFirst ? 2u : 0u);
-            d.sai2ResHalfSpan = halfSpan;
-            d.sai2ResKpRgb = isFirst ? 1.0f : 0.45f;
-            d.sai2ResKpA   = isFirst ? 1.0f : 0.45f;
-            d.sai2ResDiffW = isFirst ? 0.0f : 0.20f;
-            d.sai2ResKLoad = 0.65f;
-            d.sai2ResKDilute = 1.0f;
-            d.sai2ResBlending = 0.25f;
-            d.sai2ResMaxAlpha = 1.0f;
+            d.colorMixPaintMode = 2u; // Deep
+            d.colorMixExtraFlags = 2u | 8u;
+            d.colorMixPad = (stW15 << 16) | 32768u;
+            d.colorMixGradOriginX = float(cx); d.colorMixGradOriginY = 32.0f;
+            d.colorMixHybridFlags = 1u | (isFirst ? 2u : 0u);
+            d.colorMixResHalfSpan = halfSpan;
+            d.colorMixResKpRgb = isFirst ? 1.0f : 0.45f;
+            d.colorMixResKpA   = isFirst ? 1.0f : 0.45f;
+            d.colorMixResDiffW = isFirst ? 0.0f : 0.20f;
+            d.colorMixResKLoad = 0.65f;
+            d.colorMixResKDilute = 1.0f;
+            d.colorMixResBlending = 0.25f;
+            d.colorMixResMaxAlpha = 1.0f;
             dev.SubmitWetM2Tiles({job}, nullptr);
         };
         for (int s = 0; s < 8; ++s) {
@@ -2485,7 +2485,7 @@ bool TestWetM2Sai2Reservoir2DAdvection(VramDabDevice& dev) {
                 uC[ci + 0u] = 220u; uC[ci + 1u] = 60u; uC[ci + 2u] = 30u; uC[ci + 3u] = 255u;
             }
         }
-        dev.ResetSai2Reservoir();
+        dev.ResetColorMixReservoir();
         SingleTileWetM2 job{};
         job.key = {0x99C001ULL, 0x99C002ULL, 0, 0, kD, kD};
         job.host.alphaData = reinterpret_cast<uint8_t*>(stA.data());
@@ -2508,14 +2508,14 @@ bool TestWetM2Sai2Reservoir2DAdvection(VramDabDevice& dev) {
         d.inkDensity = 32768u; d.targetAlpha = 32768u; d.tipMode = 1u;
         d.mainR8 = 230u; d.mainG8 = 180u; d.mainB8 = 40u;
         d.samplerEnabled = 0u;
-        d.sai2PaintMode = 1u;
-        d.sai2ExtraFlags = 2u | 8u;
-        d.sai2Pad = 32768u;
-        d.sai2GradOriginX = 32.0f; d.sai2GradOriginY = 32.0f;
-        d.sai2HybridFlags = 1u | 2u;
-        d.sai2ResHalfSpan = Sai2BlendMath::ComputeSai2ReservoirHalfSpanPx(double(kD));
-        d.sai2ResKpRgb = 1.0f; d.sai2ResKpA = 1.0f; d.sai2ResDiffW = 0.0f;
-        d.sai2ResKLoad = 0.5f; d.sai2ResKDilute = 0.25f; d.sai2ResBlending = 0.35f; d.sai2ResMaxAlpha = 1.0f;
+        d.colorMixPaintMode = 1u;
+        d.colorMixExtraFlags = 2u | 8u;
+        d.colorMixPad = 32768u;
+        d.colorMixGradOriginX = 32.0f; d.colorMixGradOriginY = 32.0f;
+        d.colorMixHybridFlags = 1u | 2u;
+        d.colorMixResHalfSpan = ColorMixMath::ComputeColorMixReservoirHalfSpanPx(double(kD));
+        d.colorMixResKpRgb = 1.0f; d.colorMixResKpA = 1.0f; d.colorMixResDiffW = 0.0f;
+        d.colorMixResKLoad = 0.5f; d.colorMixResKDilute = 0.25f; d.colorMixResBlending = 0.35f; d.colorMixResMaxAlpha = 1.0f;
         dev.SubmitWetM2Tiles({job}, nullptr);
         dev.FlushAllDirtyAndEvict();
 
@@ -2535,7 +2535,7 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
     //   1) Prime slot 0 of underlayPool with 64x64 bright Red (250, 0, 0, a=255), then evict so
     //      rows 32..63 of slot 0 remain poisoned with Red in GPU memory.
     //   2) Upload a 64x32 bright Green (0, 240, 0, a=255) underlay tile (underlayH=32 < cellH=64).
-    //   3) Verify BOTH VramUpdateSai2Reservoir (Scheme 2) AND direct VramAccWetM2 never read OOB
+    //   3) Verify BOTH VramUpdateColorMixReservoir (Scheme 2) AND direct VramAccWetM2 never read OOB
     //      rows 32..63 from slot 0!
     {
         constexpr uint32_t kW = 64u, kH = 64u, kShortH = 32u;
@@ -2583,11 +2583,11 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
             uCShort[i * 4u + 0u] = 0u; uCShort[i * 4u + 1u] = 240u; uCShort[i * 4u + 2u] = 0u; uCShort[i * 4u + 3u] = 255u;
         }
 
-        // Sub-test A: Scheme 2 VramUpdateSai2Reservoir + VramAccWetM2
+        // Sub-test A: Scheme 2 VramUpdateColorMixReservoir + VramAccWetM2
         {
             std::vector<uint16_t> stA(kW * kH, 0u);
             std::vector<uint16_t> stC(kW * kH * 4u, 0u);
-            dev.ResetSai2Reservoir();
+            dev.ResetColorMixReservoir();
             SingleTileWetM2 job{};
             job.key = {0xAA20001ULL, 0xAA20002ULL, 0, 0, kW, kH};
             job.host.alphaData = reinterpret_cast<uint8_t*>(stA.data());
@@ -2610,15 +2610,15 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
             d.inkDensity = 32768u; d.targetAlpha = 32768u; d.tipMode = 1u;
             d.mainR8 = 20u; d.mainG8 = 40u; d.mainB8 = 230u; // FG = Blue
             d.samplerEnabled = 0u;
-            d.sai2PaintMode = 1u;
-            d.sai2ExtraFlags = 2u | 8u;
-            d.sai2Pad = 32768u;
-            d.sai2GradOriginX = 32.0f; d.sai2GradOriginY = 32.0f;
-            d.sai2HybridFlags = 1u | 2u;
-            d.sai2ResHalfSpan = 32.0f; d.sai2ResHalfH = 32.0f;
-            d.sai2ResBasisUx = 1.0f; d.sai2ResBasisUy = 0.0f;
-            d.sai2ResKpRgb = 1.0f; d.sai2ResKpA = 1.0f; d.sai2ResDiffW = 0.0f;
-            d.sai2ResKLoad = 0.5f; d.sai2ResKDilute = 0.25f; d.sai2ResBlending = 0.55f; d.sai2ResMaxAlpha = 1.0f;
+            d.colorMixPaintMode = 1u;
+            d.colorMixExtraFlags = 2u | 8u;
+            d.colorMixPad = 32768u;
+            d.colorMixGradOriginX = 32.0f; d.colorMixGradOriginY = 32.0f;
+            d.colorMixHybridFlags = 1u | 2u;
+            d.colorMixResHalfSpan = 32.0f; d.colorMixResHalfH = 32.0f;
+            d.colorMixResBasisUx = 1.0f; d.colorMixResBasisUy = 0.0f;
+            d.colorMixResKpRgb = 1.0f; d.colorMixResKpA = 1.0f; d.colorMixResDiffW = 0.0f;
+            d.colorMixResKLoad = 0.5f; d.colorMixResKDilute = 0.25f; d.colorMixResBlending = 0.55f; d.colorMixResMaxAlpha = 1.0f;
             dev.SubmitWetM2Tiles({job}, nullptr);
             dev.FlushAllDirtyAndEvict();
 
@@ -2682,7 +2682,7 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
             d.inkDensity = 32768u; d.targetAlpha = 32768u; d.tipMode = 1u;
             d.mainR8 = 20u; d.mainG8 = 40u; d.mainB8 = 230u; // Pure Blue FG
             d.paintAmt = 32768u; d.samplerEnabled = 0u;
-            d.sai2PaintMode = 1u; // Vivid modulation on underlay when u8A > 0
+            d.colorMixPaintMode = 1u; // Vivid modulation on underlay when u8A > 0
             dev.SubmitWetM2Tiles({job}, nullptr);
             dev.FlushAllDirtyAndEvict();
 
@@ -2724,7 +2724,7 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
                 }
             }
         }
-        dev.ResetSai2Reservoir();
+        dev.ResetColorMixReservoir();
         auto makeFlatJob = [&](int32_t clipX, int32_t clipY, uint32_t w, uint32_t h,
                                float cx, float cy, float bux, float buy, bool isFirst) {
             SingleTileWetM2 job{};
@@ -2744,22 +2744,22 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
             d.inkDensity = 32768u; d.targetAlpha = 32768u; d.tipMode = 1u;
             d.mainR8 = 200u; d.mainG8 = 200u; d.mainB8 = 200u;
             d.samplerEnabled = 0u;
-            d.sai2PaintMode = 1u;
-            d.sai2ExtraFlags = 2u | 8u;
-            d.sai2Pad = 32768u;
-            d.sai2GradOriginX = cx; d.sai2GradOriginY = cy;
-            d.sai2HybridFlags = 1u | (isFirst ? 2u : 0u);
-            d.sai2ResHalfSpan = 40.0f; // halfW = 40 (4:1 aspect ratio)
-            d.sai2ResHalfH = 10.0f;    // halfH = 10
-            d.sai2ResBasisUx = bux;
-            d.sai2ResBasisUy = buy;
-            d.sai2ResKpRgb = isFirst ? 1.0f : 0.12f; // 12% new canvas, 88% rotated bristle carry!
-            d.sai2ResKpA   = isFirst ? 1.0f : 0.12f;
-            d.sai2ResDiffW = isFirst ? 0.0f : 0.04f;
-            d.sai2ResKLoad = 0.15f;
-            d.sai2ResKDilute = 1.0f;
-            d.sai2ResBlending = 0.78f;
-            d.sai2ResMaxAlpha = 1.0f;
+            d.colorMixPaintMode = 1u;
+            d.colorMixExtraFlags = 2u | 8u;
+            d.colorMixPad = 32768u;
+            d.colorMixGradOriginX = cx; d.colorMixGradOriginY = cy;
+            d.colorMixHybridFlags = 1u | (isFirst ? 2u : 0u);
+            d.colorMixResHalfSpan = 40.0f; // halfW = 40 (4:1 aspect ratio)
+            d.colorMixResHalfH = 10.0f;    // halfH = 10
+            d.colorMixResBasisUx = bux;
+            d.colorMixResBasisUy = buy;
+            d.colorMixResKpRgb = isFirst ? 1.0f : 0.12f; // 12% new canvas, 88% rotated bristle carry!
+            d.colorMixResKpA   = isFirst ? 1.0f : 0.12f;
+            d.colorMixResDiffW = isFirst ? 0.0f : 0.04f;
+            d.colorMixResKLoad = 0.15f;
+            d.colorMixResKDilute = 1.0f;
+            d.colorMixResBlending = 0.78f;
+            d.colorMixResMaxAlpha = 1.0f;
             return job;
         };
         // Dab 0: Horizontal 80x20 centered at (40,40) -> Left(-U)=Blue, Right(+U)=Red
@@ -2814,7 +2814,7 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
             outC0.assign(kTW * kTH * 4u, 0u);
             outC1.assign(kTW * kTH * 4u, 0u);
             dev.FlushAllDirtyAndEvict();
-            dev.ResetSai2Reservoir();
+            dev.ResetColorMixReservoir();
             for (int step = 0; step < 3; ++step) {
                 const int32_t cx = 62 + step * 2; // 62, 64, 66
                 const int32_t dabL = cx - 32;     // 30, 32, 34
@@ -2840,20 +2840,20 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
                     d.inkDensity = 32768u; d.targetAlpha = 32768u; d.tipMode = 1u;
                     d.mainR8 = 250u; d.mainG8 = 240u; d.mainB8 = 20u; // Bright Yellow FG (catches any FG leak!)
                     d.samplerEnabled = 0u;
-                    d.sai2PaintMode = 1u;
-                    d.sai2ExtraFlags = 2u | 8u;
-                    d.sai2Pad = 32768u;
-                    d.sai2GradOriginX = float(cx); d.sai2GradOriginY = 32.0f;
-                    d.sai2HybridFlags = 1u | ((step == 0) ? 2u : 0u);
-                    d.sai2ResHalfSpan = 32.0f; d.sai2ResHalfH = 32.0f;
-                    d.sai2ResBasisUx = 1.0f; d.sai2ResBasisUy = 0.0f;
-                    d.sai2ResKpRgb = (step == 0) ? 1.0f : 0.65f;
-                    d.sai2ResKpA   = (step == 0) ? 1.0f : 0.65f;
-                    d.sai2ResDiffW = (step == 0) ? 0.0f : 0.35f;
-                    d.sai2ResKLoad = 0.08f; // low FG load so any erroneous FG seed stands out hugely!
-                    d.sai2ResKDilute = 1.0f;
-                    d.sai2ResBlending = 0.85f;
-                    d.sai2ResMaxAlpha = 1.0f;
+                    d.colorMixPaintMode = 1u;
+                    d.colorMixExtraFlags = 2u | 8u;
+                    d.colorMixPad = 32768u;
+                    d.colorMixGradOriginX = float(cx); d.colorMixGradOriginY = 32.0f;
+                    d.colorMixHybridFlags = 1u | ((step == 0) ? 2u : 0u);
+                    d.colorMixResHalfSpan = 32.0f; d.colorMixResHalfH = 32.0f;
+                    d.colorMixResBasisUx = 1.0f; d.colorMixResBasisUy = 0.0f;
+                    d.colorMixResKpRgb = (step == 0) ? 1.0f : 0.65f;
+                    d.colorMixResKpA   = (step == 0) ? 1.0f : 0.65f;
+                    d.colorMixResDiffW = (step == 0) ? 0.0f : 0.35f;
+                    d.colorMixResKLoad = 0.08f; // low FG load so any erroneous FG seed stands out hugely!
+                    d.colorMixResKDilute = 1.0f;
+                    d.colorMixResBlending = 0.85f;
+                    d.colorMixResMaxAlpha = 1.0f;
                     return job;
                 };
                 SingleTileWetM2 j0 = makeHalf(0, 10ULL, stA0, outC0, uA0, uC0, dabL, uint32_t(64 - dabL));
@@ -2891,7 +2891,7 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
                     maxParityErr, seamJumpR, seamJumpG, leftG, rightG);
     }
 
-    // 12d (P1-3): Sub-Texel Reservoir Coalescing (sai2ResFlags bit0):
+    // 12d (P1-3): Sub-Texel Reservoir Coalescing (colorMixResFlags bit0):
     //   Dab 0 updates reservoir (dispatches=1, skips=0); 3 sub-texel dabs skip reservoir update
     //   (dispatches=1, skips=3); Dab 4 moves onto Red with resFlags=0 -> dispatches=2 & paints Red!
     {
@@ -2913,7 +2913,7 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
             }
         }
         dev.ResetStats();
-        dev.ResetSai2Reservoir();
+        dev.ResetColorMixReservoir();
         auto submitCoal = [&](int32_t clipX, float cx, uint8_t fgR, uint8_t fgB, bool isFirst, uint32_t resFlags) {
             SingleTileWetM2 job{};
             job.key = {0xAD10001ULL, 0xAD10002ULL, 0, 0, kW, kH};
@@ -2932,18 +2932,18 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
             d.inkDensity = 16384u; d.targetAlpha = 32768u; d.tipMode = 1u;
             d.mainR8 = fgR; d.mainG8 = 40u; d.mainB8 = fgB;
             d.samplerEnabled = 0u;
-            d.sai2PaintMode = 1u;
-            d.sai2ExtraFlags = 2u | 8u;
-            d.sai2Pad = 32768u;
-            d.sai2GradOriginX = cx; d.sai2GradOriginY = 32.0f;
-            d.sai2HybridFlags = 1u | (isFirst ? 2u : 0u);
-            d.sai2ResHalfSpan = 16.0f; d.sai2ResHalfH = 16.0f;
-            d.sai2ResBasisUx = 1.0f; d.sai2ResBasisUy = 0.0f;
-            d.sai2ResFlags = resFlags;
-            d.sai2ResKpRgb = isFirst ? 1.0f : 0.85f; // large 2.0D move refreshes 85% of reservoir
-            d.sai2ResKpA   = isFirst ? 1.0f : 0.85f;
-            d.sai2ResDiffW = isFirst ? 0.0f : 0.10f;
-            d.sai2ResKLoad = 0.50f; d.sai2ResKDilute = 1.0f; d.sai2ResBlending = 0.50f; d.sai2ResMaxAlpha = 1.0f;
+            d.colorMixPaintMode = 1u;
+            d.colorMixExtraFlags = 2u | 8u;
+            d.colorMixPad = 32768u;
+            d.colorMixGradOriginX = cx; d.colorMixGradOriginY = 32.0f;
+            d.colorMixHybridFlags = 1u | (isFirst ? 2u : 0u);
+            d.colorMixResHalfSpan = 16.0f; d.colorMixResHalfH = 16.0f;
+            d.colorMixResBasisUx = 1.0f; d.colorMixResBasisUy = 0.0f;
+            d.colorMixResFlags = resFlags;
+            d.colorMixResKpRgb = isFirst ? 1.0f : 0.85f; // large 2.0D move refreshes 85% of reservoir
+            d.colorMixResKpA   = isFirst ? 1.0f : 0.85f;
+            d.colorMixResDiffW = isFirst ? 0.0f : 0.10f;
+            d.colorMixResKLoad = 0.50f; d.colorMixResKDilute = 1.0f; d.colorMixResBlending = 0.50f; d.colorMixResMaxAlpha = 1.0f;
             dev.SubmitWetM2Tiles({job}, nullptr);
         };
         submitCoal(16, 32.0f, 20u, 230u, true,  0u); // Dab 0: full reservoir init on Blue
@@ -2958,16 +2958,16 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
 
         const size_t iBlue = (size_t(32) * kW + 32u) * 4u;
         const size_t iRed  = (size_t(32) * kW + 96u) * 4u;
-        if (!(midStats.sai2ReservoirDispatches == 1u && midStats.sai2ReservoirCoalescedSkips == 3u &&
-              endStats.sai2ReservoirDispatches == 2u && endStats.sai2ReservoirCoalescedSkips == 3u &&
+        if (!(midStats.colorMixReservoirDispatches == 1u && midStats.colorMixReservoirCoalescedSkips == 3u &&
+              endStats.colorMixReservoirDispatches == 2u && endStats.colorMixReservoirCoalescedSkips == 3u &&
               stA[size_t(32) * kW + 32u] > 28000u &&
               stC[iBlue + 0u] > stC[iBlue + 2u] + 20000u &&
               stC[iRed + 2u] > stC[iRed + 0u] + 15000u)) {
             std::printf("[FAIL] P1-3 SubTexelCoalescing: mid(d=%llu,s=%llu) end(d=%llu,s=%llu) blue=(R%u,B%u,A%u) red=(R%u,B%u)\n",
-                        (unsigned long long)midStats.sai2ReservoirDispatches,
-                        (unsigned long long)midStats.sai2ReservoirCoalescedSkips,
-                        (unsigned long long)endStats.sai2ReservoirDispatches,
-                        (unsigned long long)endStats.sai2ReservoirCoalescedSkips,
+                        (unsigned long long)midStats.colorMixReservoirDispatches,
+                        (unsigned long long)midStats.colorMixReservoirCoalescedSkips,
+                        (unsigned long long)endStats.colorMixReservoirDispatches,
+                        (unsigned long long)endStats.colorMixReservoirCoalescedSkips,
                         stC[iBlue + 2u], stC[iBlue + 0u], stA[size_t(32) * kW + 32u],
                         stC[iRed + 2u], stC[iRed + 0u]);
             return false;
@@ -3042,7 +3042,7 @@ bool TestPhase1ChannelAReviewChecks(VramDabDevice& dev) {
 //          + 1D Radial Softness/Defocus LUT + Scheme 2 2D Pigment Reservoir
 // =============================================================================
 bool TestPhase2AnalyticCircleAndEllipseRes2D(VramDabDevice& dev) {
-    // 13a: Hard circle, Analytic AA circle, and 1D Radial Defocus LUT (FillSai2SoftCircleLut16)
+    // 13a: Hard circle, Analytic AA circle, and 1D Radial Defocus LUT (FillColorMixSoftCircleLut16)
     {
         constexpr uint32_t kW = 64u, kH = 64u;
         std::vector<uint32_t> dummyTip(1, 255u);
@@ -3056,7 +3056,7 @@ bool TestPhase2AnalyticCircleAndEllipseRes2D(VramDabDevice& dev) {
             if (useLut) {
                 constexpr int32_t kDim = 256;
                 std::vector<uint16_t> quadLut(size_t(kDim) * kDim, 0u);
-                Sai2BlendMath::FillSai2SoftCircleLut16(quadLut.data(), kDim, defocusPct);
+                ColorMixMath::FillColorMixSoftCircleLut16(quadLut.data(), kDim, defocusPct);
                 std::vector<uint32_t> lut1d(size_t(kDim) + 1u, 0u);
                 for (int32_t i = 0; i < kDim; ++i) lut1d[size_t(i)] = quadLut[size_t(i)];
                 lut1d[size_t(kDim)] = 0u;
@@ -3137,7 +3137,7 @@ bool TestPhase2AnalyticCircleAndEllipseRes2D(VramDabDevice& dev) {
             }
         }
         dev.ResetStats();
-        dev.ResetSai2Reservoir();
+        dev.ResetColorMixReservoir();
         for (int step = 0; step < 8; ++step) {
             const float cx = 28.0f + float(step) * 8.0f;
             const float cy = 63.5f;
@@ -3158,17 +3158,17 @@ bool TestPhase2AnalyticCircleAndEllipseRes2D(VramDabDevice& dev) {
             d.inkDensity = 32768u; d.targetAlpha = 32768u; d.tipMode = 3u;
             d.mainR8 = 240u; d.mainG8 = 240u; d.mainB8 = 240u;
             d.samplerEnabled = 0u;
-            d.sai2PaintMode = 1u;
-            d.sai2ExtraFlags = 2u | 8u;
-            d.sai2Pad = 32768u;
-            d.sai2GradOriginX = cx; d.sai2GradOriginY = cy;
-            d.sai2HybridFlags = 1u | ((step == 0) ? 2u : 0u);
-            d.sai2ResHalfSpan = 24.0f; d.sai2ResHalfH = 24.0f;
-            d.sai2ResBasisUx = 1.0f; d.sai2ResBasisUy = 0.0f;
-            d.sai2ResKpRgb = (step == 0) ? 1.0f : 0.12f;
-            d.sai2ResKpA   = (step == 0) ? 1.0f : 0.12f;
-            d.sai2ResDiffW = 0.0f;
-            d.sai2ResKLoad = 0.10f; d.sai2ResKDilute = 1.0f; d.sai2ResBlending = 0.85f; d.sai2ResMaxAlpha = 1.0f;
+            d.colorMixPaintMode = 1u;
+            d.colorMixExtraFlags = 2u | 8u;
+            d.colorMixPad = 32768u;
+            d.colorMixGradOriginX = cx; d.colorMixGradOriginY = cy;
+            d.colorMixHybridFlags = 1u | ((step == 0) ? 2u : 0u);
+            d.colorMixResHalfSpan = 24.0f; d.colorMixResHalfH = 24.0f;
+            d.colorMixResBasisUx = 1.0f; d.colorMixResBasisUy = 0.0f;
+            d.colorMixResKpRgb = (step == 0) ? 1.0f : 0.12f;
+            d.colorMixResKpA   = (step == 0) ? 1.0f : 0.12f;
+            d.colorMixResDiffW = 0.0f;
+            d.colorMixResKLoad = 0.10f; d.colorMixResKDilute = 1.0f; d.colorMixResBlending = 0.85f; d.colorMixResMaxAlpha = 1.0f;
             d.circleCx = cx; d.circleCy = cy;
             d.circleRx = 24.0f; d.circleRy = 24.0f;
             d.circleCosA = 1.0f; d.circleSinA = 0.0f;
@@ -3247,7 +3247,7 @@ bool TestPhase21SharedUnderlayAndLut32Parity(VramDabDevice& dev) {
         }
 
         dev.ResetStats();
-        dev.ResetSai2Reservoir();
+        dev.ResetColorMixReservoir();
         auto makeWetJob = [&](int step, bool asyncClearHost) {
             SingleTileWetM2 j{};
             j.key = {0x14A10001ULL, 0x14A10002ULL, 0, 0, kW, kH};
@@ -3270,15 +3270,15 @@ bool TestPhase21SharedUnderlayAndLut32Parity(VramDabDevice& dev) {
             d.tipW = 1u; d.tipH = 1u; d.clampX = 1u; d.clampY = 1u;
             d.inkDensity = 32768u; d.targetAlpha = 32768u; d.tipMode = 3u;
             d.mainR8 = 240u; d.mainG8 = 20u; d.mainB8 = 15u; // Pure Red FG
-            d.sai2PaintMode = 1u; d.sai2ExtraFlags = 2u | 8u; d.sai2Pad = 32768u;
+            d.colorMixPaintMode = 1u; d.colorMixExtraFlags = 2u | 8u; d.colorMixPad = 32768u;
             const float cx = 20.0f + float(step) * 8.0f;
-            d.sai2GradOriginX = cx; d.sai2GradOriginY = 32.0f;
-            d.sai2HybridFlags = 1u | ((step == 0) ? 2u : 0u);
-            d.sai2ResHalfSpan = 16.0f; d.sai2ResHalfH = 16.0f;
-            d.sai2ResBasisUx = 1.0f; d.sai2ResBasisUy = 0.0f;
-            d.sai2ResKpRgb = (step == 0) ? 1.0f : 0.20f;
-            d.sai2ResKpA   = (step == 0) ? 1.0f : 0.20f;
-            d.sai2ResKLoad = 0.15f; d.sai2ResKDilute = 1.0f; d.sai2ResBlending = 0.80f; d.sai2ResMaxAlpha = 1.0f;
+            d.colorMixGradOriginX = cx; d.colorMixGradOriginY = 32.0f;
+            d.colorMixHybridFlags = 1u | ((step == 0) ? 2u : 0u);
+            d.colorMixResHalfSpan = 16.0f; d.colorMixResHalfH = 16.0f;
+            d.colorMixResBasisUx = 1.0f; d.colorMixResBasisUy = 0.0f;
+            d.colorMixResKpRgb = (step == 0) ? 1.0f : 0.20f;
+            d.colorMixResKpA   = (step == 0) ? 1.0f : 0.20f;
+            d.colorMixResKLoad = 0.15f; d.colorMixResKDilute = 1.0f; d.colorMixResBlending = 0.80f; d.colorMixResMaxAlpha = 1.0f;
             d.circleCx = cx; d.circleCy = 32.0f; d.circleRx = 16.0f; d.circleRy = 16.0f;
             d.circleCosA = 1.0f; d.circleSinA = 0.0f; d.circleAaWidth = 1.5f;
             return j;
@@ -3344,12 +3344,12 @@ bool TestPhase21SharedUnderlayAndLut32Parity(VramDabDevice& dev) {
             lutCspNative[i] = static_cast<uint32_t>(fBell * scale);
         }
         std::vector<uint16_t> lut16Buf(size_t(kDim) * kDim, 0u);
-        Sai2Blend::FillSai2SoftCircleLut16(lut16Buf.data(), int32_t(kDim), 50u);
+        ColorMix::FillColorMixSoftCircleLut16(lut16Buf.data(), int32_t(kDim), 50u);
         std::vector<uint32_t> lutDefocus16(kDim + 1u, 0u);
         std::vector<uint32_t> lutDefocus32Fixed(kDim + 1u, 0u);
         for (uint32_t i = 0; i < kDim; ++i) {
             lutDefocus16[i] = lut16Buf[i];
-            lutDefocus32Fixed[i] = Sai2Blend::ComputeSai2DefocusQ15(double(i) / double(kDim), 50u);
+            lutDefocus32Fixed[i] = ColorMix::ComputeColorMixDefocusQ15(double(i) / double(kDim), 50u);
         }
 
         auto runLut = [&](uint64_t tipId, const std::vector<uint32_t>& lut, std::vector<uint16_t>& outA) {
@@ -3390,7 +3390,7 @@ bool TestPhase21SharedUnderlayAndLut32Parity(VramDabDevice& dev) {
                     natCore, natRim);
     }
 
-    // 14c: Whole-Footprint GPU 0-Readback 0x32300 (sai2ResFlags |= 4u | (wWake15 << 16), Dispatch(1,1,1))
+    // 14c: Whole-Footprint GPU 0-Readback bristle-carry (colorMixResFlags |= 4u | (wWake15 << 16), Dispatch(1,1,1))
     //      Zero underlay silhouette X-ray on straddling dab + smooth wWake exit carry onto blank!
     {
         constexpr uint32_t kW = 128u, kH = 64u;
@@ -3410,7 +3410,7 @@ bool TestPhase21SharedUnderlayAndLut32Parity(VramDabDevice& dev) {
         }
 
         dev.ResetStats();
-        dev.ResetSai2Reservoir();
+        dev.ResetColorMixReservoir();
         auto makeWfJob = [&](float cx, bool first, uint32_t wake15, float kp) {
             SingleTileWetM2 j{};
             j.key = {0x14C10001ULL, 0x14C10002ULL, 0, 0, kW, kH};
@@ -3428,16 +3428,16 @@ bool TestPhase21SharedUnderlayAndLut32Parity(VramDabDevice& dev) {
             d.tipW = 1u; d.tipH = 1u; d.clampX = 1u; d.clampY = 1u;
             d.inkDensity = 32768u; d.targetAlpha = 32768u; d.tipMode = 3u;
             d.mainR8 = 0x91u; d.mainG8 = 0xA1u; d.mainB8 = 0x71u;
-            d.sai2PaintMode = 1u; // Vivid
-            d.sai2ExtraFlags = 2u | 8u;
-            d.sai2Pad = 32768u; // stW15=0 (straight stroke), outA=32768
-            d.sai2GradOriginX = cx; d.sai2GradOriginY = 32.0f;
-            d.sai2HybridFlags = 1u | (first ? 2u : 0u);
-            d.sai2ResHalfSpan = 20.0f; d.sai2ResHalfH = 20.0f;
-            d.sai2ResBasisUx = 1.0f; d.sai2ResBasisUy = 0.0f;
-            d.sai2ResKpRgb = kp; d.sai2ResKpA = kp;
-            d.sai2ResKLoad = 0.33f; d.sai2ResKDilute = 1.0f; d.sai2ResBlending = 0.50f; d.sai2ResMaxAlpha = 1.0f;
-            d.sai2ResFlags = 4u | ((wake15 & 0xFFFFu) << 16); // wholeFootprint + wWake15!
+            d.colorMixPaintMode = 1u; // Vivid
+            d.colorMixExtraFlags = 2u | 8u;
+            d.colorMixPad = 32768u; // stW15=0 (straight stroke), outA=32768
+            d.colorMixGradOriginX = cx; d.colorMixGradOriginY = 32.0f;
+            d.colorMixHybridFlags = 1u | (first ? 2u : 0u);
+            d.colorMixResHalfSpan = 20.0f; d.colorMixResHalfH = 20.0f;
+            d.colorMixResBasisUx = 1.0f; d.colorMixResBasisUy = 0.0f;
+            d.colorMixResKpRgb = kp; d.colorMixResKpA = kp;
+            d.colorMixResKLoad = 0.33f; d.colorMixResKDilute = 1.0f; d.colorMixResBlending = 0.50f; d.colorMixResMaxAlpha = 1.0f;
+            d.colorMixResFlags = 4u | ((wake15 & 0xFFFFu) << 16); // wholeFootprint + wWake15!
             d.circleCx = cx; d.circleCy = 32.0f; d.circleRx = 20.0f; d.circleRy = 20.0f;
             d.circleCosA = 1.0f; d.circleSinA = 0.0f; d.circleAaWidth = 1.5f;
             return j;
@@ -3479,18 +3479,18 @@ int main() {
     try {
         std::printf("[STEP 0] Creating VramDabDevice...\n");
         VramDabDevice dev;
-        std::printf("[STEP 1] Running TestStrokeCompositeSai2...\n");
-        if (!TestStrokeCompositeSai2(dev)) return 1;
+        std::printf("[STEP 1] Running TestStrokeCompositeColorMix...\n");
+        if (!TestStrokeCompositeColorMix(dev)) return 1;
         std::printf("[STEP 1B] Running TestNormalBrushSelfMixShaders (all 5 shaders)...\n");
         if (!TestNormalBrushSelfMixShaders(dev)) return 4;
-        std::printf("[STEP 2] Running TestWetM3Sai2...\n");
-        if (!TestWetM3Sai2(dev)) return 2;
-        std::printf("[STEP 3] Running TestWetM2Sai2 (+ P0 WarmYellow + maxMode un-stall GPU checks)...\n");
-        if (!TestWetM2Sai2(dev)) return 3;
-        std::printf("[STEP 4] Running TestWetM1Sai2...\n");
-        if (!TestWetM1Sai2(dev)) return 5;
-        std::printf("[STEP 5] Running TestGpuTipMaskAndExact0x32300Parity...\n");
-        if (!TestGpuTipMaskAndExact0x32300Parity(dev)) return 6;
+        std::printf("[STEP 2] Running TestWetM3ColorMix...\n");
+        if (!TestWetM3ColorMix(dev)) return 2;
+        std::printf("[STEP 3] Running TestWetM2ColorMix (+ P0 WarmYellow + maxMode un-stall GPU checks)...\n");
+        if (!TestWetM2ColorMix(dev)) return 3;
+        std::printf("[STEP 4] Running TestWetM1ColorMix...\n");
+        if (!TestWetM1ColorMix(dev)) return 5;
+        std::printf("[STEP 5] Running TestGpuTipMaskAndBristleCarryParity...\n");
+        if (!TestGpuTipMaskAndBristleCarryParity(dev)) return 6;
         std::printf("[STEP 6] Running TestGpuExtraNormTransAndNonTs...\n");
         if (!TestGpuExtraNormTransAndNonTs(dev)) return 7;
         std::printf("[STEP 7] Running TestStrokeEndDeferredCompositeNoGrayRect...\n");
@@ -3501,15 +3501,15 @@ int main() {
         if (!TestWetM2TransparentExitAndJitteredMaterial(dev)) return 12;
         std::printf("[STEP 10] Running TestWetM2HybridPerPixelSpatialGradAndIgnDither...\n");
         if (!TestWetM2HybridPerPixelSpatialGradAndIgnDither(dev)) return 13;
-        std::printf("[STEP 11] Running TestWetM2Sai2Reservoir2DAdvection...\n");
-        if (!TestWetM2Sai2Reservoir2DAdvection(dev)) return 14;
+        std::printf("[STEP 11] Running TestWetM2ColorMixReservoir2DAdvection...\n");
+        if (!TestWetM2ColorMixReservoir2DAdvection(dev)) return 14;
         std::printf("[STEP 12] Running TestPhase1ChannelAReviewChecks (P0-2/P1-1/P1-2/P1-3/P2-1)...\n");
         if (!TestPhase1ChannelAReviewChecks(dev)) return 15;
         std::printf("[STEP 13] Running TestPhase2AnalyticCircleAndEllipseRes2D...\n");
         if (!TestPhase2AnalyticCircleAndEllipseRes2D(dev)) return 16;
         std::printf("[STEP 14] Running TestPhase21SharedUnderlayAndLut32Parity...\n");
         if (!TestPhase21SharedUnderlayAndLut32Parity(dev)) return 17;
-        std::printf("ALL 29 GPU HLSL SAI2 v3 + PHASE 2.1 SHARED UNDERLAY, LUT32 & WHOLE-FOOTPRINT ANTI-XRAY TESTS PASSED!\n");
+        std::printf("ALL 29 GPU HLSL ColorMix v3 + PHASE 2.1 SHARED UNDERLAY, LUT32 & WHOLE-FOOTPRINT ANTI-XRAY TESTS PASSED!\n");
         return 0;
     } catch (HRESULT hr) {
         std::printf("[FAIL] D3D11/HLSL HRESULT=0x%08X\n", static_cast<unsigned>(hr));

@@ -1,8 +1,18 @@
-"""Build unified multi-version Tool PLUS Setup.exe (Profile v2 + built-in BrushLab).
+"""Build unified multi-version CSP Tool PLUS Setup.exe (Profile v2 + built-in BrushLab).
 
-Consumes read-only staged DLLs and merged work/profiles/ without modifying
-any C++ source, staged DLLs, backup directories, or live host directories.
+Hardened for:
+  - B01: Delegates profile verification to build/check_profiles.py (canonical LF + SHA-256)
+  - B04: Explicit RuntimeError checks everywhere (zero Python `assert`; safe under `python -O`)
+  - B08: Single version source from repo VERSION file (validated ASCII YYwWWa)
+  - I06: Enables <longPathAware>true</longPathAware> in embedded application manifest
+  - S01: Public out/release/manifest.json is strictly sanitized (0 local paths, 0 discovered hosts)
+         and scanned for absolute path / username leaks; local debug evidence stays in out/installer-work/
+  - L01 / L03: Generates bilingual offline notices directly from root LICENSE, NOTICE, and
+         THIRD_PARTY_NOTICES.md, verifies full canonical license paragraphs verbatim, and exports
+         LICENSE / NOTICE / THIRD_PARTY_NOTICES.md alongside Setup.exe in out/release/.
 """
+from __future__ import annotations
+
 from pathlib import Path
 import argparse
 import datetime
@@ -22,43 +32,9 @@ REPO = SRC.parent
 
 sys.path.insert(0, str(REPO / "build"))
 import common_build_config as cfg
+import check_profiles
+import generate_update_manifest
 import pefile
-
-
-def sha256_bytes(data: bytes) -> str:
-    return hashlib.sha256(data).hexdigest()
-
-
-def sha256_file(path: Path) -> str:
-    h = hashlib.sha256()
-    with path.open("rb") as f:
-        for chunk in iter(lambda: f.read(1 << 20), b""):
-            h.update(chunk)
-    return h.hexdigest()
-
-
-FROZEN_CORE_EXPORTS_20 = {
-    "CSPPlus_Initialize",
-    "CSPPlus_AbortInitialization",
-    "CSPPlus_CommitInitialization",
-    "CSPPlus_GetHostProfileV2",
-    "CSPPlus_IsStageBlockedBySafeMode",
-    "CSPPlus_NotifyStageEnter",
-    "CSPPlus_MarkStartupHealthy",
-    "CSPPlus_GetBrushBridgeV1",
-    "CSPMOD_GetBrushBridgeV1",
-    "CSPPlus_NotifySmoothFilterLoaded",
-    "CSPPlus_IsFilterPreviewEnabled",
-    "CSPPlus_LogDiagnostic",
-    "CSPPlus_GetActiveSai2PaintMode",
-    "CSPPlus_QuerySai2BrushStateV2",
-    "CSPPlus_QuerySai2BrushStateV3",
-    "CSPPlus_QuerySai2DefocusStateV1",
-    "CSPPlus_SetBrushLabGpuActive",
-    "CSPPlus_TryCpuSai2StrokeToLayer",
-    "CSPPlus_PostApplyCpuNormTrans",
-    "CSPPlus_NotifySai2StrokeEnd",
-}
 
 BANNED_PE_RESIDUALS = (
     ("Sk" + "Canvas").encode("ascii"),
@@ -73,10 +49,248 @@ BANNED_PE_RESIDUALS = (
     ("nim_" + "duilib").encode("ascii"),
     ("TriglavPlug" + "InSDK").encode("ascii"),
     ("CELSYS_" + "Please").encode("ascii"),
+    ("CSP" + "MODVP.dll").encode("ascii"),
 )
 
+ABS_WIN_PATH_ASCII_RE = re.compile(rb"(?i)[a-z]:\\[A-Za-z0-9_.\-\\ /]{4,240}")
+ABS_WIN_PATH_UTF16_RE = re.compile(rb"(?i)[a-z]\x00:\x00\\\x00(?:[ -~]\x00){4,240}")
 
-def pe_audit_components(dll_map: dict[str, Path]) -> dict:
+# L03: Audited, versioned canonical LF-normalized SHA-256 digests for EVERY independent legal text
+# (PolyForm Noncommercial 1.0.0 LICENSE, project NOTICE, MinHook v1.3.4 BSD-2-Clause, HDE 32 C, HDE 64 C, ok_color.h MIT).
+# Deleting or truncating ANY clause/paragraph in ANY component fails immediately rather than self-comparing modified input.
+CANONICAL_LEGAL_DIGESTS = {
+    "LICENSE_POLYFORM_1_0_0": "7779a554c40798f0f9c04960b82154d16dc0fa64349d401d24146e5c81f64093",
+    "PROJECT_NOTICE": "47e8f66210cf25ec1eba4388f430b194c5bafd36db8d9af8035781808a41b2a1",
+    "MINHOOK_V134_FULL_LICENSE": "621d5961e3e462ccae8faa39edca119362aa4ca69a73ccaa7592e2986c8eed11",
+    "MINHOOK_MAIN_BSD2": "6357938c4f6f6df311000bce49cc810109558a776eb7bb98491908796337bd33",
+    "HDE32_BSD2": "67a6fb89f8422d70d114a140edc55395ff2445fa7043f18d03bf8f70d07392ca",
+    "HDE64_BSD2": "0bf752066d8e45c4822cb1199e725b1beed01542079cef0b3e99c607719a57ec",
+    "OK_COLOR_MIT": "747577518e3859883e961f45d4099febda9f46ec0c664b844346a8327e577a1b",
+}
+
+
+def require(cond: bool, msg: str) -> None:
+    if not cond:
+        raise RuntimeError(msg)
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def extract_verbatim_code_blocks(md_text: str) -> list[str]:
+    blocks = re.findall(r"```text\r?\n(.*?)\r?\n```", md_text, flags=re.DOTALL)
+    require(len(blocks) >= 2, f"THIRD_PARTY_NOTICES.md must contain >= 2 verbatim ```text license blocks, found {len(blocks)}")
+    return [b.replace("\r\n", "\n").strip() for b in blocks]
+
+
+def build_and_verify_bilingual_notices(out_dir: Path, sync_assets: bool = False) -> tuple[Path, Path, dict]:
+    """L01 + L03: Single-source generation from LICENSE + NOTICE + THIRD_PARTY_NOTICES.md + full paragraph checks."""
+    license_path = REPO / "LICENSE"
+    notice_path = REPO / "NOTICE"
+    tp_path = REPO / "THIRD_PARTY_NOTICES.md"
+    for p in (license_path, notice_path, tp_path):
+        require(p.is_file(), f"Missing authoritative legal source file: {p}")
+
+    license_text = license_path.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+    notice_text = notice_path.read_text(encoding="utf-8").replace("\r\n", "\n").strip()
+    tp_md = tp_path.read_text(encoding="utf-8").replace("\r\n", "\n")
+    legal_blocks = extract_verbatim_code_blocks(tp_md)
+    minhook_hde_block = legal_blocks[0]
+    ok_color_block = legal_blocks[1]
+
+    # L03: Independently verify EVERY canonical legal text against versioned SHA-256 digests
+    # (PolyForm 1.0.0 LICENSE, NOTICE, MinHook BSD-2-Clause, HDE 32 C, HDE 64 C, and ok_color.h MIT),
+    # plus vendored third_party/minhook/LICENSE.txt when present in the repository.
+    def norm_sha(txt: str) -> str:
+        return sha256_bytes(txt.replace("\r\n", "\n").strip().encode("utf-8"))
+
+    require(
+        norm_sha(license_text) == CANONICAL_LEGAL_DIGESTS["LICENSE_POLYFORM_1_0_0"],
+        f"L03 verification failed: LICENSE canonical SHA-256 mismatch (got {norm_sha(license_text)})",
+    )
+    require(
+        norm_sha(notice_text) == CANONICAL_LEGAL_DIGESTS["PROJECT_NOTICE"],
+        f"L03 verification failed: NOTICE canonical SHA-256 mismatch (got {norm_sha(notice_text)})",
+    )
+    mh_sep_parts = minhook_hde_block.split("=" * 80)
+    require(
+        len(mh_sep_parts) == 3,
+        "L03 verification failed: MinHook/HDE license block missing canonical separator structure",
+    )
+    minhook_main_part = mh_sep_parts[0].strip()
+    hde_sep_parts = mh_sep_parts[2].strip().split("-" * 79)
+    require(
+        len(hde_sep_parts) == 2,
+        "L03 verification failed: HDE32/HDE64 license block missing canonical separator structure",
+    )
+    hde32_part = hde_sep_parts[0].strip()
+    hde64_part = hde_sep_parts[1].strip()
+
+    require(
+        norm_sha(minhook_main_part) == CANONICAL_LEGAL_DIGESTS["MINHOOK_MAIN_BSD2"],
+        f"L03 verification failed: MinHook BSD-2-Clause text altered or incomplete (got {norm_sha(minhook_main_part)})",
+    )
+    require(
+        norm_sha(hde32_part) == CANONICAL_LEGAL_DIGESTS["HDE32_BSD2"],
+        f"L03 verification failed: HDE 32 C BSD-2-Clause text altered or incomplete (got {norm_sha(hde32_part)})",
+    )
+    require(
+        norm_sha(hde64_part) == CANONICAL_LEGAL_DIGESTS["HDE64_BSD2"],
+        f"L03 verification failed: HDE 64 C BSD-2-Clause text altered or incomplete (got {norm_sha(hde64_part)})",
+    )
+    require(
+        norm_sha(minhook_hde_block) == CANONICAL_LEGAL_DIGESTS["MINHOOK_V134_FULL_LICENSE"],
+        f"L03 verification failed: combined MinHook+HDE block digest mismatch (got {norm_sha(minhook_hde_block)})",
+    )
+    require(
+        norm_sha(ok_color_block) == CANONICAL_LEGAL_DIGESTS["OK_COLOR_MIT"],
+        f"L03 verification failed: ok_color.h MIT text altered or incomplete (got {norm_sha(ok_color_block)})",
+    )
+    vendored_mh_lic = REPO / "third_party" / "minhook" / "LICENSE.txt"
+    if vendored_mh_lic.is_file():
+        vendored_mh_text = vendored_mh_lic.read_text(encoding="utf-8-sig").replace("\r\n", "\n").strip()
+        require(
+            minhook_hde_block == vendored_mh_text,
+            "L03 verification failed: THIRD_PARTY_NOTICES.md MinHook block differs from vendored third_party/minhook/LICENSE.txt",
+        )
+
+    # Verify required canonical paragraphs in source files before embedding
+    required_clauses = [
+        "# PolyForm Noncommercial License 1.0.0",
+        "https://polyformproject.org/licenses/noncommercial/1.0.0",
+        "Required Notice: Copyright 2026 xxluer (https://github.com/FinderBGG/csp-tool-plus)",
+        "Copyright (C) 2009-2017 Tsuda Kageyu.",
+        "Redistribution and use in source and binary forms, with or without",
+        "Hacker Disassembler Engine 32 C",
+        "Hacker Disassembler Engine 64 C",
+        "Copyright (c) 2008-2009, Vyacheslav Patkov.",
+        "Copyright (c) 2021 Björn Ottosson",
+        "Permission is hereby granted, free of charge, to any person obtaining a copy of",
+        'THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR',
+    ]
+
+    zh_intro = (
+        "CSP Tool PLUS — 项目许可与第三方开源组件完整声明\n\n"
+        "一、项目说明与许可范围\n"
+        "本软件（CSP Tool PLUS）为独立自研的 Windows x64 绘图软件增强套件与事务型安装程序，包含：\n"
+        "- CSPPlusCore.dll（核心运行时、原生 Win32/D2D 界面、色彩与调整层、V-HSV 与伴随增强）\n"
+        "- AA_CSPPlusLoader.dll（极简宿主启动加载器）\n"
+        "- CSP_BrushLab.dll（GPU/CPU 笔刷管线与交互优化引擎）\n"
+        "- SmoothFilter_*.dll / SmoothFilter_NativePasses.dll（31 个 GPU 流畅滤镜与原生渲染通道）\n"
+        "- 校验版运行时配置清单与带事务备份/自动恢复的独立安装器\n\n"
+        "项目自有代码适用 PolyForm Noncommercial License 1.0.0（仅限非商业使用与非商业衍生分发；"
+        "不含宿主主程序可执行文件、用户作品或第三方 SDK 头文件）。以下第三方组件各自适用其宽松开源许可。\n"
+        "宿主软件的名称、商标与图标归其各自权利人所有。\n\n"
+        "================================================================================\n"
+        "二、必需版权通知（NOTICE）与完整项目许可（LICENSE）\n"
+        "================================================================================\n"
+    )
+
+    en_intro = (
+        "CSP Tool PLUS — Project License & Third-Party Open-Source Notices\n\n"
+        "1. Project Overview & License Scope\n"
+        "CSP Tool PLUS is an independent Windows x64 enhancement suite and transactional installer, including:\n"
+        "- CSPPlusCore.dll (core runtime, native Win32/D2D UI, color & tonal adjustments, V-HSV, and workflow modules)\n"
+        "- AA_CSPPlusLoader.dll (minimal host startup bootstrapper)\n"
+        "- CSP_BrushLab.dll (GPU/CPU brush rendering pipeline and input optimization engine)\n"
+        "- SmoothFilter_*.dll / SmoothFilter_NativePasses.dll (31 GPU smooth filters and native passes)\n"
+        "- Verified runtime profile manifests and a transactional installer with backup & auto-recovery\n\n"
+        "Project-owned code is licensed under PolyForm Noncommercial License 1.0.0 (noncommercial use and "
+        "noncommercial derivative distribution only). Bundled third-party components retain their own permissive "
+        "licenses below. This package contains no host executables, user artwork, personal settings, or vendor SDK headers.\n"
+        "All host software names, trademarks, and icons belong to their respective owners.\n\n"
+        "================================================================================\n"
+        "2. Required Notice (NOTICE) & Full Project License (LICENSE)\n"
+        "================================================================================\n"
+    )
+
+    tp_section_zh = (
+        "\n\n================================================================================\n"
+        "三、第三方开源组件完整许可（仅以下两项）\n"
+        "================================================================================\n"
+        "1. MinHook & HDE 32/64 (BSD-2-Clause) — 上游基线 v1.3.4 (c3fcafdc10146beb5919319d0683e44e3c30d537)\n"
+        "   本地修改：仅 third_party/minhook/src/hook.c 增加 VirtualProtectCompat（VirtualProtectEx 回退，详见 LOCAL_MODIFICATIONS.md）\n"
+        "--------------------------------------------------------------------------------\n"
+        f"{minhook_hde_block}\n\n"
+        "--------------------------------------------------------------------------------\n"
+        "2. ok_color.h — Oklab Color Space Utilities (MIT License)\n"
+        "   https://bottosson.github.io/misc/ok_color.h\n"
+        "--------------------------------------------------------------------------------\n"
+        f"{ok_color_block}\n"
+    )
+
+    tp_section_en = (
+        "\n\n================================================================================\n"
+        "3. Third-Party Open-Source Components (Complete List — 2 Components Only)\n"
+        "================================================================================\n"
+        "1. MinHook & HDE 32/64 (BSD-2-Clause) — Upstream baseline v1.3.4 (c3fcafdc10146beb5919319d0683e44e3c30d537)\n"
+        "   Local modification: only third_party/minhook/src/hook.c adds VirtualProtectCompat (VirtualProtectEx fallback; see LOCAL_MODIFICATIONS.md)\n"
+        "--------------------------------------------------------------------------------\n"
+        f"{minhook_hde_block}\n\n"
+        "--------------------------------------------------------------------------------\n"
+        "2. ok_color.h — Oklab Color Space Utilities (MIT License)\n"
+        "   https://bottosson.github.io/misc/ok_color.h\n"
+        "--------------------------------------------------------------------------------\n"
+        f"{ok_color_block}\n"
+    )
+
+    zh_full = (zh_intro + notice_text + "\n\n" + license_text + tp_section_zh).replace("\n", "\r\n")
+    en_full = (en_intro + notice_text + "\n\n" + license_text + tp_section_en).replace("\n", "\r\n")
+
+    banned_notices = ("MM" + "mmmoko", "Sk" + "ia", "dui" + "lib", "SD" + "L3", "Cx" + "Image", "TriglavPlug" + "InSDK")
+    zh_gz = out_dir / "third-party-notices.gz"
+    en_gz = out_dir / "third-party-notices-en.gz"
+
+    for label, text, gz_path in (("zh", zh_full, zh_gz), ("en", en_full, en_gz)):
+        raw = text.encode("utf-8")
+        require(len(raw) <= 200000, f"Generated {label} notices exceed safe 200 KB bound: {len(raw)} B")
+        gz_bytes = gzip.compress(raw, compresslevel=9, mtime=0)
+        gz_path.write_bytes(gz_bytes)
+        # Round-trip verify decompressed content against full canonical clauses & verbatim blocks
+        decoded = gzip.decompress(gz_path.read_bytes()).decode("utf-8").replace("\r\n", "\n")
+        for clause in required_clauses:
+            require(clause in decoded, f"L03 verification failed ({label}): missing mandatory legal clause {clause!r}")
+        require(license_text in decoded, f"L03 verification failed ({label}): full LICENSE text missing")
+        require(minhook_hde_block in decoded, f"L03 verification failed ({label}): full MinHook/HDE BSD block missing")
+        require(ok_color_block in decoded, f"L03 verification failed ({label}): full ok_color.h MIT block missing")
+        for bad in banned_notices:
+            require(bad.lower() not in decoded.lower(), f"Notice ({label}) contains banned legacy reference: {bad}")
+        if sync_assets:
+            target_asset = SRC / "assets" / gz_path.name
+            target_asset.write_bytes(gz_bytes)
+
+    meta = {
+        "license_sha256": sha256_file(license_path),
+        "notice_sha256": sha256_file(notice_path),
+        "third_party_notices_md_sha256": sha256_file(tp_path),
+        "embedded_zh_gz_sha256": sha256_file(zh_gz),
+        "embedded_en_gz_sha256": sha256_file(en_gz),
+    }
+    return zh_gz, en_gz, meta
+
+
+def assert_sanitized_public_manifest(manifest_text: str) -> None:
+    """S01: Hard check ensuring no local drive paths, usernames, or discovered host paths leak into public manifest."""
+    if re.search(r"[A-Za-z]:\\", manifest_text):
+        raise RuntimeError("S01 FAILED: public manifest.json contains an absolute Windows drive path!")
+    for forbidden in ("discover_targets_found", "installer_path", '"source":', "Users\\", "Users/"):
+        if forbidden.lower() in manifest_text.lower():
+            raise RuntimeError(f"S01 FAILED: public manifest.json contains forbidden private field/token {forbidden!r}")
+    cur_user = os.environ.get("USERNAME", "")
+    if len(cur_user) >= 4 and cur_user.lower() in manifest_text.lower():
+        raise RuntimeError("S01 FAILED: public manifest.json contains current OS USERNAME!")
+
+
+def pe_audit_components(dll_map: dict[str, Path], expected_core_exports: frozenset[str]) -> dict:
     report = {}
     exports_by_dll = {}
     imports_by_dll = {}
@@ -99,58 +313,69 @@ def pe_audit_components(dll_map: dict[str, Path]) -> dict:
                     forwarders.append(s.forwarder.decode("ascii", errors="replace"))
         pe.close()
 
-        assert not forwarders, f"{rel} has forbidden export forwarders: {forwarders[:5]}"
-        assert not any(e.startswith("SDL_") for e in exports), f"{rel} exports forbidden SDL_* symbols"
+        require(not forwarders, f"{rel} has forbidden export forwarders: {forwarders[:5]}")
+        require(not any(e.startswith("SDL_") for e in exports), f"{rel} exports forbidden SDL_* symbols")
         for bad_imp in ("cspmod.dll", "cspmodvp.dll", "sdl3.dll"):
-            assert bad_imp not in imports, f"{rel} statically imports forbidden {bad_imp}"
+            require(bad_imp not in imports, f"{rel} statically imports forbidden {bad_imp}")
         for pat in BANNED_PE_RESIDUALS:
-            assert pat not in raw, f"{rel} contains banned ASCII residual {pat!r}"
-            assert pat.decode("ascii").encode("utf-16le") not in raw, f"{rel} contains banned UTF-16LE residual {pat!r}"
+            require(pat not in raw, f"{rel} contains banned ASCII residual {pat!r}")
+            require(pat.decode("ascii").encode("utf-16le") not in raw, f"{rel} contains banned UTF-16LE residual {pat!r}")
+        # S01: Scan every packaged DLL for embedded local Windows absolute build paths (ASCII & UTF-16LE).
+        ascii_paths = ABS_WIN_PATH_ASCII_RE.findall(raw)
+        utf16_paths = ABS_WIN_PATH_UTF16_RE.findall(raw)
+        require(
+            not ascii_paths,
+            f"S01 FAILED: {rel} embeds {len(ascii_paths)} ASCII absolute Windows path(s): "
+            f"{[Path(p.decode('ascii', errors='replace')).name for p in ascii_paths[:5]]}",
+        )
+        require(
+            not utf16_paths,
+            f"S01 FAILED: {rel} embeds {len(utf16_paths)} UTF-16LE absolute Windows path(s): "
+            f"{[Path(p.decode('utf-16le', errors='replace')).name for p in utf16_paths[:5]]}",
+        )
 
         exports_by_dll[rel] = exports
         imports_by_dll[rel] = imports
         report[rel] = {
-            "source": str(path),
             "bytes": len(raw),
             "sha256": sha256_bytes(raw),
             "import_dlls": sorted(imports.keys()),
             "exports_count": len(exports),
         }
 
-    # Gate 1: CSPPlusCore.dll exact 20 frozen exports, < 4 MB, VirtualProtectEx + OpenProcess, UDM CRT safe
     core_path = dll_map["CSPPlusCore.dll"]
-    assert core_path.stat().st_size < 4 * 1024 * 1024, f"CSPPlusCore.dll exceeds 4 MB budget"
-    assert exports_by_dll["CSPPlusCore.dll"] == FROZEN_CORE_EXPORTS_20, "CSPPlusCore.dll export table mismatch"
+    require(core_path.stat().st_size < 4 * 1024 * 1024, "CSPPlusCore.dll exceeds 4 MB budget")
+    require(
+        exports_by_dll["CSPPlusCore.dll"] == expected_core_exports,
+        f"CSPPlusCore.dll export table mismatch: missing={sorted(expected_core_exports - exports_by_dll['CSPPlusCore.dll'])} "
+        f"extra={sorted(exports_by_dll['CSPPlusCore.dll'] - expected_core_exports)}",
+    )
     core_k32 = set(imports_by_dll["CSPPlusCore.dll"].get("kernel32.dll", []))
-    assert "VirtualProtectEx" in core_k32 and "OpenProcess" in core_k32, "CSPPlusCore.dll missing VirtualProtectEx/OpenProcess"
+    require("VirtualProtectEx" in core_k32 and "OpenProcess" in core_k32, "CSPPlusCore.dll missing VirtualProtectEx/OpenProcess")
     core_msvcp = set(imports_by_dll["CSPPlusCore.dll"].get("msvcp140.dll", []))
     if "_Mtx_lock" in core_msvcp:
-        assert "_Mtx_init_in_situ" in core_msvcp, "CSPPlusCore.dll missing _Mtx_init_in_situ (UDM CRT gate)"
+        require("_Mtx_init_in_situ" in core_msvcp, "CSPPlusCore.dll missing _Mtx_init_in_situ (UDM CRT gate)")
 
-    # Gate 2: AA_CSPPlusLoader.dll < 64 KB, exact 1 export TriglavPluginCall, 0 core/msvcp imports
     loader_path = dll_map["PlugIn/PAINT/AA_CSPPlusLoader.dll"]
-    assert loader_path.stat().st_size < 64 * 1024, "AA_CSPPlusLoader.dll exceeds 64 KB budget"
-    assert exports_by_dll["PlugIn/PAINT/AA_CSPPlusLoader.dll"] == {"TriglavPluginCall"}, "AA_CSPPlusLoader.dll export mismatch"
+    require(loader_path.stat().st_size < 64 * 1024, "AA_CSPPlusLoader.dll exceeds 64 KB budget")
+    require(exports_by_dll["PlugIn/PAINT/AA_CSPPlusLoader.dll"] == {"TriglavPluginCall"}, "AA_CSPPlusLoader.dll export mismatch")
     loader_imp = imports_by_dll["PlugIn/PAINT/AA_CSPPlusLoader.dll"]
-    assert "csppluscore.dll" not in loader_imp and "msvcp140.dll" not in loader_imp, f"AA_CSPPlusLoader.dll forbidden import: {sorted(loader_imp)}"
+    require("csppluscore.dll" not in loader_imp and "msvcp140.dll" not in loader_imp, f"AA_CSPPlusLoader.dll forbidden import: {sorted(loader_imp)}")
 
-    # Gate 3: CSP_BrushLab.dll has 0 core/CSPMOD imports, _Mtx_init_in_situ, VirtualProtectEx/OpenProcess
     bl_imp = imports_by_dll["PlugIn/PAINT/CSP_BrushLab.dll"]
-    assert not any("cspmod" in d or "csppluscore" in d for d in bl_imp), f"CSP_BrushLab.dll unexpected core import: {list(bl_imp)}"
-    assert "_Mtx_init_in_situ" in set(bl_imp.get("msvcp140.dll", [])), "CSP_BrushLab.dll missing _Mtx_init_in_situ (UDM CRT gate)"
+    require(not any("cspmod" in d or "csppluscore" in d for d in bl_imp), f"CSP_BrushLab.dll unexpected core import: {list(bl_imp)}")
+    require("_Mtx_init_in_situ" in set(bl_imp.get("msvcp140.dll", [])), "CSP_BrushLab.dll missing _Mtx_init_in_situ (UDM CRT gate)")
     bl_k32 = set(bl_imp.get("kernel32.dll", []))
-    assert "VirtualProtectEx" in bl_k32 and "OpenProcess" in bl_k32, "CSP_BrushLab.dll missing VirtualProtectEx/OpenProcess"
+    require("VirtualProtectEx" in bl_k32 and "OpenProcess" in bl_k32, "CSP_BrushLab.dll missing VirtualProtectEx/OpenProcess")
     for exp in ("TriglavPluginCall", "CSPBrushLab_OpenPanelV1"):
-        assert exp in exports_by_dll["PlugIn/PAINT/CSP_BrushLab.dll"], f"CSP_BrushLab.dll missing export {exp}"
+        require(exp in exports_by_dll["PlugIn/PAINT/CSP_BrushLab.dll"], f"CSP_BrushLab.dll missing export {exp}")
 
-    # Gate 4: SmoothFilter_NativePasses.dll exports NativePasses_Execute, 0 core import, UDM CRT safe
-    assert "NativePasses_Execute" in exports_by_dll["SmoothFilter_NativePasses.dll"], "Missing NativePasses_Execute"
-    assert "csppluscore.dll" not in imports_by_dll["SmoothFilter_NativePasses.dll"]
+    require("NativePasses_Execute" in exports_by_dll["SmoothFilter_NativePasses.dll"], "Missing NativePasses_Execute")
+    require("csppluscore.dll" not in imports_by_dll["SmoothFilter_NativePasses.dll"], "NativePasses statically imports CSPPlusCore.dll")
     np_msvcp = set(imports_by_dll["SmoothFilter_NativePasses.dll"].get("msvcp140.dll", []))
     if "_Mtx_lock" in np_msvcp:
-        assert "_Mtx_init_in_situ" in np_msvcp
+        require("_Mtx_init_in_situ" in np_msvcp, "NativePasses missing _Mtx_init_in_situ")
 
-    # Gate 5: All 31 SmoothFilter_* plugins export TriglavPluginCall, 0 core import, UDM CRT safe
     udm_msvcp_env = os.environ.get("CSPPLUS_UDM_MSVCP140", "")
     udm_msvcp_path = Path(udm_msvcp_env) if udm_msvcp_env else None
     udm_msvcp_exports = None
@@ -161,41 +386,37 @@ def pe_audit_components(dll_map: dict[str, Path]) -> dict:
     for rel, imp in imports_by_dll.items():
         msvcp = set(imp.get("msvcp140.dll", []))
         if "_Mtx_lock" in msvcp:
-            assert "_Mtx_init_in_situ" in msvcp, f"{rel} uses _Mtx_lock without _Mtx_init_in_situ"
+            require("_Mtx_init_in_situ" in msvcp, f"{rel} uses _Mtx_lock without _Mtx_init_in_situ")
         if udm_msvcp_exports is not None and msvcp:
             miss = sorted(msvcp - udm_msvcp_exports)
-            assert not miss, f"{rel} imports symbols missing in UDM old msvcp140.dll: {miss}"
+            require(not miss, f"{rel} imports symbols missing in UDM old msvcp140.dll: {miss}")
         if rel.startswith("PlugIn/PAINT/SmoothFilter_"):
-            assert "TriglavPluginCall" in exports_by_dll[rel], f"{rel} missing TriglavPluginCall"
-            assert "csppluscore.dll" not in imp, f"{rel} statically imports CSPPlusCore.dll"
+            require("TriglavPluginCall" in exports_by_dll[rel], f"{rel} missing TriglavPluginCall")
+            require("csppluscore.dll" not in imp, f"{rel} statically imports CSPPlusCore.dll")
 
     return report
 
 
-def pick_newest_file(*candidates: Path) -> Path:
-    existing = [p for p in candidates if p.is_file()]
-    assert existing, f"None of candidate files exist: {candidates}"
-    return max(existing, key=lambda p: p.stat().st_mtime)
-
-
-def main():
+def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--version", default="26w51c", help="Snapshot version (YYwWWa)")
+    parser.add_argument("--version", default=None, help="Snapshot version (ASCII YYwWWa; defaults to VERSION file)")
     parser.add_argument("--out-dir", type=Path, default=cfg.OUT_ROOT / "installer-work")
     parser.add_argument("--deliver-dir", type=Path, default=cfg.OUT_ROOT / "release")
+    parser.add_argument("--sync-assets", action="store_true", help="Also sync generated notice .gz copies into installer/assets/")
     args = parser.parse_args()
 
-    version = args.version
-    m = re.fullmatch(r"(\d{2})w(\d{2})([a-z])", version)
-    if not m:
-        parser.error("Version must use YYwWWa format (e.g. 26w50c)")
-    file_version = f"{int(m[1])}.{int(m[2])}.{ord(m[3]) - ord('a') + 1}.0"
+    version = cfg.read_repo_version() if args.version is None else args.version.strip()
+    yy, ww, rev = cfg.validate_version_tag(version)
+    file_version = f"{yy}.{ww}.{ord(rev) - ord('a') + 1}.0"
 
     out = args.out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
     deliver = args.deliver_dir.resolve()
 
-    # Authoritative read-only clean zero-upstream DLL inputs (built inside repo out/)
+    # B01: Independent canonical-LF & SHA-256 profile check (zero Python assert).
+    profiles_dir = REPO / "profiles"
+    check_profiles.verify_profiles(profiles_dir, require_lf=True)
+
     clean_filters_dir = cfg.OUT_ROOT / "filters" / "dlls"
     dll_sources = {
         "CSPPlusCore.dll": cfg.OUT_ROOT / "core" / "CSPPlusCore.dll",
@@ -207,23 +428,19 @@ def main():
         p for p in clean_filters_dir.glob("SmoothFilter_*.dll")
         if p.name != "SmoothFilter_NativePasses.dll"
     )
-    assert len(smooth_dlls) == 31, f"Expected exactly 31 clean smooth filter DLLs in {clean_filters_dir}, got {len(smooth_dlls)}"
+    require(len(smooth_dlls) == 31, f"Expected exactly 31 clean smooth filter DLLs in {clean_filters_dir}, got {len(smooth_dlls)}")
     for sf in smooth_dlls:
-        assert sf.name.lower() != "smoothfilter_replacecolor.dll", "Retired ReplaceColor filter must not be packaged"
+        require(sf.name.lower() != "smoothfilter_replacecolor.dll", "Retired ReplaceColor filter must not be packaged")
         dll_sources[f"PlugIn/PAINT/{sf.name}"] = sf
 
     for rel, path in dll_sources.items():
-        assert path.is_file(), f"Missing staged component {rel}: {path}"
+        require(path.is_file(), f"Missing staged component {rel}: {path}")
 
-    pe_report = pe_audit_components(dll_sources)
+    pe_report = pe_audit_components(dll_sources, cfg.FROZEN_CORE_EXPORTS_22)
 
-    profiles_dir = REPO / "profiles"
     index_path = profiles_dir / "index.json"
-    assert index_path.is_file(), f"Missing profiles index: {index_path}"
     index_bytes = index_path.read_bytes()
     index_doc = json.loads(index_bytes.decode("utf-8"))
-    assert index_doc["schemaVersion"] == 2 and index_doc["pluginAbiVersion"] == 2
-    assert len(index_doc["profiles"]) >= 4
 
     contents: dict[str, bytes] = {}
     manifest_files: dict[str, str] = {}
@@ -237,11 +454,10 @@ def main():
     for entry in index_doc["profiles"]:
         host_sha = entry["sha256"].lower()
         pfile = profiles_dir / entry["file"]
-        assert pfile.is_file(), f"Missing profile JSON: {pfile}"
         pbytes = pfile.read_bytes()
         psha = sha256_bytes(pbytes)
-        assert psha == entry["fileSha256"].lower(), f"Profile SHA mismatch vs index.json: {pfile}"
-        assert entry["crossChannelCollisions"] == 0, f"Collisions detected in {pfile}"
+        require(psha == entry["fileSha256"].lower(), f"Profile SHA mismatch vs index.json: {pfile}")
+        require(entry["crossChannelCollisions"] == 0, f"Collisions detected in {pfile}")
         rel_profile = f"profiles/{host_sha}.json"
         contents[rel_profile] = pbytes
         manifest_profiles[host_sha] = {
@@ -257,7 +473,6 @@ def main():
             "Experimental": False,
         }
 
-    # Deduplicate identical binary payloads via Aliases (e.g., AAload.dll == SmoothFilter_GaussBlur.dll)
     aliases: dict[str, str] = {}
     canonical: dict[str, str] = {}
     for name in sorted(list(contents.keys())):
@@ -292,27 +507,24 @@ def main():
             info.compress_type = zipfile.ZIP_DEFLATED
             zf.writestr(info, data, compresslevel=9)
 
-    # Verify payload.zip round-trip
     with zipfile.ZipFile(payload_zip, "r") as zf:
-        assert zf.testzip() is None
+        require(zf.testzip() is None, "payload.zip CRC verification failed")
         expanded = {n: zf.read(n) for n in zf.namelist()}
         for k, target in aliases.items():
             expanded[k] = expanded[target]
         for rel, h in manifest_files.items():
-            assert sha256_bytes(expanded[rel]) == h
-        assert sha256_bytes(expanded["profiles/index.json"]) == manifest["ProfilesIndexHash"]
+            require(sha256_bytes(expanded[rel]) == h, f"payload.zip round-trip mismatch: {rel}")
+        require(sha256_bytes(expanded["profiles/index.json"]) == manifest["ProfilesIndexHash"], "payload.zip index.json mismatch")
         for p in manifest_profiles.values():
-            assert sha256_bytes(expanded[p["ProfileFile"]]) == p["ProfileHash"]
+            require(sha256_bytes(expanded[p["ProfileFile"]]) == p["ProfileHash"], f"payload.zip profile mismatch: {p['ProfileFile']}")
 
     payload_hash = sha256_file(payload_zip)
-    icon = SRC / "assets/unified-setup.ico"
-    notices = SRC / "assets/third-party-notices.gz"
-    assert icon.is_file() and notices.is_file(), "Missing icon or notices asset"
-    notices_text = gzip.decompress(notices.read_bytes()).decode("utf-8")
-    assert "MinHook" in notices_text and "Tsuda Kageyu" in notices_text, "third-party-notices.gz must include MinHook BSD-2-Clause"
-    assert "ok_color" in notices_text and "Ottosson" in notices_text, "third-party-notices.gz must include ok_color.h MIT"
-    for bad_notice in ("MM" + "mmmoko", "Sk" + "ia", "dui" + "lib", "SD" + "L3", "Cx" + "Image", "TriglavPlug" + "InSDK"):
-        assert bad_notice.lower() not in notices_text.lower(), f"third-party-notices.gz contains banned legacy reference: {bad_notice}"
+    # L04: No unvetted .ico assets may exist in installer/assets/ or be compiled into Setup.exe.
+    stray_icos = sorted(p.name for p in (SRC / "assets").glob("*.ico")) if (SRC / "assets").is_dir() else []
+    require(not stray_icos, f"L04 violation: forbidden unvetted .ico asset(s) present: {stray_icos}")
+
+    # L01 + L03: Generate & verify offline notices directly from root LICENSE, NOTICE, THIRD_PARTY_NOTICES.md
+    notices_zh, notices_en, notices_meta = build_and_verify_bilingual_notices(out, sync_assets=args.sync_assets)
 
     identity_cs = out / "PackageIdentity.cs"
     identity_cs.write_text(
@@ -325,7 +537,7 @@ def main():
                 "Brand": "UNIFIED",
                 "ProductName": product,
                 "Version": version,
-                "IconResource": "setup.ico",
+                "IconResource": "",
             }.items()
         )
         + "}\n",
@@ -337,7 +549,7 @@ def main():
         "using System.Reflection;\n"
         f'[assembly: AssemblyTitle({json.dumps(product)})]\n'
         f'[assembly: AssemblyProduct({json.dumps(product)})]\n'
-        '[assembly: AssemblyDescription("Unified multi-version CSP & UDM plugin installer (Profile v2 + BrushLab)")]\n'
+        '[assembly: AssemblyDescription("Unified Windows x64 plugin installer (Profile v2 + BrushLab)")]\n'
         f'[assembly: AssemblyVersion("{file_version}")]\n'
         f'[assembly: AssemblyFileVersion("{file_version}")]\n',
         encoding="utf-8",
@@ -367,6 +579,7 @@ def main():
     <windowsSettings>
       <dpiAware xmlns="http://schemas.microsoft.com/SMI/2005/WindowsSettings">true/pm</dpiAware>
       <dpiAwareness xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">PerMonitorV2, PerMonitor</dpiAwareness>
+      <longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware>
     </windowsSettings>
   </application>
 </assembly>
@@ -375,12 +588,13 @@ def main():
     )
 
     csc = cfg.find_csc()
-    assert csc.is_file(), f"Missing csc.exe: {csc}"
+    require(csc.is_file(), f"Missing csc.exe: {csc}")
 
     common = [
         str(csc), "/nologo", "/optimize+", "/platform:x64", "/utf8output",
         f"/resource:{payload_zip},payload.zip",
-        f"/resource:{notices},third-party-notices.gz",
+        f"/resource:{notices_zh},third-party-notices.gz",
+        f"/resource:{notices_en},third-party-notices-en.gz",
     ] + [
         f"/r:{ref}"
         for ref in [
@@ -393,7 +607,7 @@ def main():
     ]
 
     source_names = [
-        "Engine.cs", "Diagnostics.cs", "DiagnosticEvidence.cs", "UI.cs",
+        "SetupLang.cs", "Engine.cs", "UpdateChecker.cs", "Diagnostics.cs", "DiagnosticEvidence.cs", "UI.cs",
         "SetupForm.cs", "SetupTheme.cs", "SetupGraphics.cs", "SetupBrand.cs", "SetupHostTheme.cs",
         "Trial.cs", "Discovery.cs", "TargetProcesses.cs",
     ]
@@ -402,8 +616,8 @@ def main():
     tests_exe = out / "Tests.exe"
 
     cmds = [
-        ("setup", common + ["/target:winexe", f"/win32manifest:{app_manifest}", f"/win32icon:{icon}", f"/out:{setup_exe}"] + [str(s) for s in sources]),
-        ("tests", common + ["/target:exe", "/define:TEST", "/main:Tests", f"/win32icon:{icon}", f"/out:{tests_exe}"] + [str(s) for s in sources + [SRC / "Tests.cs"]]),
+        ("setup", common + ["/target:winexe", f"/win32manifest:{app_manifest}", f"/out:{setup_exe}"] + [str(s) for s in sources]),
+        ("tests", common + ["/target:exe", "/define:TEST", "/main:Tests", f"/out:{tests_exe}"] + [str(s) for s in sources + [SRC / "Tests.cs"]]),
     ]
     for label, cmd in cmds:
         r = subprocess.run(cmd, capture_output=True)
@@ -411,10 +625,9 @@ def main():
         if r.returncode != 0:
             raise RuntimeError(f"csc failed ({label}):\n{(r.stdout + r.stderr).decode('utf-8', errors='replace')}")
 
-    # Execute automated test suite in isolated temp directory
     temp_dir = Path(tempfile.mkdtemp(prefix="toolplus-v2-tests-"))
     try:
-        tr = subprocess.run([str(tests_exe), str(temp_dir)], cwd=str(out), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=180)
+        tr = subprocess.run([str(tests_exe), str(temp_dir)], cwd=str(out), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
         (out / "tests.log").write_text(tr.stdout + tr.stderr, encoding="utf-8")
         if tr.returncode != 0:
             raise RuntimeError(f"Tests.exe failed ({tr.returncode}):\n{tr.stdout}\n{tr.stderr}")
@@ -422,7 +635,7 @@ def main():
     finally:
         shutil.rmtree(temp_dir, ignore_errors=True)
 
-    # Also verify built Setup.exe CLI --discover read-only smoke test
+    # Read-only CLI --discover smoke test (output kept strictly local in build-evidence.json, NEVER in public manifest)
     disc_dir = Path(tempfile.mkdtemp(prefix="toolplus-v2-disc-"))
     try:
         dr = subprocess.run([str(setup_exe), "--discover", "--output", str(disc_dir)], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=60)
@@ -432,44 +645,73 @@ def main():
     finally:
         shutil.rmtree(disc_dir, ignore_errors=True)
 
-    # Export deliverables
     deliver.mkdir(parents=True, exist_ok=True)
     deliver_exe = deliver / setup_exe.name
     shutil.copy2(setup_exe, deliver_exe)
+    # L01: Export authoritative LICENSE, NOTICE, THIRD_PARTY_NOTICES.md alongside release Setup.exe
+    for legal_name in ("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md"):
+        shutil.copy2(REPO / legal_name, deliver / legal_name)
+
     exe_sha = sha256_file(deliver_exe)
     exe_size = deliver_exe.stat().st_size
 
-    evidence = {
+    # S01: Public manifest contains ONLY relative names, sizes, SHA-256 hashes, version, legal hashes & test summary.
+    public_manifest = {
+        "schema": 2,
         "created_utc": datetime.datetime.now(datetime.timezone.utc).isoformat(),
         "release": release_label,
         "version": version,
         "file_version": file_version,
-        "installer_path": str(deliver_exe),
+        "installer_name": deliver_exe.name,
         "installer_bytes": exe_size,
         "installer_sha256": exe_sha,
         "payload_zip_bytes": payload_zip.stat().st_size,
         "payload_zip_sha256": payload_hash,
+        "profiles_count": len(manifest_profiles),
         "aliases": aliases,
-        "archive_entries": sorted(contents.keys()),
-        "pe_audit": pe_report,
-        "embedded_manifest": manifest,
+        "components": pe_report,
+        "legal_files": notices_meta,
         "tests_summary": tests_output.splitlines()[-1] if tests_output else "",
-        "discover_targets_found": [t["Path"] for t in disc_json.get("Targets", [])],
     }
-    (out / "build-evidence.json").write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    (deliver / "manifest.json").write_text(json.dumps(evidence, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    (deliver / "SHA256SUMS.txt").write_text(f"{exe_sha}  {deliver_exe.name}\n", encoding="utf-8")
+    public_manifest_text = json.dumps(public_manifest, indent=2, ensure_ascii=False) + "\n"
+    assert_sanitized_public_manifest(public_manifest_text)
+    (deliver / "manifest.json").write_bytes(public_manifest_text.encode("utf-8"))
+
+    # Generate & verify static public update feed (latest.json) from manifest.json + profiles/index.json
+    latest_json_path = deliver / "latest.json"
+    generate_update_manifest.build_update_manifest(
+        release_manifest_path=deliver / "manifest.json",
+        profiles_index_path=index_path,
+        output_path=latest_json_path,
+        mirror_base_url=os.environ.get("CSPPLUS_MIRROR_BASE_URL", "").strip() or None,
+    )
+    generate_update_manifest.verify_update_manifest(latest_json_path, deliver / "manifest.json")
+
+    # Local private evidence (never uploaded by CI)
+    local_evidence = dict(public_manifest)
+    local_evidence["local_installer_path"] = str(deliver_exe)
+    local_evidence["local_discover_count"] = len(disc_json.get("Targets", []))
+    (out / "build-evidence.json").write_bytes((json.dumps(local_evidence, indent=2, ensure_ascii=False) + "\n").encode("utf-8"))
+
+    # Canonical LF line endings so `sha256sum -c SHA256SUMS.txt` passes identically on Linux and Windows.
+    sha256sums_text = (
+        f"{exe_sha}  {deliver_exe.name}\n"
+        f"{sha256_file(latest_json_path)}  latest.json\n"
+        f"{sha256_file(deliver / 'LICENSE')}  LICENSE\n"
+        f"{sha256_file(deliver / 'NOTICE')}  NOTICE\n"
+        f"{sha256_file(deliver / 'THIRD_PARTY_NOTICES.md')}  THIRD_PARTY_NOTICES.md\n"
+    )
+    (deliver / "SHA256SUMS.txt").write_bytes(sha256sums_text.encode("utf-8"))
 
     print(json.dumps({
         "passed": True,
-        "installer": str(deliver_exe),
+        "installer_name": deliver_exe.name,
         "installer_bytes": exe_size,
         "installer_sha256": exe_sha,
         "payload_zip_bytes": payload_zip.stat().st_size,
-        "aliases": aliases,
         "profiles_count": len(manifest_profiles),
-        "tests_summary": evidence["tests_summary"],
-        "discover_targets_found": evidence["discover_targets_found"],
+        "tests_summary": public_manifest["tests_summary"],
+        "public_manifest_sanitized": True,
     }, indent=2, ensure_ascii=False))
 
 

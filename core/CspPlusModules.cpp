@@ -152,6 +152,22 @@ bool CspPlusModules::RegisterModule(const ModuleDescriptor& desc) noexcept {
 }
 
 bool CspPlusModules::InitializeAll() noexcept {
+    CspPlusInternal::ModuleInitReport rep{};
+    const bool requiredOk = CspPlusInternal::InitializeModulesWithReport(&rep);
+    if (!requiredOk) return false;
+    if (rep.requiredTotal == 0u && rep.optionalTotal > 0u) {
+        return rep.anySucceeded;
+    }
+    return true;
+}
+
+} // namespace CspPlus
+
+namespace CspPlusInternal {
+
+bool InitializeModulesWithReport(ModuleInitReport* outReport) noexcept {
+    using namespace CspPlus;
+    ModuleInitReport rep{};
     try {
         std::vector<size_t> order;
         uint32_t persistedMask = 0;
@@ -167,7 +183,7 @@ bool CspPlusModules::InitializeAll() noexcept {
             bus.initializedAll = true;
         }
 
-        bool anySucceeded = order.empty();
+        rep.anySucceeded = order.empty();
         for (size_t idx : order) {
             ModuleDescriptor desc{};
             bool alreadyInit = false;
@@ -178,13 +194,24 @@ bool CspPlusModules::InitializeAll() noexcept {
                 desc = bus.modules[idx].desc;
                 alreadyInit = bus.modules[idx].initialized;
             }
-            if (alreadyInit || !desc.name) {
-                anySucceeded = true;
+            if (!desc.name) continue;
+            const bool isRequired = (desc.tier <= 1u);
+            if (isRequired) {
+                ++rep.requiredTotal;
+            } else {
+                ++rep.optionalTotal;
+            }
+
+            if (alreadyInit) {
+                if (isRequired) ++rep.requiredSucceeded;
+                else ++rep.optionalSucceeded;
+                rep.anySucceeded = true;
                 continue;
             }
             if (CspPlusAddresses::IsStageBlocked(desc.name, desc.tier)) {
                 CspPlusAddresses::SetModuleStatus(desc.name, static_cast<uint8_t>(CspProfileV2::ModuleStatus::SafeModeBlocked));
-                CspPlusHost::Logf("Modules", "Skipped module '%s' (SafeModeBlocked).", desc.name);
+                CspPlusHost::Logf("Modules", "Skipped %s module '%s' (SafeModeBlocked).",
+                                  isRequired ? "required" : "optional", desc.name);
                 continue;
             }
 
@@ -206,17 +233,26 @@ bool CspPlusModules::InitializeAll() noexcept {
                     }
                 }
                 CspPlusAddresses::SetModuleStatus(desc.name, static_cast<uint8_t>(CspProfileV2::ModuleStatus::Ready));
-                anySucceeded = true;
+                if (isRequired) ++rep.requiredSucceeded;
+                else ++rep.optionalSucceeded;
+                rep.anySucceeded = true;
             } else {
                 CspPlusAddresses::SetModuleStatus(desc.name, static_cast<uint8_t>(CspProfileV2::ModuleStatus::InitFailed));
-                CspPlusHost::Logf("Modules", "Module '%s' init returned false.", desc.name);
+                CspPlusHost::Logf("Modules", "%s module '%s' init returned false.",
+                                  isRequired ? "Required" : "Optional", desc.name);
             }
         }
-        return anySucceeded;
+        if (outReport) *outReport = rep;
+        return rep.requiredSucceeded == rep.requiredTotal;
     } catch (...) {
+        if (outReport) *outReport = rep;
         return false;
     }
 }
+
+} // namespace CspPlusInternal
+
+namespace CspPlus {
 
 void CspPlusModules::ShutdownAll() noexcept {
     try {

@@ -25,10 +25,12 @@ const CustomAdjustmentProvider& CurrentCustomAdjProvider() noexcept;
 
 namespace
 {
+int gChecksExecuted = 0;
 int gFailures = 0;
 
 void Check(bool cond, const char* expr, int line)
 {
+    ++gChecksExecuted;
     if (!cond)
     {
         std::printf("[FAIL] line %d: %s\n", line, expr);
@@ -356,7 +358,14 @@ void TestLiveNativeDialogRendering(const char* outDir)
     OklabHueSatMath::HueSatState hState;
     hState.bands[1] = {18, 35, 10};
 
-    const UINT renderDpis[] = {96u, 144u};
+    const auto hostDiag = OklabNativeUi::QueryHostDisplayMetrics(nullptr);
+    std::printf("[INFO] Host Display Diagnostics: screen=%dx%d workArea=%dx%d maxTrack=%dx%d threadDpiAwareness=%s\n",
+        hostDiag.screenWidth, hostDiag.screenHeight,
+        OklabNativeUi::RectWidth(hostDiag.workArea), OklabNativeUi::RectHeight(hostDiag.workArea),
+        hostDiag.maxTrackWidth, hostDiag.maxTrackHeight, hostDiag.threadDpiAwareness);
+
+    // 1. Fixed-canvas DPI geometry benchmark (exact nominal dimensions, immune to CI desktop max-track cap)
+    const UINT renderDpis[] = {96u, 144u, 192u};
     for (UINT dpi : renderDpis)
     {
         const auto cLayout = OklabNativeUi::ComputeCurvesDialogLayout(dpi);
@@ -375,10 +384,11 @@ void TestLiveNativeDialogRendering(const char* outDir)
         const size_t hColors = CountDistinctColors(hBmp);
         EXPECT(hColors > 120u); // Rainbow OKLab spectra + dark UI
 
-        std::printf("[INFO] Live Win32+D2D Render @%u DPI: Curves=%dx%d (%zu colors) | HueSat=%dx%d (%zu colors)\n",
-            dpi, cBmp.width, cBmp.height, cColors, hBmp.width, hBmp.height, hColors);
+        std::printf("[INFO] Fixed-Canvas Win32+D2D Render @%u DPI: Curves=%dx%d (exp=%dx%d, %zu colors) | HueSat=%dx%d (exp=%dx%d, %zu colors)\n",
+            dpi, cBmp.width, cBmp.height, cLayout.clientWidth, cLayout.clientHeight, cColors,
+            hBmp.width, hBmp.height, hLayout.clientWidth, hLayout.clientHeight, hColors);
 
-        if (outDir && *outDir)
+        if (outDir && *outDir && (dpi == 96u || dpi == 144u))
         {
             const std::string cPath = std::string(outDir) + "/oklab_curves_dpi" + std::to_string(dpi) + ".bmp";
             const std::string hPath = std::string(outDir) + "/oklab_huesat_dpi" + std::to_string(dpi) + ".bmp";
@@ -386,12 +396,295 @@ void TestLiveNativeDialogRendering(const char* outDir)
             EXPECT(SaveBmp32(hPath.c_str(), hBmp));
         }
     }
+
+    // 2. Real top-level dialog adaptation across 1024x768 (CI), 1366x768, 1920x1080, 4K x 100%/150%/200%
+    struct ScreenScenario
+    {
+        const char* label;
+        RECT workArea;
+    };
+    const ScreenScenario scenarios[] = {
+        {"1024x768_CI",  {0, 0, 1024, 728}},
+        {"1366x768",     {0, 0, 1366, 728}},
+        {"1920x1080",    {0, 0, 1920, 1040}},
+        {"3840x2160_4K", {0, 0, 3840, 2100}},
+    };
+    const UINT matrixDpis[] = {96u, 144u, 192u};
+    std::printf("[INFO] Top-Level Constrained Work-Area Matrix Verification:\n");
+    for (const auto& sc : scenarios)
+    {
+        const int workW = OklabNativeUi::RectWidth(sc.workArea);
+        const int workH = OklabNativeUi::RectHeight(sc.workArea);
+        for (UINT dpi : matrixDpis)
+        {
+            const auto cNominal = OklabNativeUi::ComputeCurvesDialogLayout(dpi);
+            OklabNativeUi::CapturedBitmap cBmp;
+            OklabNativeUi::DialogMetricsReport cRep{};
+            EXPECT(OklabNativeUi::RenderCurvesDialogConstrainedSelfTest(dpi, &sc.workArea, cState, 0, 2, hist, cBmp, cRep));
+            EXPECT(cRep.actualWindowWidth <= workW);
+            EXPECT(cRep.actualWindowHeight <= workH);
+            EXPECT(cRep.actualClientWidth == cRep.layoutClientWidth);
+            EXPECT(cRep.actualClientHeight <= cRep.layoutClientHeight);
+            EXPECT(cRep.allControlsInsideAndNonOverlapping);
+            EXPECT(cRep.bottomButtonsInsideClient);
+            EXPECT(cRep.bottomButtonsReachableAfterScroll);
+            EXPECT(cRep.keyboardFocusTabStopsValid);
+            EXPECT(CountDistinctColors(cBmp) > 25u);
+            if (workH >= 2000)
+            {
+                EXPECT(!cRep.compactApplied);
+                EXPECT(cRep.actualClientWidth == cNominal.clientWidth);
+                EXPECT(cRep.actualClientHeight == cNominal.clientHeight);
+            }
+            if (workH == 728 && dpi == 144u)
+            {
+                EXPECT(cRep.compactApplied);
+                EXPECT(cRep.actualClientHeight < cNominal.clientHeight);
+            }
+            if (workH == 1040 && dpi == 192u)
+            {
+                EXPECT(cRep.compactApplied);
+                EXPECT(cRep.actualClientHeight < cNominal.clientHeight);
+            }
+
+            const auto hNominal = OklabNativeUi::ComputeHueSatDialogLayout(dpi);
+            OklabNativeUi::CapturedBitmap hBmp;
+            OklabNativeUi::DialogMetricsReport hRep{};
+            EXPECT(OklabNativeUi::RenderHueSatDialogConstrainedSelfTest(dpi, &sc.workArea, hState, 1, hBmp, hRep));
+            EXPECT(hRep.actualWindowWidth <= workW);
+            EXPECT(hRep.actualWindowHeight <= workH);
+            EXPECT(hRep.actualClientWidth == hRep.layoutClientWidth);
+            EXPECT(hRep.actualClientHeight <= hRep.layoutClientHeight);
+            EXPECT(hRep.allControlsInsideAndNonOverlapping);
+            EXPECT(hRep.bottomButtonsInsideClient);
+            EXPECT(hRep.bottomButtonsReachableAfterScroll);
+            EXPECT(hRep.keyboardFocusTabStopsValid);
+            EXPECT(CountDistinctColors(hBmp) > 120u);
+            if (workH >= 2000)
+            {
+                EXPECT(!hRep.compactApplied);
+                EXPECT(hRep.actualClientWidth == hNominal.clientWidth);
+                EXPECT(hRep.actualClientHeight == hNominal.clientHeight);
+            }
+
+            std::printf("  %-12s @%3u DPI: Curves win=%dx%d cli=%dx%d effDpi=%u compact=%d btnsOk=%d | HueSat win=%dx%d cli=%dx%d effDpi=%u compact=%d btnsOk=%d\n",
+                sc.label, dpi,
+                cRep.actualWindowWidth, cRep.actualWindowHeight, cRep.actualClientWidth, cRep.actualClientHeight,
+                cRep.effectiveDpi, cRep.compactApplied ? 1 : 0, cRep.bottomButtonsInsideClient ? 1 : 0,
+                hRep.actualWindowWidth, hRep.actualWindowHeight, hRep.actualClientWidth, hRep.actualClientHeight,
+                hRep.effectiveDpi, hRep.compactApplied ? 1 : 0, hRep.bottomButtonsInsideClient ? 1 : 0);
+
+            if (outDir && *outDir && workW == 1366 && dpi == 144u)
+            {
+                const std::string cPath = std::string(outDir) + "/oklab_curves_1366x768_dpi144.bmp";
+                EXPECT(SaveBmp32(cPath.c_str(), cBmp));
+            }
+        }
+    }
+
+    // 3. Live host desktop work-area verification (nullptr override = real current OS work area)
+    for (UINT dpi : matrixDpis)
+    {
+        OklabNativeUi::CapturedBitmap cBmp, hBmp;
+        OklabNativeUi::DialogMetricsReport cRep{}, hRep{};
+        EXPECT(OklabNativeUi::RenderCurvesDialogConstrainedSelfTest(dpi, nullptr, cState, 0, 2, hist, cBmp, cRep));
+        EXPECT(cRep.allControlsInsideAndNonOverlapping);
+        EXPECT(cRep.bottomButtonsReachableAfterScroll);
+        EXPECT(OklabNativeUi::RenderHueSatDialogConstrainedSelfTest(dpi, nullptr, hState, 1, hBmp, hRep));
+        EXPECT(hRep.allControlsInsideAndNonOverlapping);
+        EXPECT(hRep.bottomButtonsReachableAfterScroll);
+    }
+
+    // 4. Ultra-short work area (520x230) Tier-2 vertical scroll fallback verification
+    {
+        const RECT tinyWork{0, 0, 520, 230};
+        OklabNativeUi::CapturedBitmap cBmp, hBmp;
+        OklabNativeUi::DialogMetricsReport cRep{}, hRep{};
+        EXPECT(OklabNativeUi::RenderCurvesDialogConstrainedSelfTest(144u, &tinyWork, cState, 0, 2, hist, cBmp, cRep));
+        EXPECT(cRep.compactApplied);
+        EXPECT(cRep.scrollEnabled);
+        EXPECT(cRep.maxScrollY > 0);
+        EXPECT(!cRep.bottomButtonsInsideClient); // Before scrolling, bottom bar is below fold
+        EXPECT(cRep.allControlsInsideAndNonOverlapping);
+        EXPECT(cRep.bottomButtonsReachableAfterScroll);
+        EXPECT(cRep.keyboardFocusTabStopsValid);
+
+        EXPECT(OklabNativeUi::RenderHueSatDialogConstrainedSelfTest(144u, &tinyWork, hState, 1, hBmp, hRep));
+        EXPECT(hRep.compactApplied);
+        EXPECT(hRep.scrollEnabled);
+        EXPECT(hRep.maxScrollY > 0);
+        EXPECT(!hRep.bottomButtonsInsideClient); // Before scrolling, bottom bar is below fold
+        EXPECT(hRep.allControlsInsideAndNonOverlapping);
+        EXPECT(hRep.bottomButtonsReachableAfterScroll);
+        EXPECT(hRep.keyboardFocusTabStopsValid);
+
+        std::printf("[INFO] Ultra-Short Scroll Fallback (520x230 @144 DPI): Curves cli=%dx%d maxScroll=%d reachOk=%d | HueSat cli=%dx%d maxScroll=%d reachOk=%d\n",
+            cRep.actualClientWidth, cRep.actualClientHeight, cRep.maxScrollY, cRep.bottomButtonsReachableAfterScroll ? 1 : 0,
+            hRep.actualClientWidth, hRep.actualClientHeight, hRep.maxScrollY, hRep.bottomButtonsReachableAfterScroll ? 1 : 0);
+    }
+
+    // 5. X03: Ultra-narrow width adaptation (300/320/360/480/520/720 across 96..240 DPI) + sub-floor horizontal scroll
+    {
+        const UINT narrowDpis[] = {96u, 120u, 144u, 192u, 240u};
+        const int narrowWidths[] = {300, 320, 360, 480, 520, 720};
+        for (UINT dpi : narrowDpis)
+        {
+            for (int maxW : narrowWidths)
+            {
+                const auto cl = OklabNativeUi::ComputeCurvesDialogLayout(dpi, maxW, 680);
+                EXPECT(cl.ValidateGeometry());
+                EXPECT(cl.clientWidth <= maxW);
+                EXPECT(cl.viewportWidth <= maxW);
+                EXPECT(cl.viewportWidth == cl.clientWidth);
+                EXPECT(cl.clientHeight <= 680);
+                EXPECT(!cl.hScrollRequired);
+                EXPECT(!cl.vScrollRequired);
+                EXPECT(!cl.scrollRequired);
+                EXPECT(OklabNativeUi::RectWidth(cl.graph) == OklabNativeUi::RectHeight(cl.graph));
+                if (maxW < 360)
+                    EXPECT(cl.narrowReflowApplied);
+
+                const auto hl = OklabNativeUi::ComputeHueSatDialogLayout(dpi, maxW, 680);
+                EXPECT(hl.ValidateGeometry());
+                EXPECT(hl.clientWidth <= maxW);
+                EXPECT(hl.viewportWidth <= maxW);
+                EXPECT(hl.viewportWidth == hl.clientWidth);
+                EXPECT(hl.clientHeight <= 680);
+                EXPECT(!hl.hScrollRequired);
+                EXPECT(!hl.vScrollRequired);
+                EXPECT(!hl.scrollRequired);
+                if (maxW < 420)
+                    EXPECT(hl.narrowReflowApplied);
+            }
+
+            // Sub-floor width (200px < 240px min reflow width) must activate horizontal scroll without exceeding maxW viewport
+            const auto clSub = OklabNativeUi::ComputeCurvesDialogLayout(dpi, 200, 680);
+            EXPECT(clSub.ValidateGeometry());
+            EXPECT(clSub.narrowReflowApplied);
+            EXPECT(clSub.clientWidth == 240);
+            EXPECT(clSub.viewportWidth == 200);
+            EXPECT(clSub.hScrollRequired);
+            EXPECT(clSub.scrollRequired);
+
+            const auto hlSub = OklabNativeUi::ComputeHueSatDialogLayout(dpi, 200, 680);
+            EXPECT(hlSub.ValidateGeometry());
+            EXPECT(hlSub.narrowReflowApplied);
+            EXPECT(hlSub.clientWidth == 240);
+            EXPECT(hlSub.viewportWidth == 200);
+            EXPECT(hlSub.hScrollRequired);
+            EXPECT(hlSub.scrollRequired);
+        }
+
+        // Live Win32 top-level dialogs under narrow work areas (producing ~300px, ~320px, ~360px max client width)
+        const ScreenScenario narrowScreens[] = {
+            {"Narrow300", {0, 0, 316, 720}},
+            {"Narrow320", {0, 0, 336, 720}},
+            {"Narrow360", {0, 0, 376, 720}},
+        };
+        const UINT liveNarrowDpis[] = {96u, 144u, 192u};
+        std::printf("[INFO] X03 Ultra-Narrow Live Top-Level Verification:\n");
+        for (const auto& sc : narrowScreens)
+        {
+            const int workW = OklabNativeUi::RectWidth(sc.workArea);
+            const int workH = OklabNativeUi::RectHeight(sc.workArea);
+            for (UINT dpi : liveNarrowDpis)
+            {
+                OklabNativeUi::CapturedBitmap cBmp, hBmp;
+                OklabNativeUi::DialogMetricsReport cRep{}, hRep{};
+                EXPECT(OklabNativeUi::RenderCurvesDialogConstrainedSelfTest(dpi, &sc.workArea, cState, 0, 2, hist, cBmp, cRep));
+                EXPECT(cRep.actualWindowWidth <= workW);
+                EXPECT(cRep.actualWindowHeight <= workH);
+                EXPECT(cRep.actualClientWidth <= workW);
+                EXPECT(cRep.actualClientWidth == cRep.layoutClientWidth);
+                EXPECT(!cRep.hScrollEnabled);
+                EXPECT(!cRep.scrollEnabled);
+                EXPECT(cRep.allControlsInsideAndNonOverlapping);
+                EXPECT(cRep.bottomButtonsInsideClient);
+                EXPECT(cRep.bottomButtonsReachableAfterScroll);
+                EXPECT(cRep.keyboardFocusTabStopsValid);
+                EXPECT(CountDistinctColors(cBmp) > 25u);
+
+                EXPECT(OklabNativeUi::RenderHueSatDialogConstrainedSelfTest(dpi, &sc.workArea, hState, 1, hBmp, hRep));
+                EXPECT(hRep.actualWindowWidth <= workW);
+                EXPECT(hRep.actualWindowHeight <= workH);
+                EXPECT(hRep.actualClientWidth <= workW);
+                EXPECT(hRep.actualClientWidth == hRep.layoutClientWidth);
+                EXPECT(!hRep.hScrollEnabled);
+                EXPECT(!hRep.scrollEnabled);
+                EXPECT(hRep.allControlsInsideAndNonOverlapping);
+                EXPECT(hRep.bottomButtonsInsideClient);
+                EXPECT(hRep.bottomButtonsReachableAfterScroll);
+                EXPECT(hRep.keyboardFocusTabStopsValid);
+                EXPECT(CountDistinctColors(hBmp) > 120u);
+
+                std::printf("  %-10s @%3u DPI: Curves win=%dx%d cli=%dx%d narrow=%d hScr=%d tabOk=%d | HueSat win=%dx%d cli=%dx%d narrow=%d hScr=%d tabOk=%d\n",
+                    sc.label, dpi,
+                    cRep.actualWindowWidth, cRep.actualWindowHeight, cRep.actualClientWidth, cRep.actualClientHeight,
+                    cRep.narrowReflowApplied ? 1 : 0, cRep.hScrollEnabled ? 1 : 0, cRep.keyboardFocusTabStopsValid ? 1 : 0,
+                    hRep.actualWindowWidth, hRep.actualWindowHeight, hRep.actualClientWidth, hRep.actualClientHeight,
+                    hRep.narrowReflowApplied ? 1 : 0, hRep.hScrollEnabled ? 1 : 0, hRep.keyboardFocusTabStopsValid ? 1 : 0);
+
+                if (outDir && *outDir && workW == 316 && dpi == 144u)
+                {
+                    const std::string cPath = std::string(outDir) + "/oklab_curves_narrow300_dpi144.bmp";
+                    const std::string hPath = std::string(outDir) + "/oklab_huesat_narrow300_dpi144.bmp";
+                    EXPECT(SaveBmp32(cPath.c_str(), cBmp));
+                    EXPECT(SaveBmp32(hPath.c_str(), hBmp));
+                }
+            }
+        }
+
+        // Live Win32 extreme sub-floor narrow horizontal scroll fallback (workArea 216x720 -> maxClientW ~200 < 240)
+        const RECT extremeNarrowWork{0, 0, 216, 720};
+        OklabNativeUi::CapturedBitmap cBmp, hBmp;
+        OklabNativeUi::DialogMetricsReport cRep{}, hRep{};
+        EXPECT(OklabNativeUi::RenderCurvesDialogConstrainedSelfTest(144u, &extremeNarrowWork, cState, 0, 2, hist, cBmp, cRep));
+        EXPECT(cRep.actualWindowWidth <= 216);
+        EXPECT(cRep.actualClientWidth < cRep.layoutClientWidth);
+        EXPECT(cRep.narrowReflowApplied);
+        EXPECT(cRep.hScrollEnabled);
+        EXPECT(cRep.maxScrollX > 0);
+        EXPECT(cRep.allControlsInsideAndNonOverlapping);
+        EXPECT(cRep.bottomButtonsReachableAfterScroll);
+        EXPECT(cRep.keyboardFocusTabStopsValid);
+
+        EXPECT(OklabNativeUi::RenderHueSatDialogConstrainedSelfTest(144u, &extremeNarrowWork, hState, 1, hBmp, hRep));
+        EXPECT(hRep.actualWindowWidth <= 216);
+        EXPECT(hRep.actualClientWidth < hRep.layoutClientWidth);
+        EXPECT(hRep.narrowReflowApplied);
+        EXPECT(hRep.hScrollEnabled);
+        EXPECT(hRep.maxScrollX > 0);
+        EXPECT(hRep.allControlsInsideAndNonOverlapping);
+        EXPECT(hRep.bottomButtonsReachableAfterScroll);
+        EXPECT(hRep.keyboardFocusTabStopsValid);
+
+        std::printf("[INFO] X03 Extreme Sub-Floor HScroll (216x720 @144 DPI): Curves win=%dx%d cli=%dx%d contentW=%d maxScrX=%d reachOk=%d | HueSat win=%dx%d cli=%dx%d contentW=%d maxScrX=%d reachOk=%d\n",
+            cRep.actualWindowWidth, cRep.actualWindowHeight, cRep.actualClientWidth, cRep.actualClientHeight,
+            cRep.layoutClientWidth, cRep.maxScrollX, cRep.bottomButtonsReachableAfterScroll ? 1 : 0,
+            hRep.actualWindowWidth, hRep.actualWindowHeight, hRep.actualClientWidth, hRep.actualClientHeight,
+            hRep.layoutClientWidth, hRep.maxScrollX, hRep.bottomButtonsReachableAfterScroll ? 1 : 0);
+    }
 }
 } // namespace
 
 int main(int argc, char** argv)
 {
-    const char* outDir = (argc > 1) ? argv[1] : nullptr;
+    const char* outDir = nullptr;
+    bool negativeControl = false;
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--negative-control") == 0)
+            negativeControl = true;
+        else if (!outDir)
+            outDir = argv[i];
+    }
+
+    if (negativeControl)
+    {
+        EXPECT(1 == 2); // Intentional failing check to verify assertions are live and return non-zero
+        std::printf("[NEGATIVE-CONTROL] executed=%d failures=%d\n", gChecksExecuted, gFailures);
+        return gFailures > 0 ? 1 : 0;
+    }
 
     TestDpiLayoutsAllScales();
     TestCurveControlPointInteraction();
@@ -402,9 +695,9 @@ int main(int argc, char** argv)
 
     if (gFailures == 0)
     {
-        std::printf("[PASS] oklab_native_dialog_tests: all checks passed (0 DUI/Skia/SDL3 deps).\n");
+        std::printf("[PASS] oklab_native_dialog_tests: %d checks passed (0 DUI/Skia/SDL3 deps).\n", gChecksExecuted);
         return 0;
     }
-    std::printf("[FAIL] oklab_native_dialog_tests: %d failure(s).\n", gFailures);
+    std::printf("[FAIL] oklab_native_dialog_tests: %d failure(s) out of %d checks.\n", gFailures, gChecksExecuted);
     return 1;
 }

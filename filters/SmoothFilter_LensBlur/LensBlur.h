@@ -16,15 +16,17 @@ public:
         double radius,
         double roundness,
         int angle,
-        double brightness);
+        double brightness,
+        bool interactivePreview = false);
     void ShutDown();
     bool Succeeded() const { return lastRenderOK; }
+    bool LastRenderWasPreview() const noexcept { return lastWasPreview; }
     static void PluginModuleCleanUp();
 
     int64_t GetLastCostTimeMS() const noexcept { return lastCostTime; }
 
 private:
-    bool Render(int shape, double radius, double roundness, int angle, double brightness);
+    bool Render(int shape, double radius, double roundness, int angle, double brightness, bool interactivePreview);
 
     static LensBlur* pthis;
 
@@ -39,6 +41,7 @@ private:
 
     bool lastRenderOK = false;
     bool cacheValid = false;
+    bool lastWasPreview = false;
     int lastShape = -1;
     double lastRadius = -1.0;
     double lastRoundness = -1.0;

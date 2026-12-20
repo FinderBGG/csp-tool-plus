@@ -359,7 +359,7 @@ public:
     }
 };
 
-// Phase 20B (Opt-In, Default OFF): Krita-Style Speed & Diameter-Adaptive Auto-Spacing Filter.
+// Phase 20B (Opt-In, Default OFF): Speed & Diameter-Adaptive Auto-Spacing Filter.
 // Strictly pass-through when enabled == false (0-LSB default untouched).
 // When enabled, filters redundant micro-spacing move samples during fast sweeps of large brushes
 // (>= 48 px diameter, > 180 px/s), immediately relaxing to 0 spacing on slow detail or sharp corners,

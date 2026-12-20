@@ -1,7 +1,8 @@
+#include "TestAssert.h"
 #include "ui/native_wheel_surface.h"
 #include <cstdio>
 #include <cstdlib>
-static void check(bool v){if(!v)std::abort();}
+static void check(bool v){CSPPLUS_REQUIRE(v);}
 int main(){
     using namespace vhsv::native_ui;
     unsigned samples=0;

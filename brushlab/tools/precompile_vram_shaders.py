@@ -1,12 +1,20 @@
-"""Offline DXBC shader precompiler for BrushLab VramDabDevice (all 22 CS_5_0 compute shaders).
+"""Offline DXBC shader precompiler for BrushLab VramDabDevice (all 23 CS_5_0 compute shaders).
 
 Generates VramDabShaderBytecode.gen.h with content-addressed 64-bit FNV-1a hashes of the exact
 merged HLSL source + entry point + macro definitions. At runtime, VramDabDevice verifies the hash
 and calls CreateComputeShader directly (~1 ms) with automatic runtime D3DCompile fallback on miss.
+
+B09: By default writes exclusively to out/brushlab/generated/VramDabShaderBytecode.gen.h
+(plus a SHA-256 input-digest cache manifest) so clean and read-only source-tree builds never
+modify tracked files under brushlab/. Pass --update-tracked explicitly only when intentionally
+refreshing brushlab/VramDabShaderBytecode.gen.h in version control.
 """
 from __future__ import annotations
 
+import argparse
 import ctypes
+import hashlib
+import json
 import re
 import sys
 import time
@@ -14,14 +22,38 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
+REPO_ROOT = ROOT.parent
 SHADER_H = ROOT / "VramDabShader.h"
-OUT_H = ROOT / "VramDabShaderBytecode.gen.h"
+TRACKED_OUT_H = ROOT / "VramDabShaderBytecode.gen.h"
+DEFAULT_OUT_H = REPO_ROOT / "out" / "brushlab" / "generated" / "VramDabShaderBytecode.gen.h"
 
 D3DCOMPILE_OPTIMIZATION_LEVEL3 = 1 << 15
 
 
 class D3D_SHADER_MACRO(ctypes.Structure):
     _fields_ = [("Name", ctypes.c_char_p), ("Definition", ctypes.c_char_p)]
+
+
+def sha256_bytes(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def sha256_file(path: Path) -> str:
+    h = hashlib.sha256()
+    with path.open("rb") as f:
+        for chunk in iter(lambda: f.read(1 << 20), b""):
+            h.update(chunk)
+    return h.hexdigest()
+
+
+def get_module_path_and_sha256(dll_handle: int) -> tuple[str, str]:
+    buf = ctypes.create_unicode_buffer(1024)
+    n = ctypes.windll.kernel32.GetModuleFileNameW(ctypes.c_void_p(dll_handle), buf, len(buf))
+    if n > 0:
+        p = Path(buf.value)
+        if p.is_file():
+            return str(p), sha256_file(p)
+    return "d3dcompiler_47.dll", "unknown"
 
 
 def fnv1a64(data: bytes, h: int = 0xCBF29CE484222325) -> int:
@@ -109,33 +141,32 @@ def compile_hlsl(d3d_compile, name: str, entry: str, macros: list[tuple[str, str
     return blob_bytes(code)
 
 
-def main() -> int:
-    t0 = time.perf_counter()
-    raw_text = SHADER_H.read_text(encoding="utf-8")
+def build_specs(shader_h: Path) -> list[tuple[str, str, list[tuple[str, str]], str]]:
+    raw_text = shader_h.read_text(encoding="utf-8")
     raw = parse_raw_literals(raw_text)
 
     def req(k: str) -> str:
         if k not in raw:
-            raise KeyError(f"Missing raw HLSL literal '{k}' in {SHADER_H}")
+            raise KeyError(f"Missing raw HLSL literal '{k}' in {shader_h}")
         return raw[k]
 
-    sai2 = req("sai2SelfMixHlslHelper")
+    colorMix = req("colorMixSelfMixHlslHelper")
     paper = req("paperTexHlslHelper")
     nat = req("naturalMediaHlslHelpers")
     norm = req("strokeCompositeNormTransHlslHelper")
 
     # Exact byte-for-byte mirror of VramDabDevice.h concatenation rules!
-    specs: list[tuple[str, str, list[tuple[str, str]], str]] = [
+    return [
         ("VramClearTile", "main", [], req("clearTileShaderText")),
-        ("VramUpdateSai2Tip", "main", [], sai2 + "\n" + req("updateSai2TipShaderText")),
-        ("VramAccRows", "main", [], sai2 + "\n" + req("accumulateRowsShaderText")),
-        ("VramAccDab2D", "main", [], sai2 + "\n" + paper + "\n" + req("accumulateDab2DShaderText")),
-        ("VramAccMultiDab2D", "main", [], sai2 + "\n" + paper + "\n" + req("accumulateMultiDab2DShaderText")),
-        ("VramAccMultiDab2DMip", "main", [], sai2 + "\n" + paper + "\n" + req("accumulateMultiDab2DMipShaderText")),
+        ("VramUpdateColorMixTip", "main", [], colorMix + "\n" + req("updateColorMixTipShaderText")),
+        ("VramAccRows", "main", [], colorMix + "\n" + req("accumulateRowsShaderText")),
+        ("VramAccDab2D", "main", [], colorMix + "\n" + paper + "\n" + req("accumulateDab2DShaderText")),
+        ("VramAccMultiDab2D", "main", [], colorMix + "\n" + paper + "\n" + req("accumulateMultiDab2DShaderText")),
+        ("VramAccMultiDab2DMip", "main", [], colorMix + "\n" + paper + "\n" + req("accumulateMultiDab2DMipShaderText")),
         ("VramMip0", "main", [], req("buildTipMip0ShaderText")),
         ("VramMipDownH", "main", [], req("downsampleTipMipHShaderText")),
         ("VramMipDownV", "main", [], req("downsampleTipMipVShaderText")),
-        ("VramAccDab2DMip", "main", [], sai2 + "\n" + paper + "\n" + req("accumulateDab2DMipShaderText")),
+        ("VramAccDab2DMip", "main", [], colorMix + "\n" + paper + "\n" + req("accumulateDab2DMipShaderText")),
         ("VramClearWetTile", "main", [], req("clearWetTileShaderText")),
         ("VramAccWetM3", "main", [], paper + "\n" + nat + req("accumulateWetM3ShaderPart1") + req("accumulateWetM3ShaderPart2")),
         ("VramAccWetM1", "main", [], nat + "\n" + paper + "\n" + req("accumulateWetM1ShaderText")),
@@ -145,13 +176,104 @@ def main() -> int:
         ("VramBlurSpatialH2048", "mainFast", [("BLUR_H_MAX", "2048"), ("TG_N", "128"), ("SCAN_STEPS", "7")], req("blurGenSpatialHShaderText")),
         ("VramBlurSpatialVChunkSum", "mainVChunkSum16", [], req("blurGenSpatialVChunkSumShaderText")),
         ("VramBlurSpatialVChunkBox", "mainVChunkBox", [], req("blurGenSpatialVShaderText")),
-        ("VramCompositeStrokeToLayer", "main", [], sai2 + "\n" + norm + "\n" + req("strokeCompositeShaderText")),
+        ("VramCompositeStrokeToLayer", "main", [], colorMix + "\n" + norm + "\n" + req("strokeCompositeShaderText")),
         ("VramAccWetM2", "main", [], paper + "\n" + nat + req("accumulateWetM2ShaderPart1") + req("accumulateWetM2ShaderPart2") + req("accumulateWetM2ShaderPart3")),
-        ("VramUpdateSai2Reservoir", "main", [], sai2 + "\n" + req("updateSai2ReservoirShaderText")),
+        ("VramUpdateColorMixReservoir", "main", [], colorMix + "\n" + req("updateColorMixReservoirShaderText")),
         ("VramLiquifyWarpBilinear", "main", [], req("liquifyWarpBilinearShaderText")),
     ]
 
+
+def compute_hlsl_input_digest(
+    specs: list[tuple[str, str, list[tuple[str, str]], str]],
+    shader_h_sha256: str,
+    script_sha256: str,
+    compiler_sha256: str,
+) -> tuple[str, str]:
+    hlsl_h = hashlib.sha256()
+    for name, entry, macros, src_str in specs:
+        hlsl_h.update(name.encode("utf-8") + b"\x00" + entry.encode("utf-8") + b"\x00")
+        for k, v in macros:
+            hlsl_h.update(k.encode("utf-8") + b"=" + v.encode("utf-8") + b"\x00")
+        hlsl_h.update(b"\xFF" + src_str.encode("utf-8") + b"\xFE")
+    hlsl_digest = hlsl_h.hexdigest()
+    combined = hashlib.sha256(
+        f"hlsl={hlsl_digest}\nshader_h={shader_h_sha256}\nscript={script_sha256}\ncompiler={compiler_sha256}\n".encode("utf-8")
+    ).hexdigest()
+    return hlsl_digest, combined
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    ap = argparse.ArgumentParser(description="Precompile BrushLab VramDabDevice HLSL compute shaders to DXBC header.")
+    ap.add_argument(
+        "--out",
+        type=Path,
+        default=None,
+        help=f"Output header path (default: {DEFAULT_OUT_H})",
+    )
+    ap.add_argument(
+        "--manifest",
+        type=Path,
+        default=None,
+        help="Optional JSON cache manifest path (default: <out>.manifest.json alongside --out)",
+    )
+    ap.add_argument(
+        "--shader-header",
+        type=Path,
+        default=SHADER_H,
+        help=f"Input HLSL header path (default: {SHADER_H})",
+    )
+    ap.add_argument(
+        "--update-tracked",
+        action="store_true",
+        help="Explicitly write to tracked brushlab/VramDabShaderBytecode.gen.h in the source tree.",
+    )
+    ap.add_argument(
+        "--force",
+        action="store_true",
+        help="Force DXBC recompilation even if the input-digest cache manifest matches.",
+    )
+    return ap.parse_args(argv)
+
+
+def main(argv: list[str] | None = None) -> int:
+    t0 = time.perf_counter()
+    args = parse_args(argv)
+
+    if args.update_tracked and args.out is not None:
+        raise ValueError("Cannot combine --update-tracked with --out; specify one target.")
+    out_h = TRACKED_OUT_H if args.update_tracked else (args.out.resolve() if args.out is not None else DEFAULT_OUT_H)
+    manifest_path = args.manifest.resolve() if args.manifest is not None else out_h.with_suffix(".manifest.json")
+    shader_h = args.shader_header.resolve()
+
+    if not shader_h.is_file():
+        raise FileNotFoundError(f"Missing HLSL source header: {shader_h}")
+
+    specs = build_specs(shader_h)
+    shader_h_sha256 = sha256_file(shader_h)
+    script_sha256 = sha256_file(Path(__file__).resolve())
+
     d3d = ctypes.WinDLL("d3dcompiler_47.dll")
+    compiler_path, compiler_sha256 = get_module_path_and_sha256(d3d._handle)
+    hlsl_digest, combined_digest = compute_hlsl_input_digest(specs, shader_h_sha256, script_sha256, compiler_sha256)
+
+    # Cache hit check: verify both input digest and generated output file digest.
+    if not args.force and not args.update_tracked and out_h.is_file() and manifest_path.is_file():
+        try:
+            cached = json.loads(manifest_path.read_text(encoding="utf-8"))
+            if (
+                cached.get("combined_input_sha256") == combined_digest
+                and cached.get("hlsl_input_sha256") == hlsl_digest
+                and cached.get("shader_count") == len(specs)
+                and cached.get("output_sha256") == sha256_file(out_h)
+            ):
+                print(
+                    f"[dxbc] cache hit: {out_h} | hlsl_input_sha256={hlsl_digest} | "
+                    f"output_sha256={cached['output_sha256']} | shaders={len(specs)} (source tree untouched)"
+                )
+                return 0
+        except Exception:
+            pass
+
     d3d_compile = d3d.D3DCompile
     d3d_compile.argtypes = [
         ctypes.c_char_p,
@@ -183,7 +305,8 @@ def main() -> int:
     lines: list[str] = [
         "#pragma once",
         "// AUTO-GENERATED by tools/precompile_vram_shaders.py — DO NOT EDIT MANUALLY.",
-        "// Content-addressed CS_5_0 DXBC bytecode cache for all 22 VramDabDevice compute shaders.",
+        f"// Content-addressed CS_5_0 DXBC bytecode cache for all {len(compiled)} VramDabDevice compute shaders.",
+        f"// HLSL Input SHA-256: {hlsl_digest}",
         "#include <cstddef>",
         "#include <cstdint>",
         "#include <cstring>",
@@ -257,8 +380,39 @@ def main() -> int:
     lines.append("} // namespace BrushLabVram")
     lines.append("")
 
-    OUT_H.write_text("\n".join(lines), encoding="utf-8")
-    print(f"[dxbc] Wrote {OUT_H.name}: {len(compiled)} shaders, {total_bytes:,} B DXBC in {time.perf_counter()-t0:.2f}s")
+    out_h.parent.mkdir(parents=True, exist_ok=True)
+    with out_h.open("w", encoding="utf-8", newline="\n") as f:
+        f.write("\n".join(lines))
+    out_sha = sha256_file(out_h)
+
+    if not args.update_tracked:
+        manifest_path.parent.mkdir(parents=True, exist_ok=True)
+        manifest_obj = {
+            "schema": 1,
+            "output_path": str(out_h),
+            "output_sha256": out_sha,
+            "shader_header": str(shader_h),
+            "shader_header_sha256": shader_h_sha256,
+            "script_sha256": script_sha256,
+            "hlsl_input_sha256": hlsl_digest,
+            "combined_input_sha256": combined_digest,
+            "d3dcompiler_path": compiler_path,
+            "d3dcompiler_sha256": compiler_sha256,
+            "shader_count": len(compiled),
+            "total_dxbc_bytes": total_bytes,
+            "shaders": [
+                {"name": name, "sourceHash": f"0x{h:016x}", "size": len(dxbc)}
+                for name, h, dxbc in compiled
+            ],
+        }
+        with manifest_path.open("w", encoding="utf-8", newline="\n") as mf:
+            json.dump(manifest_obj, mf, indent=2)
+            mf.write("\n")
+
+    print(
+        f"[dxbc] Wrote {out_h}: {len(compiled)} shaders, {total_bytes:,} B DXBC | "
+        f"hlsl_input_sha256={hlsl_digest} | output_sha256={out_sha} in {time.perf_counter()-t0:.2f}s"
+    )
     return 0
 
 

@@ -5,6 +5,8 @@
 #include <windows.h>
 #include <algorithm>
 #include <cctype>
+#include <charconv>
+#include <cmath>
 #include <cstdint>
 #include <cstdio>
 #include <cstdlib>
@@ -12,6 +14,7 @@
 #include <functional>
 #include <map>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -20,6 +23,59 @@
 #include <HostProfileV2.h>
 
 namespace CspProfileV2 {
+
+// Strict RFC 3629 UTF-8 validator (rejects overlong, truncated, out-of-range, and UTF-16 surrogates) (R07).
+inline bool IsValidUtf8(std::string_view sv) noexcept {
+    size_t i = 0;
+    const size_t n = sv.size();
+    while (i < n) {
+        const unsigned char b0 = static_cast<unsigned char>(sv[i]);
+        if (b0 < 0x80u) {
+            ++i;
+            continue;
+        }
+        if (b0 >= 0xC2u && b0 <= 0xDFu) {
+            if (i + 1 >= n) return false;
+            const unsigned char b1 = static_cast<unsigned char>(sv[i + 1]);
+            if ((b1 & 0xC0u) != 0x80u) return false;
+            i += 2;
+            continue;
+        }
+        if (b0 >= 0xE0u && b0 <= 0xEFu) {
+            if (i + 2 >= n) return false;
+            const unsigned char b1 = static_cast<unsigned char>(sv[i + 1]);
+            const unsigned char b2 = static_cast<unsigned char>(sv[i + 2]);
+            if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u) return false;
+            if (b0 == 0xE0u && b1 < 0xA0u) return false; // overlong
+            if (b0 == 0xEDu && b1 >= 0xA0u) return false; // UTF-16 surrogate U+D800..U+DFFF
+            i += 3;
+            continue;
+        }
+        if (b0 >= 0xF0u && b0 <= 0xF4u) {
+            if (i + 3 >= n) return false;
+            const unsigned char b1 = static_cast<unsigned char>(sv[i + 1]);
+            const unsigned char b2 = static_cast<unsigned char>(sv[i + 2]);
+            const unsigned char b3 = static_cast<unsigned char>(sv[i + 3]);
+            if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u || (b3 & 0xC0u) != 0x80u) return false;
+            if (b0 == 0xF0u && b1 < 0x90u) return false; // overlong
+            if (b0 == 0xF4u && b1 > 0x8Fu) return false; // > U+10FFFF
+            i += 4;
+            continue;
+        }
+        return false;
+    }
+    return true;
+}
+
+template <typename UInt>
+inline bool ParseUnsignedDecimalC(std::string_view sv, UInt& out) noexcept {
+    if (sv.empty()) return false;
+    UInt v = 0;
+    const auto res = std::from_chars(sv.data(), sv.data() + sv.size(), v, 10);
+    if (res.ec != std::errc{} || res.ptr != sv.data() + sv.size()) return false;
+    out = v;
+    return true;
+}
 
 // ============================================================================
 // Compact Zero-Dependency Strict JSON Parser (C++17)
@@ -160,14 +216,23 @@ private:
                         return false;
                     }
                     pos_ += 4;
+                    // R07: Strict UTF-16 surrogate validation (reject lone low/high & malformed pairs)
+                    if (cp >= 0xDC00u && cp <= 0xDFFFu) {
+                        SetErr(err, "lone low UTF-16 surrogate in \\u escape");
+                        return false;
+                    }
                     if (cp >= 0xD800u && cp <= 0xDBFFu) {
-                        if (pos_ + 6 <= s_.size() && s_[pos_] == '\\' && s_[pos_ + 1] == 'u') {
-                            uint32_t low = 0;
-                            if (ParseHex4(s_.data() + pos_ + 2, low) && low >= 0xDC00u && low <= 0xDFFFu) {
-                                pos_ += 6;
-                                cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
-                            }
+                        if (pos_ + 6 > s_.size() || s_[pos_] != '\\' || s_[pos_ + 1] != 'u') {
+                            SetErr(err, "lone high UTF-16 surrogate in \\u escape");
+                            return false;
                         }
+                        uint32_t low = 0;
+                        if (!ParseHex4(s_.data() + pos_ + 2, low) || low < 0xDC00u || low > 0xDFFFu) {
+                            SetErr(err, "invalid low UTF-16 surrogate pair in \\u escape");
+                            return false;
+                        }
+                        pos_ += 6;
+                        cp = 0x10000u + (((cp - 0xD800u) << 10) | (low - 0xDC00u));
                     }
                     AppendUtf8(out, cp);
                     break;
@@ -176,6 +241,28 @@ private:
                     SetErr(err, "invalid escape sequence");
                     return false;
                 }
+            } else if (c >= 0x80u) {
+                // R07: Validate unescaped raw UTF-8 multibyte sequence
+                const size_t seqStart = pos_ - 1;
+                size_t seqLen = 0;
+                if (c >= 0xC2u && c <= 0xDFu) seqLen = 2;
+                else if (c >= 0xE0u && c <= 0xEFu) seqLen = 3;
+                else if (c >= 0xF0u && c <= 0xF4u) seqLen = 4;
+                else {
+                    SetErr(err, "invalid UTF-8 lead byte in string");
+                    return false;
+                }
+                if (seqStart + seqLen > s_.size()) {
+                    SetErr(err, "truncated UTF-8 sequence in string");
+                    return false;
+                }
+                const std::string_view seq(s_.data() + seqStart, seqLen);
+                if (!IsValidUtf8(seq)) {
+                    SetErr(err, "invalid UTF-8 sequence in string");
+                    return false;
+                }
+                out.append(seq.data(), seq.size());
+                pos_ = seqStart + seqLen;
             } else {
                 out.push_back(static_cast<char>(c));
             }
@@ -219,20 +306,21 @@ private:
             }
             while (pos_ < s_.size() && s_[pos_] >= '0' && s_[pos_] <= '9') ++pos_;
         }
-        const std::string token = s_.substr(start, pos_ - start);
-        char* endPtr = nullptr;
+        // R06: Locale-independent number parsing via std::from_chars (immune to LC_NUMERIC)
+        const char* first = s_.data() + start;
+        const char* last = s_.data() + pos_;
         if (!isFloat) {
-            errno = 0;
-            const long long v = std::strtoll(token.c_str(), &endPtr, 10);
-            if (errno == 0 && endPtr && *endPtr == '\0') {
+            int64_t v = 0;
+            const auto ires = std::from_chars(first, last, v, 10);
+            if (ires.ec == std::errc{} && ires.ptr == last) {
                 out.type = JsonValue::Type::Int;
-                out.intVal = static_cast<int64_t>(v);
+                out.intVal = v;
                 return true;
             }
         }
-        errno = 0;
-        const double dv = std::strtod(token.c_str(), &endPtr);
-        if (errno != 0 || !endPtr || *endPtr != '\0') {
+        double dv = 0.0;
+        const auto dres = std::from_chars(first, last, dv);
+        if (dres.ec != std::errc{} || dres.ptr != last || !std::isfinite(dv)) {
             SetErr(err, "number out of range");
             return false;
         }
@@ -840,8 +928,134 @@ inline bool ParseHostProfileV2Json(const std::string& jsonText, HostProfileV2& o
 }
 
 // ============================================================================
-// Candidate Selection (ABI-compatible + highest profileRevision; prevents stale
-// AppData shadow override; honors explicit dev forceOverride)
+// Stage B Code-Section Hash 3-State Verification & Official Profile Index (S02)
+// ============================================================================
+enum class CodeHashState : uint8_t {
+    NotConfigured = 0, // Profile omits codeSectionHash (disk SHA-256 + byte guards remain enforced)
+    Verified      = 1, // Live .text SHA-256 matched profile.host.codeSectionHash
+    Mismatch      = 2, // Live .text SHA-256 or profile hash format mismatched
+    ReadFailed    = 3, // Failed to read/hash live .text section
+};
+
+inline const char* CodeHashStateName(CodeHashState s) noexcept {
+    switch (s) {
+    case CodeHashState::NotConfigured: return "not_configured";
+    case CodeHashState::Verified:      return "verified";
+    case CodeHashState::Mismatch:      return "mismatch";
+    case CodeHashState::ReadFailed:    return "read_failed";
+    default:                           return "unknown";
+    }
+}
+
+inline CodeHashState EvaluateCodeSectionHashState(
+    const std::string& expectedHash,
+    const std::function<bool(std::string&)>& computeRuntimeHashFn,
+    std::string* outActualHash = nullptr) noexcept
+{
+    if (outActualHash) outActualHash->clear();
+    if (expectedHash.empty()) {
+        return CodeHashState::NotConfigured;
+    }
+    if (!IsValidSha256Hex(expectedHash)) {
+        return CodeHashState::Mismatch;
+    }
+    std::string computed;
+    if (!computeRuntimeHashFn || !computeRuntimeHashFn(computed)) {
+        return CodeHashState::ReadFailed;
+    }
+    if (outActualHash) *outActualHash = computed;
+    return (ToLowerAscii(computed) == ToLowerAscii(expectedHash))
+               ? CodeHashState::Verified
+               : CodeHashState::Mismatch;
+}
+
+struct ProfileIndexEntry {
+    std::string sha256;
+    std::string file;
+    uint64_t fileSize = 0;
+    std::string fileSha256;
+    uint32_t profileRevision = 0;
+    uint32_t minPluginAbi = 0;
+    uint32_t maxPluginAbi = 0;
+};
+
+inline bool ParseProfileIndexJson(
+    const std::string& jsonText,
+    std::vector<ProfileIndexEntry>& outEntries,
+    std::string* err = nullptr)
+{
+    outEntries.clear();
+    JsonValue root;
+    JsonParser parser(jsonText);
+    if (!parser.Parse(root, err) || !root.IsObject()) {
+        if (err && err->empty()) *err = "profile index root must be object";
+        return false;
+    }
+    const auto* arr = root.Field("profiles");
+    if (!arr || !arr->IsArray()) {
+        if (err) *err = "profile index missing 'profiles' array";
+        return false;
+    }
+    for (const auto& item : arr->arrVal) {
+        if (!item.IsObject()) continue;
+        ProfileIndexEntry e{};
+        const auto* sha = item.Field("sha256");
+        const auto* fsha = item.Field("fileSha256");
+        const auto* fsz = item.Field("fileSize");
+        const auto* rev = item.Field("profileRevision");
+        if (!sha || !sha->IsString() || !IsValidSha256Hex(sha->strVal)) continue;
+        if (!fsha || !fsha->IsString() || !IsValidSha256Hex(fsha->strVal)) continue;
+        if (!fsz || !fsz->IsInt() || fsz->intVal <= 0) continue;
+        if (!rev || !rev->IsInt() || rev->intVal <= 0) continue;
+        e.sha256 = ToLowerAscii(sha->strVal);
+        e.fileSha256 = ToLowerAscii(fsha->strVal);
+        e.fileSize = static_cast<uint64_t>(fsz->intVal);
+        e.profileRevision = static_cast<uint32_t>(rev->intVal);
+        if (const auto* fn = item.Field("file"); fn && fn->IsString()) e.file = fn->strVal;
+        if (const auto* mn = item.Field("minPluginAbi"); mn && mn->IsInt() && mn->intVal >= 0) {
+            e.minPluginAbi = static_cast<uint32_t>(mn->intVal);
+        }
+        if (const auto* mx = item.Field("maxPluginAbi"); mx && mx->IsInt() && mx->intVal >= 0) {
+            e.maxPluginAbi = static_cast<uint32_t>(mx->intVal);
+        }
+        outEntries.push_back(std::move(e));
+    }
+    return !outEntries.empty();
+}
+
+inline bool VerifyProfileAgainstIndex(
+    const HostProfileV2& profile,
+    uint64_t actualFileSize,
+    const std::string& actualFileSha256,
+    const std::vector<ProfileIndexEntry>& indexEntries,
+    std::string* outReason = nullptr) noexcept
+{
+    const std::string wantHostSha = ToLowerAscii(profile.host.sha256);
+    const std::string actualSha = ToLowerAscii(actualFileSha256);
+    for (const auto& e : indexEntries) {
+        if (e.sha256 != wantHostSha) continue;
+        if (e.fileSize != actualFileSize) {
+            if (outReason) *outReason = "index_size_mismatch";
+            return false;
+        }
+        if (e.fileSha256 != actualSha) {
+            if (outReason) *outReason = "index_digest_mismatch";
+            return false;
+        }
+        if (e.profileRevision != profile.profileRevision) {
+            if (outReason) *outReason = "index_revision_mismatch";
+            return false;
+        }
+        if (outReason) *outReason = "index_verified";
+        return true;
+    }
+    if (outReason) *outReason = "index_entry_missing";
+    return false;
+}
+
+// ============================================================================
+// Candidate Selection (S02: Production isolates trusted Install/Builtin from
+// local AppData/forceOverride unless explicit dev override is enabled)
 // ============================================================================
 inline int SourceTieBreakRank(ProfileSource s) noexcept {
     switch (s) {
@@ -864,7 +1078,8 @@ inline bool IsCandidateAbiCompatible(const HostProfileV2& p, uint32_t currentAbi
 inline const HostProfileV2* SelectBestProfileCandidate(
     const std::vector<HostProfileV2>& candidates,
     const std::string& expectedExeSha256,
-    uint32_t currentAbi = kPluginAbiVersion) noexcept {
+    uint32_t currentAbi = kPluginAbiVersion,
+    bool allowDevOverride = false) noexcept {
     const std::string wantSha = ToLowerAscii(expectedExeSha256);
     if (!IsValidSha256Hex(wantSha)) return nullptr;
 
@@ -872,16 +1087,24 @@ inline const HostProfileV2* SelectBestProfileCandidate(
     for (const auto& cand : candidates) {
         if (ToLowerAscii(cand.host.sha256) != wantSha) continue;
         if (!IsCandidateAbiCompatible(cand, currentAbi)) continue;
+        // S02: In production mode, local AppData overrides never enter selection;
+        // ScanCache is strictly handled via the T1-only fallback path (never competes with official sources).
+        if (!allowDevOverride && cand.source == ProfileSource::AppDataJson) continue;
+        if (cand.source == ProfileSource::ScanCache) continue;
+
+        const bool candForce = allowDevOverride && cand.forceOverride;
+        const bool bestForce = best != nullptr && allowDevOverride && best->forceOverride;
+
         if (!best) {
             best = &cand;
             continue;
         }
-        // Explicit dev forceOverride takes precedence over normal candidates.
-        if (cand.forceOverride != best->forceOverride) {
-            if (cand.forceOverride) best = &cand;
+        // Explicit dev forceOverride takes precedence ONLY when dev override is enabled.
+        if (candForce != bestForce) {
+            if (candForce) best = &cand;
             continue;
         }
-        if (cand.forceOverride && best->forceOverride) {
+        if (candForce && bestForce) {
             const int rc = SourceTieBreakRank(cand.source);
             const int rb = SourceTieBreakRank(best->source);
             if (rc > rb || (rc == rb && cand.profileRevision > best->profileRevision)) {
@@ -889,7 +1112,7 @@ inline const HostProfileV2* SelectBestProfileCandidate(
             }
             continue;
         }
-        // Normal selection: highest profileRevision wins; tie-break AppData > Install > Builtin.
+        // Normal selection: highest profileRevision wins; tie-break by source rank.
         if (cand.profileRevision > best->profileRevision) {
             best = &cand;
         } else if (cand.profileRevision == best->profileRevision) {
@@ -899,6 +1122,167 @@ inline const HostProfileV2* SelectBestProfileCandidate(
         }
     }
     return best;
+}
+
+// ============================================================================
+// S02: Unified Profile Trust / Purpose / Scope Policy & Scan-Cache T1 Boundary
+// ============================================================================
+inline bool IsAllowedScanCacheT1ModuleName(const std::string& name) noexcept {
+    return name == "channelB.idleGate" || name == "channelB.colorPreviewDebounce";
+}
+
+inline bool IsAllowedScanCacheT1Module(const std::string& name, const ModuleProfile& mod) noexcept {
+    return mod.tier == ModuleTier::T1 && IsAllowedScanCacheT1ModuleName(name);
+}
+
+// S02: Strictly sanitizes a ScanCache / live-scanned profile so it can NEVER carry
+// non-T1 modules (e.g. channelA.core, brushLab, channelB.menu, T2/T3) or pass raw
+// unverified JSON through HostProfileV2View::rawJsonUtf8.
+// Returns true ONLY if at least one authorized T1 module remains after sanitization.
+inline bool SanitizeScanCacheProfile(
+    HostProfileV2& profile,
+    std::vector<std::string>* outRejectedModules = nullptr)
+{
+    if (outRejectedModules) outRejectedModules->clear();
+    for (auto it = profile.modules.begin(); it != profile.modules.end(); ) {
+        if (!IsAllowedScanCacheT1Module(it->first, it->second)) {
+            if (outRejectedModules) outRejectedModules->push_back(it->first);
+            it = profile.modules.erase(it);
+        } else {
+            ++it;
+        }
+    }
+    profile.resources.clear();
+    profile.vtables.clear();
+    profile.dataRefs.clear();
+    profile.offsets.clear();
+    profile.forceOverride = false;
+    profile.source = ProfileSource::ScanCache;
+    // Never forward untrusted scan-cache raw JSON to downstream cross-DLL consumers.
+    profile.rawJsonUtf8.clear();
+    return !profile.modules.empty();
+}
+
+inline void ClassifyProfileTrustAndScope(
+    bool hasProfile,
+    const HostProfileV2& profile,
+    bool allowDevOverride,
+    CodeHashState codeHashState,
+    ProfileTrustState& outTrust,
+    ProfilePurpose& outPurpose,
+    uint32_t& outScopeMask,
+    bool& outDevOverrideActive) noexcept
+{
+    outTrust = ProfileTrustState::Untrusted;
+    outPurpose = ProfilePurpose::None;
+    outScopeMask = kProfileScopeNone;
+    outDevOverrideActive = false;
+    if (!hasProfile) {
+        return;
+    }
+
+    switch (profile.source) {
+    case ProfileSource::InstallJson:
+        if (allowDevOverride && profile.forceOverride) {
+            outTrust = ProfileTrustState::DevOverride;
+            outPurpose = ProfilePurpose::DevOverride;
+            outDevOverrideActive = true;
+            outScopeMask = kProfileScopeAllOfficial;
+        } else {
+            outTrust = ProfileTrustState::VerifiedInstall;
+            outPurpose = ProfilePurpose::ProductionOfficial;
+            outScopeMask = kProfileScopeAllOfficial;
+        }
+        break;
+    case ProfileSource::Builtin:
+        outTrust = ProfileTrustState::CompiledBuiltin;
+        outPurpose = ProfilePurpose::ProductionOfficial;
+        outScopeMask = kProfileScopeAllOfficial;
+        break;
+    case ProfileSource::AppDataJson:
+        if (allowDevOverride) {
+            outTrust = ProfileTrustState::DevOverride;
+            outPurpose = ProfilePurpose::DevOverride;
+            outDevOverrideActive = true;
+            outScopeMask = kProfileScopeAllOfficial;
+        } else {
+            outTrust = ProfileTrustState::Untrusted;
+            outPurpose = ProfilePurpose::None;
+            outScopeMask = kProfileScopeNone;
+        }
+        break;
+    case ProfileSource::ScanCache:
+        // Strictly T1-only scope even if dev override is enabled.
+        outTrust = ProfileTrustState::ScanCacheT1Only;
+        outPurpose = ProfilePurpose::RuntimeScanT1Only;
+        outScopeMask = kProfileScopeChannelBT1;
+        break;
+    default:
+        outTrust = ProfileTrustState::Untrusted;
+        outPurpose = ProfilePurpose::None;
+        outScopeMask = kProfileScopeNone;
+        break;
+    }
+
+    // Stage B hash failure revokes all module scopes cleanly.
+    if (codeHashState == CodeHashState::Mismatch || codeHashState == CodeHashState::ReadFailed) {
+        outScopeMask = kProfileScopeNone;
+    }
+}
+
+inline void PopulateHostProfileV2View(
+    HostProfileV2View& view,
+    bool hasProfile,
+    const HostProfileV2& profile,
+    bool allowDevOverride,
+    CodeHashState codeHashState,
+    bool globalSafeMode,
+    const std::string& exeSha256,
+    const std::string& runtimeCodeHash,
+    const std::string& emptyStr,
+    ProfileTrustState* outTrust = nullptr,
+    ProfilePurpose* outPurpose = nullptr,
+    bool* outDevOverrideActive = nullptr) noexcept
+{
+    ProfileTrustState trust = ProfileTrustState::Untrusted;
+    ProfilePurpose purpose = ProfilePurpose::None;
+    uint32_t scopeMask = kProfileScopeNone;
+    bool devActive = false;
+    ClassifyProfileTrustAndScope(hasProfile, profile, allowDevOverride, codeHashState, trust, purpose, scopeMask, devActive);
+
+    const bool exposeProfile = hasProfile && (trust != ProfileTrustState::Untrusted);
+    const bool exposeRawJson = exposeProfile &&
+                               (trust != ProfileTrustState::ScanCacheT1Only) &&
+                               !profile.rawJsonUtf8.empty();
+
+    view.structSize = sizeof(HostProfileV2View);
+    view.abiVersion = kPluginAbiVersion;
+    view.profileRevision = exposeProfile ? profile.profileRevision : 0u;
+    view.source = static_cast<uint32_t>(exposeProfile ? profile.source : ProfileSource::None);
+    view.family = static_cast<uint32_t>(exposeProfile ? profile.host.family : HostFamily::Unknown);
+    view.isPackedHost = (exposeProfile && profile.host.isPackedHost) ? 1u : 0u;
+    view.safeModeActive = globalSafeMode ? 1u : 0u;
+    view.hasProfile = exposeProfile ? 1u : 0u;
+    view.exeSha256 = exeSha256.c_str();
+    view.codeSectionHash = !runtimeCodeHash.empty()
+                               ? runtimeCodeHash.c_str()
+                               : (exposeProfile ? profile.host.codeSectionHash.c_str() : emptyStr.c_str());
+    view.productVersion = exposeProfile ? profile.host.productVersion.c_str() : emptyStr.c_str();
+    view.displayName = exposeProfile ? profile.host.displayName.c_str() : emptyStr.c_str();
+    view.profilePathUtf8 = exposeProfile ? profile.profilePathUtf8.c_str() : emptyStr.c_str();
+    view.rawJsonUtf8 = exposeRawJson ? profile.rawJsonUtf8.c_str() : nullptr;
+    view.rawJsonLength = exposeRawJson ? static_cast<uint32_t>(profile.rawJsonUtf8.size()) : 0u;
+    view.trustState = static_cast<uint32_t>(trust);
+    view.purpose = static_cast<uint32_t>(purpose);
+    view.codeHashState = static_cast<uint32_t>(codeHashState);
+    view.allowedModuleScopeMask = scopeMask;
+    view.reserved[0] = 0u;
+    view.reserved[1] = 0u;
+    view.reserved[2] = 0u;
+
+    if (outTrust) *outTrust = trust;
+    if (outPurpose) *outPurpose = purpose;
+    if (outDevOverrideActive) *outDevOverrideActive = devActive;
 }
 
 // ============================================================================
@@ -1662,72 +2046,193 @@ public:
     static constexpr uint32_t kStageBlockThreshold = 2;
     static constexpr uint32_t kGlobalSafeModeThreshold = 3;
 
+    // R02: Derive deterministic bucket key from (exeSha256, profileRevision) so concurrent or
+    // multi-version host runs never wipe or collide with each other's crash statistics.
+    static std::wstring MakeBucketKeyW(const std::string& exeSha256, uint32_t profileRevision) {
+        const std::string lower = ToLowerAscii(exeSha256);
+        std::wstring key;
+        const size_t take = (std::min<size_t>)(lower.size(), 16u);
+        key.reserve(take + 16);
+        for (size_t i = 0; i < take; ++i) {
+            const char c = lower[i];
+            if ((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')) {
+                key.push_back(static_cast<wchar_t>(c));
+            }
+        }
+        if (key.empty()) key = L"unknown";
+        key += L"_r" + std::to_wstring(profileRevision);
+        return key;
+    }
+
     bool EvaluateOnStartup(
-        const std::wstring& lockPath,
-        const std::wstring& statePath,
+        const std::wstring& baseLockPath,
+        const std::wstring& baseStatePath,
         uint32_t curPid,
         uint64_t curCreationTime,
         uint64_t curStartTick,
         const std::string& exeSha256,
         uint32_t profileRevision,
         const ProcessAliveCheckFn& isAliveFn = DefaultIsProcessAliveWithCreationTime) {
-        lockPath_ = lockPath;
-        statePath_ = statePath;
+        const std::wstring bucket = MakeBucketKeyW(exeSha256, profileRevision);
+        const std::wstring lockDir = ParentDirOf(baseLockPath);
+        const std::wstring stateDir = ParentDirOf(baseStatePath);
+        baseLockPath_ = baseLockPath;
+        bucketDir_ = !lockDir.empty() ? lockDir : stateDir;
+        bucketKey_ = bucket;
+        ownLockPath_ = CombineDir(bucketDir_,
+            L"init-" + bucket + L"-" + std::to_wstring(curPid) + L"-" + std::to_wstring(curCreationTime) + L".lock");
+        statePath_ = CombineDir(!stateDir.empty() ? stateDir : bucketDir_,
+            L"crash-guard-" + bucket + L".ini");
+
         curRecord_ = CrashGuardLockRecord{curPid, curCreationTime, curStartTick, ToLowerAscii(exeSha256), profileRevision, "init"};
         stageCrashes_.clear();
+        consumedInstances_.clear();
         totalCrashes_ = 0;
         globalSafeMode_ = false;
         recordedCrashOnThisLaunch_ = false;
         lastCrashedStage_.clear();
+        lockArmed_ = false;
+        lockPersisted_ = false;
+        persistedStage_.clear();
+        lastFlushFailed_ = false;
+
+        // Cross-process serialized crash merge per bucket (R02).
+        ScopedNamedBucketLock bucketGuard(bucket);
 
         LoadState();
-        // Auto-reset whenever host executable or profile revision changes.
         if (stateSha256_ != curRecord_.exeSha256 || stateRevision_ != curRecord_.profileRevision) {
             stageCrashes_.clear();
+            consumedInstances_.clear();
             totalCrashes_ = 0;
             globalSafeMode_ = false;
             stateSha256_ = curRecord_.exeSha256;
             stateRevision_ = curRecord_.profileRevision;
-            DeleteFileW(lockPath_.c_str());
-            SaveState();
-        } else {
+        }
+
+        bool stateDirty = false;
+        std::vector<std::wstring> newlyConsumedLocks;
+        std::vector<std::wstring> alreadyConsumedLocks;
+        auto processLockCandidate = [&](const std::wstring& candPath) {
+            if (_wcsicmp(candPath.c_str(), ownLockPath_.c_str()) == 0) {
+                return;
+            }
             CrashGuardLockRecord prev{};
-            if (ReadLockFile(lockPath_, prev)) {
-                const bool stillRunning = isAliveFn ? isAliveFn(prev.pid, prev.creationTime) : false;
-                if (!stillRunning &&
-                    ToLowerAscii(prev.exeSha256) == curRecord_.exeSha256 &&
-                    prev.profileRevision == curRecord_.profileRevision) {
-                    const std::string badStage = prev.stage.empty() ? std::string("init") : prev.stage;
-                    stageCrashes_[badStage] += 1;
-                    totalCrashes_ += 1;
-                    recordedCrashOnThisLaunch_ = true;
-                    lastCrashedStage_ = badStage;
-                    if (totalCrashes_ >= kGlobalSafeModeThreshold) {
-                        globalSafeMode_ = true;
-                    }
-                    SaveState();
+            if (!ReadLockFile(candPath, prev)) {
+                return;
+            }
+            if (prev.pid == curPid && prev.creationTime == curCreationTime) {
+                return;
+            }
+            const bool stillRunning = isAliveFn ? isAliveFn(prev.pid, prev.creationTime) : false;
+            if (!stillRunning &&
+                ToLowerAscii(prev.exeSha256) == curRecord_.exeSha256 &&
+                prev.profileRevision == curRecord_.profileRevision) {
+                const std::string instKey = MakeInstanceKey(prev.pid, prev.creationTime);
+                if (HasConsumedInstance(instKey)) {
+                    // R02: Crash was already durably persisted in a prior launch whose DeleteFileW failed.
+                    // Do NOT double-count; just retry deleting the stale lock file!
+                    alreadyConsumedLocks.push_back(candPath);
+                    return;
+                }
+                const std::string badStage = prev.stage.empty() ? std::string("init") : prev.stage;
+                stageCrashes_[badStage] += 1;
+                totalCrashes_ += 1;
+                recordedCrashOnThisLaunch_ = true;
+                lastCrashedStage_ = badStage;
+                if (totalCrashes_ >= kGlobalSafeModeThreshold) {
+                    globalSafeMode_ = true;
+                }
+                RecordConsumedInstance(instKey);
+                stateDirty = true;
+                // R02: Defer lock deletion until AFTER SaveState() durably flushes & replaces state file!
+                newlyConsumedLocks.push_back(candPath);
+            }
+        };
+
+        // 1. Scan all per-instance lock files in this bucket: init-<bucket>-*.lock
+        const std::wstring pattern = CombineDir(bucketDir_, L"init-" + bucket + L"-*.lock");
+        WIN32_FIND_DATAW fd{};
+        HANDLE hFind = FindFirstFileW(pattern.c_str(), &fd);
+        if (hFind != INVALID_HANDLE_VALUE) {
+            do {
+                if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) == 0) {
+                    processLockCandidate(CombineDir(bucketDir_, fd.cFileName));
+                }
+            } while (FindNextFileW(hFind, &fd));
+            FindClose(hFind);
+        }
+
+        // 2. Also inspect legacy single init.lock path if present (seamless migration from pre-R02)
+        if (!baseLockPath_.empty() && _wcsicmp(baseLockPath_.c_str(), ownLockPath_.c_str()) != 0) {
+            processLockCandidate(baseLockPath_);
+        }
+
+        // Retry deleting locks already durably persisted in a prior launch.
+        for (const auto& stalePath : alreadyConsumedLocks) {
+            (void)DeleteLockFileImpl(stalePath);
+        }
+
+        // R02: Persist new crash counts + consumed instance IDs FIRST; ONLY delete dead locks if SaveState succeeded!
+        bool stateSaveOk = true;
+        if (stateDirty) {
+            stateSaveOk = SaveState();
+            if (stateSaveOk) {
+                for (const auto& deadPath : newlyConsumedLocks) {
+                    (void)DeleteLockFileImpl(deadPath);
                 }
             }
         }
-        return WriteLockFile(lockPath_, curRecord_);
+
+        const bool wroteLock = WriteLockFileTimed(ownLockPath_, curRecord_);
+        lockArmed_ = wroteLock;
+        lockPersisted_ = wroteLock;
+        persistedStage_ = wroteLock ? curRecord_.stage : std::string();
+        return stateSaveOk && wroteLock;
     }
 
     bool UpdateStage(const std::string& stage) {
-        if (lockPath_.empty()) return false;
-        curRecord_.stage = stage;
-        return WriteLockFile(lockPath_, curRecord_);
+        if (ownLockPath_.empty()) return false;
+        // P07: Coalesce duplicate writes ONLY when the exact same stage is ALREADY durably persisted on disk!
+        if (lockPersisted_ && persistedStage_ == stage) {
+            ++coalescedStageWrites_;
+            return true;
+        }
+        CrashGuardLockRecord candidate = curRecord_;
+        candidate.stage = stage;
+        const bool ok = WriteLockFileTimed(ownLockPath_, candidate);
+        if (ok) {
+            curRecord_.stage = stage;
+            persistedStage_ = stage;
+            lockPersisted_ = true;
+            lockArmed_ = true;
+        }
+        return ok;
     }
 
     void MarkHealthy() noexcept {
-        if (!lockPath_.empty()) {
-            DeleteFileW(lockPath_.c_str());
+        if (!ownLockPath_.empty()) {
+            // R02: Delete ONLY this process instance's own lock file; never touch sibling locks.
+            (void)DeleteLockFileImpl(ownLockPath_);
         }
+        lockArmed_ = false;
+        lockPersisted_ = false;
+        persistedStage_.clear();
     }
 
+    const std::wstring& OwnLockPath() const noexcept { return ownLockPath_; }
+    const std::wstring& BucketStatePath() const noexcept { return statePath_; }
     bool GlobalSafeMode() const noexcept { return globalSafeMode_; }
     uint32_t TotalCrashes() const noexcept { return totalCrashes_; }
     bool RecordedCrashOnThisLaunch() const noexcept { return recordedCrashOnThisLaunch_; }
     const std::string& LastCrashedStage() const noexcept { return lastCrashedStage_; }
+    const std::string& PersistedStage() const noexcept { return persistedStage_; }
+    uint32_t StageWriteCount() const noexcept { return stageWriteCount_; }
+    uint32_t CoalescedStageWrites() const noexcept { return coalescedStageWrites_; }
+    uint64_t TotalStageWriteUs() const noexcept { return totalStageWriteUs_; }
+    bool LastFlushFailed() const noexcept { return lastFlushFailed_; }
+    void SetSimulateFlushFailureForTests(bool fail) noexcept { simulateFlushFailure_ = fail; }
+    void SetSimulateReplaceFailureForTests(bool fail) noexcept { simulateReplaceFailure_ = fail; }
+    void SetSimulateDeleteLockFailureForTests(bool fail) noexcept { simulateDeleteLockFailure_ = fail; }
 
     uint32_t StageCrashCount(const std::string& stage) const noexcept {
         const auto it = stageCrashes_.find(stage);
@@ -1740,7 +2245,31 @@ public:
     }
 
 private:
-    std::wstring lockPath_;
+    struct ScopedNamedBucketLock {
+        HANDLE hMutex = nullptr;
+        bool acquired = false;
+        explicit ScopedNamedBucketLock(const std::wstring& bucket) noexcept {
+            const std::wstring name = L"Local\\CSPPlus_CrashGuard_" + bucket;
+            hMutex = CreateMutexW(nullptr, FALSE, name.c_str());
+            if (hMutex) {
+                const DWORD w = WaitForSingleObject(hMutex, 2000u);
+                acquired = (w == WAIT_OBJECT_0 || w == WAIT_ABANDONED);
+            }
+        }
+        ~ScopedNamedBucketLock() noexcept {
+            if (hMutex) {
+                if (acquired) ReleaseMutex(hMutex);
+                CloseHandle(hMutex);
+            }
+        }
+        ScopedNamedBucketLock(const ScopedNamedBucketLock&) = delete;
+        ScopedNamedBucketLock& operator=(const ScopedNamedBucketLock&) = delete;
+    };
+
+    std::wstring baseLockPath_;
+    std::wstring bucketDir_;
+    std::wstring bucketKey_;
+    std::wstring ownLockPath_;
     std::wstring statePath_;
     CrashGuardLockRecord curRecord_;
     std::string stateSha256_;
@@ -1749,7 +2278,57 @@ private:
     bool globalSafeMode_ = false;
     bool recordedCrashOnThisLaunch_ = false;
     std::string lastCrashedStage_;
+    std::string persistedStage_;
     std::map<std::string, uint32_t> stageCrashes_;
+    std::vector<std::string> consumedInstances_;
+    bool lockArmed_ = false;
+    bool lockPersisted_ = false;
+    uint32_t stageWriteCount_ = 0;
+    uint32_t coalescedStageWrites_ = 0;
+    uint64_t totalStageWriteUs_ = 0;
+    bool lastFlushFailed_ = false;
+    bool simulateFlushFailure_ = false;
+    bool simulateReplaceFailure_ = false;
+    bool simulateDeleteLockFailure_ = false;
+
+    static constexpr size_t kMaxConsumedInstances = 128u;
+
+    static std::string MakeInstanceKey(uint32_t pid, uint64_t creationTime) {
+        return std::to_string(pid) + ":" + std::to_string(creationTime);
+    }
+
+    bool HasConsumedInstance(const std::string& key) const noexcept {
+        for (const auto& k : consumedInstances_) {
+            if (k == key) return true;
+        }
+        return false;
+    }
+
+    void RecordConsumedInstance(const std::string& key) {
+        if (key.empty() || HasConsumedInstance(key)) return;
+        consumedInstances_.push_back(key);
+        if (consumedInstances_.size() > kMaxConsumedInstances) {
+            consumedInstances_.erase(
+                consumedInstances_.begin(),
+                consumedInstances_.begin() + static_cast<ptrdiff_t>(consumedInstances_.size() - kMaxConsumedInstances));
+        }
+    }
+
+    bool DeleteLockFileImpl(const std::wstring& path) const noexcept {
+        if (path.empty() || simulateDeleteLockFailure_) return false;
+        return DeleteFileW(path.c_str()) != FALSE;
+    }
+
+    static std::wstring ParentDirOf(const std::wstring& path) {
+        const size_t slash = path.find_last_of(L"\\/");
+        return (slash == std::wstring::npos) ? std::wstring() : path.substr(0, slash);
+    }
+
+    static std::wstring CombineDir(const std::wstring& dir, const std::wstring& leaf) {
+        if (dir.empty()) return leaf;
+        if (dir.back() == L'\\' || dir.back() == L'/') return dir + leaf;
+        return dir + L"\\" + leaf;
+    }
 
     static bool ReadTextFile(const std::wstring& path, std::string& out) {
         out.clear();
@@ -1772,30 +2351,60 @@ private:
         return true;
     }
 
-    static bool AtomicWriteTextFile(const std::wstring& path, const std::string& text) {
+    bool AtomicWriteTextFile(const std::wstring& path, const std::string& text) {
         if (path.empty()) return false;
-        // Ensure parent directory exists (single level)
+        lastFlushFailed_ = false;
         const size_t slash = path.find_last_of(L"\\/");
         if (slash != std::wstring::npos) {
             const std::wstring dir = path.substr(0, slash);
             CreateDirectoryW(dir.c_str(), nullptr);
         }
-        const std::wstring tmp = path + L".tmp." + std::to_wstring(GetCurrentProcessId());
+        const std::wstring tmp = path + L".tmp." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetCurrentThreadId());
         HANDLE f = CreateFileW(tmp.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
         if (f == INVALID_HANDLE_VALUE) return false;
         DWORD written = 0;
         const BOOL ok = WriteFile(f, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
-        FlushFileBuffers(f);
+        // P07: Check FlushFileBuffers return value explicitly; distinguish flush failure from success.
+        const BOOL flushed = (ok && written == text.size())
+            ? (simulateFlushFailure_ ? FALSE : FlushFileBuffers(f))
+            : FALSE;
         CloseHandle(f);
-        if (!ok || written != text.size()) {
+        if (!ok || written != text.size() || !flushed) {
+            if (ok && written == text.size() && !flushed) {
+                lastFlushFailed_ = true;
+            }
             DeleteFileW(tmp.c_str());
             return false;
         }
-        if (!MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
+        if (simulateReplaceFailure_ ||
+            !MoveFileExW(tmp.c_str(), path.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH)) {
             DeleteFileW(tmp.c_str());
             return false;
         }
         return true;
+    }
+
+    bool WriteLockFileTimed(const std::wstring& path, const CrashGuardLockRecord& rec) {
+        LARGE_INTEGER freq{}, t0{}, t1{};
+        QueryPerformanceFrequency(&freq);
+        QueryPerformanceCounter(&t0);
+        std::string text;
+        text.reserve(256);
+        text += "pid=" + std::to_string(rec.pid) + "\n";
+        text += "creationTime=" + std::to_string(rec.creationTime) + "\n";
+        text += "startTick=" + std::to_string(rec.startTick) + "\n";
+        text += "exeSha256=" + rec.exeSha256 + "\n";
+        text += "profileRevision=" + std::to_string(rec.profileRevision) + "\n";
+        text += "stage=" + rec.stage + "\n";
+        const bool ok = AtomicWriteTextFile(path, text);
+        QueryPerformanceCounter(&t1);
+        if (freq.QuadPart > 0) {
+            totalStageWriteUs_ += static_cast<uint64_t>((t1.QuadPart - t0.QuadPart) * 1000000LL / freq.QuadPart);
+        }
+        if (ok) {
+            ++stageWriteCount_;
+        }
+        return ok;
     }
 
     static bool ReadLockFile(const std::wstring& path, CrashGuardLockRecord& out) {
@@ -1812,28 +2421,16 @@ private:
             if (eq != std::string::npos) {
                 const std::string k = line.substr(0, eq);
                 const std::string v = line.substr(eq + 1);
-                if (k == "pid") out.pid = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
-                else if (k == "creationTime") out.creationTime = std::strtoull(v.c_str(), nullptr, 10);
-                else if (k == "startTick") out.startTick = std::strtoull(v.c_str(), nullptr, 10);
+                if (k == "pid") { (void)ParseUnsignedDecimalC(v, out.pid); }
+                else if (k == "creationTime") { (void)ParseUnsignedDecimalC(v, out.creationTime); }
+                else if (k == "startTick") { (void)ParseUnsignedDecimalC(v, out.startTick); }
                 else if (k == "exeSha256") out.exeSha256 = ToLowerAscii(v);
-                else if (k == "profileRevision") out.profileRevision = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
+                else if (k == "profileRevision") { (void)ParseUnsignedDecimalC(v, out.profileRevision); }
                 else if (k == "stage") out.stage = v;
             }
             pos = eol + 1;
         }
         return out.pid != 0 && !out.exeSha256.empty();
-    }
-
-    static bool WriteLockFile(const std::wstring& path, const CrashGuardLockRecord& rec) {
-        std::string text;
-        text.reserve(256);
-        text += "pid=" + std::to_string(rec.pid) + "\n";
-        text += "creationTime=" + std::to_string(rec.creationTime) + "\n";
-        text += "startTick=" + std::to_string(rec.startTick) + "\n";
-        text += "exeSha256=" + rec.exeSha256 + "\n";
-        text += "profileRevision=" + std::to_string(rec.profileRevision) + "\n";
-        text += "stage=" + rec.stage + "\n";
-        return AtomicWriteTextFile(path, text);
     }
 
     void LoadState() {
@@ -1850,22 +2447,24 @@ private:
                 const std::string k = line.substr(0, eq);
                 const std::string v = line.substr(eq + 1);
                 if (k == "exeSha256") stateSha256_ = ToLowerAscii(v);
-                else if (k == "profileRevision") stateRevision_ = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
-                else if (k == "totalCrashes") totalCrashes_ = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
+                else if (k == "profileRevision") { (void)ParseUnsignedDecimalC(v, stateRevision_); }
+                else if (k == "totalCrashes") { (void)ParseUnsignedDecimalC(v, totalCrashes_); }
                 else if (k == "globalSafeMode") globalSafeMode_ = (v == "1");
                 else if (k.rfind("stage.", 0) == 0 && k.size() > 6) {
-                    const uint32_t c = static_cast<uint32_t>(std::strtoul(v.c_str(), nullptr, 10));
-                    if (c > 0) stageCrashes_[k.substr(6)] = c;
+                    uint32_t c = 0;
+                    if (ParseUnsignedDecimalC(v, c) && c > 0) stageCrashes_[k.substr(6)] = c;
+                } else if (k == "consumed" && !v.empty()) {
+                    RecordConsumedInstance(v);
                 }
             }
             pos = eol + 1;
         }
     }
 
-    void SaveState() {
-        if (statePath_.empty()) return;
+    bool SaveState() {
+        if (statePath_.empty()) return false;
         std::string text;
-        text.reserve(256);
+        text.reserve(512);
         text += "exeSha256=" + stateSha256_ + "\n";
         text += "profileRevision=" + std::to_string(stateRevision_) + "\n";
         text += "totalCrashes=" + std::to_string(totalCrashes_) + "\n";
@@ -1873,7 +2472,10 @@ private:
         for (const auto& kv : stageCrashes_) {
             text += "stage." + kv.first + "=" + std::to_string(kv.second) + "\n";
         }
-        AtomicWriteTextFile(statePath_, text);
+        for (const auto& inst : consumedInstances_) {
+            text += "consumed=" + inst + "\n";
+        }
+        return AtomicWriteTextFile(statePath_, text);
     }
 };
 

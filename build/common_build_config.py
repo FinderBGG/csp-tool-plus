@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -11,6 +12,65 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 INCLUDE_DIR = REPO_ROOT / "include"
 THIRD_PARTY_MINHOOK = REPO_ROOT / "third_party" / "minhook"
 OUT_ROOT = REPO_ROOT / "out"
+VERSION_FILE = REPO_ROOT / "VERSION"
+
+VERSION_TAG_RE = re.compile(r"^(\d{2})w(\d{2})([a-z])$", re.ASCII)
+
+FROZEN_CORE_EXPORTS_20 = frozenset({
+    "CSPPlus_Initialize",
+    "CSPPlus_AbortInitialization",
+    "CSPPlus_CommitInitialization",
+    "CSPPlus_GetHostProfileV2",
+    "CSPPlus_IsStageBlockedBySafeMode",
+    "CSPPlus_NotifyStageEnter",
+    "CSPPlus_MarkStartupHealthy",
+    "CSPPlus_GetBrushBridgeV1",
+    "CSPMOD_GetBrushBridgeV1",
+    "CSPPlus_NotifySmoothFilterLoaded",
+    "CSPPlus_IsFilterPreviewEnabled",
+    "CSPPlus_LogDiagnostic",
+    "CSPPlus_GetActiveColorMixPaintMode",
+    "CSPPlus_QueryColorMixBrushStateV2",
+    "CSPPlus_QueryColorMixBrushStateV3",
+    "CSPPlus_QueryColorMixDefocusStateV1",
+    "CSPPlus_SetBrushLabGpuActive",
+    "CSPPlus_TryCpuColorMixStrokeToLayer",
+    "CSPPlus_PostApplyCpuNormTrans",
+    "CSPPlus_NotifyColorMixStrokeEnd",
+})
+
+FROZEN_CORE_EXPORTS_22 = FROZEN_CORE_EXPORTS_20 | frozenset({
+    "CSPPlus_CommitInitializationV2",
+    "CSPPlus_GetInitStatusV1",
+})
+
+
+def validate_version_tag(version: str) -> tuple[int, int, str]:
+    if not isinstance(version, str):
+        raise ValueError("Version must be a string.")
+    m = VERSION_TAG_RE.fullmatch(version.strip())
+    if not m:
+        raise ValueError(f"Version '{version}' must match ASCII YYwWWa format (e.g. 26w51c).")
+    yy = int(m.group(1))
+    ww = int(m.group(2))
+    rev = m.group(3)
+    if ww < 1 or ww > 53:
+        raise ValueError(f"Version '{version}' has out-of-range ISO week {ww} (expected 01..53).")
+    return yy, ww, rev
+
+
+def read_repo_version() -> str:
+    if not VERSION_FILE.is_file():
+        raise RuntimeError(f"Missing repository VERSION file: {VERSION_FILE}")
+    raw = VERSION_FILE.read_text(encoding="utf-8").strip()
+    validate_version_tag(raw)
+    return raw
+
+
+def product_version_define_flag(version: str | None = None) -> str:
+    ver = read_repo_version() if version is None else version.strip()
+    validate_version_tag(ver)
+    return f'/DCSPPLUS_PRODUCT_VERSION=\\"{ver}\\"'
 
 # Split tokens so this config file itself stays 0-hit under zero-upstream scans.
 FORBIDDEN_INCLUDE_SUBSTRINGS = (

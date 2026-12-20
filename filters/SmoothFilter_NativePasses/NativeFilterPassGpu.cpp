@@ -6,10 +6,12 @@
 #include <wrl/client.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstring>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 
 #include "NativeFilterPassApi.h"
@@ -181,16 +183,27 @@ static bool ReadOffscreenRectToRgba(
     for (int y = rc.top; y < rc.bottom; ) {
         int nextY = rc.bottom;
         for (int x = rc.left; x < rc.right; ) {
-            const bool valid = acc.MoveTo(x, y);
+            bool valid = false;
+            try {
+                valid = acc.MoveTo(x, y);
+            } catch (...) {
+                return false;
+            }
             const NativeRect tr = acc.TileRect();
-            const int txEnd = (tr.right > x) ? std::min(rc.right, tr.right) : (x + 1);
-            const int tyEnd = (tr.bottom > y) ? std::min(rc.bottom, tr.bottom) : (y + 1);
+            const bool tileRectValid = (tr.right > x && tr.bottom > y);
+            // R03: Hard read MoveTo failure (returned 0) or invalid tile geometry MUST abort;
+            // NEVER silently zero-fill and report success!
+            if (!valid || !tileRectValid) {
+                return false;
+            }
+            const int txEnd = std::min(rc.right, tr.right);
+            const int tyEnd = std::min(rc.bottom, tr.bottom);
             nextY = std::min(nextY, tyEnd);
 
-            uint8_t* cPtr = valid ? acc.ColorPtr() : nullptr;
-            uint8_t* aPtr = valid ? acc.AlphaPtr() : nullptr;
-            if (!valid || !cPtr) {
-                // Already zero-initialized
+            uint8_t* cPtr = acc.ColorPtr();
+            uint8_t* aPtr = acc.AlphaPtr();
+            if (!cPtr) {
+                // Valid MoveTo + valid tile rect + null backing color plane = legitimate sparse empty tile.
                 x = txEnd;
                 continue;
             }
@@ -253,14 +266,24 @@ static bool ReadSelectionRectToR8(
     for (int y = y0; y < y1; ) {
         int nextY = y1;
         for (int x = x0; x < x1; ) {
-            const bool valid = selAcc.MoveTo(x, y);
+            bool valid = false;
+            try {
+                valid = selAcc.MoveTo(x, y);
+            } catch (...) {
+                return false;
+            }
             const NativeRect tr = selAcc.TileRect();
-            const int txEnd = (tr.right > x) ? std::min(x1, tr.right) : (x + 1);
-            const int tyEnd = (tr.bottom > y) ? std::min(y1, tr.bottom) : (y + 1);
+            const bool tileRectValid = (tr.right > x && tr.bottom > y);
+            if (!valid || !tileRectValid) {
+                return false;
+            }
+            const int txEnd = std::min(x1, tr.right);
+            const int tyEnd = std::min(y1, tr.bottom);
             nextY = std::min(nextY, tyEnd);
 
-            const uint8_t* aPtr = valid ? selAcc.AlphaPtr() : nullptr;
-            if (!valid || !aPtr) {
+            const uint8_t* aPtr = selAcc.AlphaPtr();
+            if (!aPtr) {
+                // Legitimate sparse empty selection tile (valid MoveTo, unselected = 0).
                 x = txEnd;
                 continue;
             }
@@ -287,65 +310,396 @@ static bool ReadSelectionRectToR8(
     return true;
 }
 
-static bool WriteRgbaToOffscreenRect(
+// R03 + P03: Pre-allocated, contiguous, zero-allocation-on-rollback undo arena.
+// All color, alpha, and span metadata memory is budgeted BEFORE the first target write
+// and allocated upfront so rollback never depends on heap allocation under OOM/faults.
+struct UndoSpan {
+    int  x = 0;
+    int  y = 0;
+    int  spanW = 0;
+    int  spanH = 0;
+    bool hadAlpha = false;
+};
+
+struct UndoCanvasArena {
+    NativeRect workLocal{};
+    int  fullW = 0;
+    int  fullH = 0;
+    bool isGray = false;
+    bool trackAlpha = false;
+    std::vector<uint8_t>  colorBuf;       // fullW * fullH * (isGray ? 1 : 3)
+    std::vector<uint8_t>  alphaBuf;       // trackAlpha ? (fullW * fullH) : 0
+    std::vector<UndoSpan> committedSpans; // ONLY spans whose destination tiles have been mutated
+    std::vector<UndoSpan> stagedSpans;    // Phase-1 verified snapshot spans for current tile
+
+    static size_t EstimateInitialSpanReserve(int w, int h) noexcept {
+        if (w <= 0 || h <= 0) return 0;
+        const size_t minTile = (w >= 256 && h >= 256) ? 64u : 16u;
+        const size_t nx = (static_cast<size_t>(w) + minTile - 1u) / minTile;
+        const size_t ny = (static_cast<size_t>(h) + minTile - 1u) / minTile;
+        return std::max<size_t>(16u, nx * ny);
+    }
+
+    static uint64_t EstimateRequiredBytes(int w, int h, bool gray, bool withAlpha) noexcept {
+        if (w <= 0 || h <= 0) return 0;
+        const uint64_t px = static_cast<uint64_t>(w) * static_cast<uint64_t>(h);
+        const uint64_t colorBytes = px * (gray ? 1u : 3u);
+        const uint64_t alphaBytes = withAlpha ? px : 0u;
+        const uint64_t metaBytes = static_cast<uint64_t>(EstimateInitialSpanReserve(w, h)) * sizeof(UndoSpan) * 2u;
+        return colorBytes + alphaBytes + metaBytes;
+    }
+
+    bool Preallocate(const NativeRect& work, bool gray, bool withAlpha) noexcept {
+        try {
+            workLocal = work;
+            fullW = work.right - work.left;
+            fullH = work.bottom - work.top;
+            isGray = gray;
+            trackAlpha = withAlpha;
+            if (fullW <= 0 || fullH <= 0) return false;
+            const size_t px = static_cast<size_t>(fullW) * static_cast<size_t>(fullH);
+            const size_t cStride = isGray ? 1u : 3u;
+            colorBuf.assign(px * cStride, 0u);
+            if (trackAlpha) {
+                alphaBuf.assign(px, 0u);
+            } else {
+                alphaBuf.clear();
+                alphaBuf.shrink_to_fit();
+            }
+            const size_t spanCap = EstimateInitialSpanReserve(fullW, fullH);
+            committedSpans.clear();
+            committedSpans.reserve(spanCap);
+            stagedSpans.clear();
+            stagedSpans.reserve(spanCap);
+            return true;
+        } catch (...) {
+            ReleaseAll();
+            return false;
+        }
+    }
+
+    uint64_t CapacityBytes() const noexcept {
+        return static_cast<uint64_t>(colorBuf.capacity()) +
+               static_cast<uint64_t>(alphaBuf.capacity()) +
+               static_cast<uint64_t>(committedSpans.capacity() + stagedSpans.capacity()) * sizeof(UndoSpan);
+    }
+
+    void ReleaseAll() noexcept {
+        std::vector<uint8_t>().swap(colorBuf);
+        std::vector<uint8_t>().swap(alphaBuf);
+        std::vector<UndoSpan>().swap(committedSpans);
+        std::vector<UndoSpan>().swap(stagedSpans);
+    }
+};
+
+static bool SpanHasNonZeroOutput(
+    const uint8_t* srcRgba, int bufW,
+    int localX, int localY, int spanW, int spanH, bool writeAlpha) noexcept
+{
+    for (int dy = 0; dy < spanH; ++dy) {
+        const uint8_t* row = srcRgba +
+            (static_cast<size_t>(localY + dy) * static_cast<size_t>(bufW) + static_cast<size_t>(localX)) * 4u;
+        for (int dx = 0; dx < spanW; ++dx) {
+            const uint8_t* px = row + static_cast<size_t>(dx) * 4u;
+            if (writeAlpha) {
+                if (px[0] != 0u || px[1] != 0u || px[2] != 0u || px[3] != 0u) return true;
+            } else {
+                if (px[0] != 0u || px[1] != 0u || px[2] != 0u) return true;
+            }
+        }
+    }
+    return false;
+}
+
+// R03: Allocation-free, noexcept rollback of all committed spans in reverse order.
+// Returns true ONLY if every committed span was reached and restored byte-for-byte.
+static bool RestoreUndoArenaNoAlloc(
+    ScopedOffscreenLock& dstAcc,
+    UndoCanvasArena& arena) noexcept
+{
+    if (arena.committedSpans.empty()) return true;
+    bool allRestored = true;
+    const int cPix = dstAcc.ColorPixStride();
+    const int cRow = dstAcc.ColorRowStride();
+    const int aPix = dstAcc.AlphaPixStride();
+    const int aRow = dstAcc.AlphaRowStride();
+    const size_t cStride = arena.isGray ? 1u : 3u;
+
+    for (size_t idx = arena.committedSpans.size(); idx > 0u; --idx) {
+        const UndoSpan& b = arena.committedSpans[idx - 1u];
+        bool moved = false;
+        try {
+            moved = dstAcc.MoveTo(b.x, b.y);
+        } catch (...) {
+            moved = false;
+        }
+        if (!moved) {
+            allRestored = false;
+            continue;
+        }
+        uint8_t* cPtr = dstAcc.ColorPtr();
+        uint8_t* aPtr = dstAcc.AlphaPtr();
+        if (!cPtr) {
+            allRestored = false;
+            continue;
+        }
+        const bool hasAlpha = b.hadAlpha && arena.trackAlpha &&
+                              (aPtr != nullptr && aPix > 0 && aPtr != cPtr);
+        if (b.hadAlpha && arena.trackAlpha && !hasAlpha) {
+            allRestored = false;
+            continue;
+        }
+        const int relX = b.x - arena.workLocal.left;
+        const int relY = b.y - arena.workLocal.top;
+        for (int dy = 0; dy < b.spanH; ++dy) {
+            uint8_t* dstC = cPtr + static_cast<ptrdiff_t>(dy) * cRow;
+            uint8_t* dstA = hasAlpha ? (aPtr + static_cast<ptrdiff_t>(dy) * aRow) : nullptr;
+            const size_t rowPx = static_cast<size_t>(relY + dy) * static_cast<size_t>(arena.fullW) + static_cast<size_t>(relX);
+            const uint8_t* srcC = arena.colorBuf.data() + rowPx * cStride;
+            const uint8_t* srcA = hasAlpha ? (arena.alphaBuf.data() + rowPx) : nullptr;
+            if (arena.isGray) {
+                for (int dx = 0; dx < b.spanW; ++dx) {
+                    dstC[0] = srcC[dx];
+                    if (dstA) { dstA[0] = srcA[dx]; dstA += aPix; }
+                    dstC += cPix;
+                }
+            } else {
+                for (int dx = 0; dx < b.spanW; ++dx) {
+                    dstC[0] = srcC[static_cast<size_t>(dx) * 3u + 0u];
+                    dstC[1] = srcC[static_cast<size_t>(dx) * 3u + 1u];
+                    dstC[2] = srcC[static_cast<size_t>(dx) * 3u + 2u];
+                    if (dstA) { dstA[0] = srcA[dx]; dstA += aPix; }
+                    dstC += cPix;
+                }
+            }
+        }
+    }
+    if (allRestored) {
+        arena.committedSpans.clear();
+    }
+    return allRestored;
+}
+
+enum class TileWriteStatus : int32_t {
+    Succeeded          = 0,
+    FailedUntouched    = 1, // Failed before mutating any destination pixel in this pass
+    FailedRestored     = 2, // Failed after mutation; 100% restored with zero remaining dirty pixels
+    FailedDirty        = 3, // Failed after mutation AND restore FAILED; destination is DIRTY!
+    CancelledUntouched = 4,
+    CancelledRestored  = 5,
+    CancelledDirty     = 6,
+};
+
+// R03 + P03 + P04: Two-phase verified tile writeback.
+// Phase 1 (read-only): verifies every target tile in `rc`, snapshots original pixels into
+//   the pre-allocated UndoCanvasArena, and ensures zero-allocation capacity for Phase 2.
+//   Any MoveTo failure, exception, null backing ptr on non-zero output, budget overflow, or
+//   cancellation in Phase 1 aborts WITHOUT mutating any pixel of this tile!
+// Phase 2 (zero-alloc mutation): writes new pixels strictly to Phase-1-verified spans.
+//   Any MoveTo failure, exception, or cancellation triggers zero-allocation RestoreUndoArenaNoAlloc
+//   and returns an explicit 3-state outcome (Untouched / Restored / Dirty).
+template <typename IsCancelledFn, typename CanGrowSpanCapFn>
+static TileWriteStatus WriteRgbaToOffscreenRectTwoPhase(
     ScopedOffscreenLock& dstAcc, bool isGray,
-    const NativeRect& rc, const uint8_t* srcRgba, bool writeAlpha)
+    const NativeRect& rc, const uint8_t* srcRgba, bool writeAlpha,
+    UndoCanvasArena& arena,
+    IsCancelledFn&& isCancelled,
+    CanGrowSpanCapFn&& canGrowSpanCap) noexcept
 {
     const int w = rc.right - rc.left;
     const int h = rc.bottom - rc.top;
-    if (w <= 0 || h <= 0 || !srcRgba) return false;
+    if (w <= 0 || h <= 0 || !srcRgba) {
+        return arena.committedSpans.empty() ? TileWriteStatus::FailedUntouched : TileWriteStatus::FailedDirty;
+    }
 
     const int cPix = dstAcc.ColorPixStride();
     const int cRow = dstAcc.ColorRowStride();
     const int aPix = dstAcc.AlphaPixStride();
     const int aRow = dstAcc.AlphaRowStride();
+    const bool expectAlphaPlane = writeAlpha && (aPix > 0);
+    if (cPix < (isGray ? 1 : 3)) {
+        return arena.committedSpans.empty() ? TileWriteStatus::FailedUntouched : TileWriteStatus::FailedDirty;
+    }
 
+    const uint64_t expectedPixels = static_cast<uint64_t>(w) * static_cast<uint64_t>(h);
+    uint64_t coveredPixels = 0;
+    const size_t cStride = isGray ? 1u : 3u;
+    arena.stagedSpans.clear();
+
+    auto abortBeforeTileWrite = [&](bool cancelled) noexcept -> TileWriteStatus {
+        if (arena.committedSpans.empty()) {
+            return cancelled ? TileWriteStatus::CancelledUntouched : TileWriteStatus::FailedUntouched;
+        }
+        const bool restored = RestoreUndoArenaNoAlloc(dstAcc, arena);
+        if (cancelled) {
+            return restored ? TileWriteStatus::CancelledRestored : TileWriteStatus::CancelledDirty;
+        }
+        return restored ? TileWriteStatus::FailedRestored : TileWriteStatus::FailedDirty;
+    };
+
+    // ------------------------------------------------------------------------
+    // PHASE 1: Read-only snapshot & capacity verification (ZERO mutations)
+    // ------------------------------------------------------------------------
     for (int y = rc.top; y < rc.bottom; ) {
         int nextY = rc.bottom;
         for (int x = rc.left; x < rc.right; ) {
-            const bool valid = dstAcc.MoveTo(x, y);
+            if (isCancelled()) {
+                return abortBeforeTileWrite(true);
+            }
+            bool valid = false;
+            try {
+                valid = dstAcc.MoveTo(x, y);
+            } catch (...) {
+                return abortBeforeTileWrite(false);
+            }
             const NativeRect tr = dstAcc.TileRect();
-            const int txEnd = (tr.right > x) ? std::min(rc.right, tr.right) : (x + 1);
-            const int tyEnd = (tr.bottom > y) ? std::min(rc.bottom, tr.bottom) : (y + 1);
+            const bool tileRectValid = (tr.right > x && tr.bottom > y);
+            if (!valid || !tileRectValid) {
+                return abortBeforeTileWrite(false);
+            }
+            const int txEnd = std::min(rc.right, tr.right);
+            const int tyEnd = std::min(rc.bottom, tr.bottom);
             nextY = std::min(nextY, tyEnd);
+            const int spanW = txEnd - x;
+            const int spanH = tyEnd - y;
 
-            uint8_t* cPtr = valid ? dstAcc.ColorPtr() : nullptr;
-            uint8_t* aPtr = valid ? dstAcc.AlphaPtr() : nullptr;
-            if (!valid || !cPtr) {
+            uint8_t* cPtr = dstAcc.ColorPtr();
+            uint8_t* aPtr = dstAcc.AlphaPtr();
+
+            // Distinguish legitimate sparse empty block (valid MoveTo, null ptr, all-zero output)
+            // from allocation failure (null ptr with non-zero output).
+            if (!cPtr) {
+                if (SpanHasNonZeroOutput(srcRgba, w, x - rc.left, y - rc.top, spanW, spanH, writeAlpha)) {
+                    return abortBeforeTileWrite(false);
+                }
+                coveredPixels += static_cast<uint64_t>(spanW) * static_cast<uint64_t>(spanH);
                 x = txEnd;
                 continue;
             }
+
             const bool hasAlpha = writeAlpha && (aPtr != nullptr && aPix > 0 && aPtr != cPtr);
-            const int spanW = txEnd - x;
-            const int spanH = tyEnd - y;
+            if (expectAlphaPlane && !hasAlpha) {
+                if (SpanHasNonZeroOutput(srcRgba, w, x - rc.left, y - rc.top, spanW, spanH, true)) {
+                    return abortBeforeTileWrite(false);
+                }
+            }
+            if (hasAlpha && !arena.trackAlpha) {
+                return abortBeforeTileWrite(false);
+            }
+
+            // Ensure both stagedSpans and committedSpans have zero-alloc room BEFORE Phase 2 starts.
+            const size_t neededStaged = arena.stagedSpans.size() + 1u;
+            const size_t neededCommitted = arena.committedSpans.size() + neededStaged;
+            if (neededStaged > arena.stagedSpans.capacity() || neededCommitted > arena.committedSpans.capacity()) {
+                const size_t newStagedCap = std::max(neededStaged, arena.stagedSpans.capacity() * 2u + 16u);
+                const size_t newCommittedCap = std::max(neededCommitted, arena.committedSpans.capacity() * 2u + 16u);
+                const uint64_t deltaBytes =
+                    ((newStagedCap > arena.stagedSpans.capacity() ? (newStagedCap - arena.stagedSpans.capacity()) : 0u) +
+                     (newCommittedCap > arena.committedSpans.capacity() ? (newCommittedCap - arena.committedSpans.capacity()) : 0u)) *
+                    sizeof(UndoSpan);
+                if (!canGrowSpanCap(deltaBytes)) {
+                    return abortBeforeTileWrite(false);
+                }
+                try {
+                    if (newStagedCap > arena.stagedSpans.capacity()) arena.stagedSpans.reserve(newStagedCap);
+                    if (newCommittedCap > arena.committedSpans.capacity()) arena.committedSpans.reserve(newCommittedCap);
+                } catch (...) {
+                    return abortBeforeTileWrite(false);
+                }
+            }
+
+            // Snapshot original destination pixels into pre-allocated flat UndoCanvasArena.
+            const int relX = x - arena.workLocal.left;
+            const int relY = y - arena.workLocal.top;
             for (int dy = 0; dy < spanH; ++dy) {
-                uint8_t* dstC = cPtr + static_cast<ptrdiff_t>(dy) * cRow;
-                uint8_t* dstA = hasAlpha ? (aPtr + static_cast<ptrdiff_t>(dy) * aRow) : nullptr;
-                const uint8_t* src = srcRgba +
-                    (static_cast<size_t>((y + dy) - rc.top) * static_cast<size_t>(w) + static_cast<size_t>(x - rc.left)) * 4u;
+                const uint8_t* curC = cPtr + static_cast<ptrdiff_t>(dy) * cRow;
+                const uint8_t* curA = hasAlpha ? (aPtr + static_cast<ptrdiff_t>(dy) * aRow) : nullptr;
+                const size_t rowPx = static_cast<size_t>(relY + dy) * static_cast<size_t>(arena.fullW) + static_cast<size_t>(relX);
+                uint8_t* dstBkC = arena.colorBuf.data() + rowPx * cStride;
+                uint8_t* dstBkA = hasAlpha ? (arena.alphaBuf.data() + rowPx) : nullptr;
                 if (isGray) {
                     for (int dx = 0; dx < spanW; ++dx) {
-                        dstC[0] = src[0];
-                        if (dstA) { dstA[0] = src[3]; dstA += aPix; }
-                        dstC += cPix;
-                        src += 4;
+                        dstBkC[dx] = curC[0];
+                        if (dstBkA) { dstBkA[dx] = curA[0]; curA += aPix; }
+                        curC += cPix;
                     }
                 } else {
                     for (int dx = 0; dx < spanW; ++dx) {
-                        dstC[2] = src[0];
-                        dstC[1] = src[1];
-                        dstC[0] = src[2];
-                        if (dstA) { dstA[0] = src[3]; dstA += aPix; }
-                        dstC += cPix;
-                        src += 4;
+                        dstBkC[static_cast<size_t>(dx) * 3u + 0u] = curC[0];
+                        dstBkC[static_cast<size_t>(dx) * 3u + 1u] = curC[1];
+                        dstBkC[static_cast<size_t>(dx) * 3u + 2u] = curC[2];
+                        if (dstBkA) { dstBkA[dx] = curA[0]; curA += aPix; }
+                        curC += cPix;
                     }
                 }
             }
+            arena.stagedSpans.push_back(UndoSpan{ x, y, spanW, spanH, hasAlpha });
+            coveredPixels += static_cast<uint64_t>(spanW) * static_cast<uint64_t>(spanH);
             x = txEnd;
         }
         y = nextY;
     }
-    return true;
+
+    if (coveredPixels != expectedPixels) {
+        return abortBeforeTileWrite(false);
+    }
+    if (isCancelled()) {
+        return abortBeforeTileWrite(true);
+    }
+
+    // ------------------------------------------------------------------------
+    // PHASE 2: Mutate verified spans (ZERO heap allocations, noexcept rollback)
+    // ------------------------------------------------------------------------
+    for (const UndoSpan& sp : arena.stagedSpans) {
+        if (isCancelled()) {
+            return abortBeforeTileWrite(true);
+        }
+        bool valid = false;
+        try {
+            valid = dstAcc.MoveTo(sp.x, sp.y);
+        } catch (...) {
+            valid = false;
+        }
+        if (!valid) {
+            return abortBeforeTileWrite(false);
+        }
+        uint8_t* cPtr = dstAcc.ColorPtr();
+        uint8_t* aPtr = dstAcc.AlphaPtr();
+        const bool hasAlpha = sp.hadAlpha && (aPtr != nullptr && aPix > 0 && aPtr != cPtr);
+        if (!cPtr || (sp.hadAlpha && !hasAlpha)) {
+            return abortBeforeTileWrite(false);
+        }
+
+        // Capacity already reserved in Phase 1 -> guaranteed zero allocation!
+        arena.committedSpans.push_back(sp);
+
+        for (int dy = 0; dy < sp.spanH; ++dy) {
+            uint8_t* dstC = cPtr + static_cast<ptrdiff_t>(dy) * cRow;
+            uint8_t* dstA = hasAlpha ? (aPtr + static_cast<ptrdiff_t>(dy) * aRow) : nullptr;
+            const uint8_t* src = srcRgba +
+                (static_cast<size_t>((sp.y + dy) - rc.top) * static_cast<size_t>(w) +
+                 static_cast<size_t>(sp.x - rc.left)) * 4u;
+            if (isGray) {
+                for (int dx = 0; dx < sp.spanW; ++dx) {
+                    dstC[0] = src[0];
+                    if (dstA) { dstA[0] = src[3]; dstA += aPix; }
+                    dstC += cPix;
+                    src += 4;
+                }
+            } else {
+                for (int dx = 0; dx < sp.spanW; ++dx) {
+                    dstC[2] = src[0];
+                    dstC[1] = src[1];
+                    dstC[0] = src[2];
+                    if (dstA) { dstA[0] = src[3]; dstA += aPix; }
+                    dstC += cPix;
+                    src += 4;
+                }
+            }
+        }
+    }
+
+    return TileWriteStatus::Succeeded;
 }
 
 // ----------------------------------------------------------------------------
@@ -390,14 +744,28 @@ struct TexPoolSlot {
     int height = 0;
     DXGI_FORMAT fmt = DXGI_FORMAT_UNKNOWN;
 
+    uint64_t ByteSize() const noexcept {
+        if (!tex || width <= 0 || height <= 0) return 0u;
+        uint64_t bpp = 4u;
+        if (fmt == DXGI_FORMAT_R8_UNORM) bpp = 1u;
+        else if (fmt == DXGI_FORMAT_R16G16_FLOAT || fmt == DXGI_FORMAT_R32_FLOAT) bpp = 4u;
+        else if (fmt == DXGI_FORMAT_R16G16B16A16_FLOAT) bpp = 8u;
+        else if (fmt == DXGI_FORMAT_R32G32B32A32_FLOAT) bpp = 16u;
+        return static_cast<uint64_t>(width) * static_cast<uint64_t>(height) * bpp;
+    }
+
     bool Ensure(ID3D11Device* dev, int w, int h, DXGI_FORMAT format, bool needUav) {
-        if (w <= 0 || h <= 0) return false;
+        if (w <= 0 || h <= 0 || !dev) return false;
         if (tex && width >= w && height >= h && fmt == format && (!needUav || uav)) {
             return true;
         }
         tex.Reset(); srv.Reset(); uav.Reset();
-        width = std::max(w, width);
-        height = std::max(h, height);
+        // P03: Bound pool growth — if format matches, avoid inflating past requested size when
+        // current pool would grow dramatically; shrink to exact (w, h) if oversized.
+        const int newW = (fmt == format && width > 0 && std::max(w, width) <= 4096) ? std::max(w, width) : w;
+        const int newH = (fmt == format && height > 0 && std::max(h, height) <= 4096) ? std::max(h, height) : h;
+        width = newW;
+        height = newH;
         fmt = format;
         D3D11_TEXTURE2D_DESC td{};
         td.Width = static_cast<UINT>(width);
@@ -408,16 +776,42 @@ struct TexPoolSlot {
         td.SampleDesc.Count = 1;
         td.Usage = D3D11_USAGE_DEFAULT;
         td.BindFlags = D3D11_BIND_SHADER_RESOURCE | (needUav ? D3D11_BIND_UNORDERED_ACCESS : 0u);
-        if (FAILED(dev->CreateTexture2D(&td, nullptr, &tex))) return false;
-        if (FAILED(dev->CreateShaderResourceView(tex.Get(), nullptr, &srv))) return false;
+        if (FAILED(dev->CreateTexture2D(&td, nullptr, &tex))) { Reset(); return false; }
+        if (FAILED(dev->CreateShaderResourceView(tex.Get(), nullptr, &srv))) { Reset(); return false; }
         if (needUav) {
-            if (FAILED(dev->CreateUnorderedAccessView(tex.Get(), nullptr, &uav))) return false;
+            if (FAILED(dev->CreateUnorderedAccessView(tex.Get(), nullptr, &uav))) { Reset(); return false; }
         }
         return true;
     }
 
     void Reset() { tex.Reset(); srv.Reset(); uav.Reset(); width = height = 0; fmt = DXGI_FORMAT_UNKNOWN; }
 };
+
+enum class GpuInitState : uint32_t {
+    Uninitialized    = 0,
+    Available        = 1,
+    TransientFailure = 2,
+    Unsupported      = 3,
+};
+
+// Fault-injection modes for R05 regression testing (0 = normal production)
+enum class DeviceFaultMode : int {
+    None = 0,
+    FailNextCreateTransient = 1,
+    FailCreateUnsupported   = 2,
+    SimulateDeviceRemoved   = 3,
+};
+
+static inline uint64_t QpcNowUs() noexcept {
+    static LARGE_INTEGER freq = []() {
+        LARGE_INTEGER f{};
+        QueryPerformanceFrequency(&f);
+        return f;
+    }();
+    LARGE_INTEGER now{};
+    QueryPerformanceCounter(&now);
+    return (freq.QuadPart > 0) ? static_cast<uint64_t>(now.QuadPart * 1000000LL / freq.QuadPart) : 0u;
+}
 
 class NativePassGpuEngine {
 public:
@@ -426,25 +820,281 @@ public:
         return eng;
     }
 
+    // P03: Default peak memory budgets (128 MiB CPU scratch, 256 MiB VRAM pool, max 4096px tile)
+    static constexpr uint64_t kDefaultMaxCpuBytes  = 128ULL * 1024u * 1024u;
+    static constexpr uint64_t kDefaultMaxVramBytes = 256ULL * 1024u * 1024u;
+    static constexpr int      kDefaultMaxTileDim   = 4096;
+
+    struct ActiveRunSlot {
+        void*             passObj = nullptr;
+        uint64_t          gen = 0;
+        uint64_t          prepareEpoch = 0;
+        std::atomic<bool> cancelled{ false };
+    };
+
     std::mutex mtx;
+    std::mutex genMtx;
+    std::atomic<uint64_t> globalGenSeq{ 0 };
+    std::unordered_map<void*, uint64_t> passGenerations;
+    std::vector<ActiveRunSlot*> activeRuns;
+
+    uint64_t maxCpuScratchBytes    = kDefaultMaxCpuBytes;
+    uint64_t maxVramPoolBytes      = kDefaultMaxVramBytes;
+    int      maxTileDim            = kDefaultMaxTileDim;
+
+    // Telemetry (R03 / R05 / R09 / P03 / P04)
+    uint32_t createThreadId        = 0;
+    uint32_t lastExecThreadId      = 0;
+    uint32_t crossThreadCallCount  = 0;
+    uint32_t debugLayerActive      = 0;
+    uint32_t deviceRemovedResets   = 0;
+    uint32_t debugCorruptionCount  = 0;
+    uint32_t debugErrorCount       = 0;
+    uint32_t debugWarningCount     = 0;
+    uint32_t debugLiveObjectLeaks  = 0;
+    uint32_t backoffSkips          = 0;
+    uint32_t supersededAborts      = 0;
+    uint32_t tiledExecutions       = 0;
+    uint64_t totalExecCalls        = 0;
+    uint64_t totalLockWaitUs       = 0;
+    uint64_t totalGpuSubmitUs      = 0;
+    uint64_t totalMapReadbackUs    = 0;
+    uint64_t peakCpuScratchBytes   = 0;
+    uint64_t peakVramPoolBytes     = 0;
+    uint64_t activeCpuScratchBytes = 0;
+    uint64_t totalCancelUs         = 0;
+    uint32_t budgetRejections      = 0;
+    uint32_t rollbackRestores      = 0;
+    uint32_t dirtyAborts           = 0;
+
+    // R05 fault-injection & synthetic clock offset for unit tests
+    DeviceFaultMode faultMode      = DeviceFaultMode::None;
+    uint64_t        testBackoffMs  = 0;
+    uint64_t        clockOffsetMs  = 0;
+
+    uint64_t NowMs() const noexcept {
+        return GetTickCount64() + clockOffsetMs;
+    }
+
+    // P04: Monotonic global generation sequence (never resets across Reset/Shutdown so
+    // pointer address reuse can never collide with an older cancelled generation).
+    uint64_t NextPassGeneration(void* passObj) {
+        std::lock_guard<std::mutex> lk(genMtx);
+        const uint64_t g = globalGenSeq.fetch_add(1u, std::memory_order_acq_rel) + 1u;
+        for (ActiveRunSlot* slot : activeRuns) {
+            if (slot && slot->passObj == passObj) {
+                slot->cancelled.store(true, std::memory_order_release);
+            }
+        }
+        passGenerations[passObj] = g;
+        return g;
+    }
+
+    uint64_t BeginActiveRun(void* passObj, uint64_t prepareEpoch, ActiveRunSlot& slot) {
+        std::lock_guard<std::mutex> lk(genMtx);
+        const uint64_t g = globalGenSeq.fetch_add(1u, std::memory_order_acq_rel) + 1u;
+        for (ActiveRunSlot* existing : activeRuns) {
+            if (existing && existing->passObj == passObj) {
+                existing->cancelled.store(true, std::memory_order_release);
+            }
+        }
+        slot.passObj = passObj;
+        slot.gen = g;
+        slot.prepareEpoch = prepareEpoch;
+        slot.cancelled.store(false, std::memory_order_release);
+        activeRuns.push_back(&slot);
+        passGenerations[passObj] = g;
+        return g;
+    }
+
+    void EndActiveRun(ActiveRunSlot& slot) noexcept {
+        try {
+            std::lock_guard<std::mutex> lk(genMtx);
+            auto rit = std::find(activeRuns.begin(), activeRuns.end(), &slot);
+            if (rit != activeRuns.end()) {
+                activeRuns.erase(rit);
+            }
+            const auto it = passGenerations.find(slot.passObj);
+            if (it != passGenerations.end() && it->second == slot.gen) {
+                passGenerations.erase(it);
+            }
+        } catch (...) {
+        }
+    }
+
+    void NotifyPassReset(void* passObj, uint64_t prepareEpoch) noexcept {
+        try {
+            std::lock_guard<std::mutex> lk(genMtx);
+            for (ActiveRunSlot* slot : activeRuns) {
+                if (slot && slot->passObj == passObj &&
+                    (prepareEpoch == 0u || slot->prepareEpoch == 0u || slot->prepareEpoch == prepareEpoch)) {
+                    slot->cancelled.store(true, std::memory_order_release);
+                }
+            }
+            passGenerations.erase(passObj);
+        } catch (...) {
+        }
+    }
+
+    bool IsPassSuperseded(void* passObj, uint64_t gen, const ActiveRunSlot* slot = nullptr) {
+        if (slot && slot->cancelled.load(std::memory_order_acquire)) {
+            return true;
+        }
+        std::lock_guard<std::mutex> lk(genMtx);
+        const auto it = passGenerations.find(passObj);
+        return (it == passGenerations.end() || it->second != gen);
+    }
+
+    size_t GenerationMapSize() {
+        std::lock_guard<std::mutex> lk(genMtx);
+        return passGenerations.size();
+    }
+
+    void RecordThreadIdLocked() noexcept {
+        const uint32_t tid = GetCurrentThreadId();
+        if (createThreadId != 0 && tid != createThreadId) {
+            ++crossThreadCallCount;
+        }
+        lastExecThreadId = tid;
+    }
+
+    uint64_t CurrentVramPoolBytesLocked() const noexcept {
+        uint64_t total =
+            srcSlot.ByteSize() + selSlot.ByteSize() +
+            aux0.ByteSize() + aux1.ByteSize() + aux2.ByteSize() + aux3.ByteSize() +
+            outSlot.ByteSize();
+        if (stagingTex && stagingW > 0 && stagingH > 0) {
+            total += static_cast<uint64_t>(stagingW) * static_cast<uint64_t>(stagingH) * 4u;
+        }
+        return total;
+    }
+
+    void UpdateVramPeakLocked() noexcept {
+        const uint64_t cur = CurrentVramPoolBytesLocked();
+        if (cur > peakVramPoolBytes) peakVramPoolBytes = cur;
+    }
+
+    void TrimPoolToBudgetLocked() noexcept {
+        UpdateVramPeakLocked();
+        if (CurrentVramPoolBytesLocked() > maxVramPoolBytes) {
+            srcSlot.Reset(); selSlot.Reset();
+            aux0.Reset(); aux1.Reset(); aux2.Reset(); aux3.Reset();
+            outSlot.Reset();
+            stagingTex.Reset(); stagingW = stagingH = 0;
+        }
+    }
+
+    void ScheduleTransientBackoffLocked(bool wasDeviceRemoved) noexcept {
+        if (wasDeviceRemoved) {
+            ++deviceRemovedResets;
+        }
+        ++consecutiveFailures;
+        const uint64_t baseMs = (testBackoffMs > 0) ? testBackoffMs : 500u;
+        const uint32_t shift = (consecutiveFailures > 1u) ? std::min<uint32_t>(consecutiveFailures - 1u, 4u) : 0u;
+        const uint64_t delayMs = std::min<uint64_t>(baseMs << shift, 8000u);
+        nextRetryMs = NowMs() + delayMs;
+        initState = GpuInitState::TransientFailure;
+    }
+
+    bool CheckDeviceRemovedLocked() {
+        if (faultMode == DeviceFaultMode::SimulateDeviceRemoved) {
+            faultMode = DeviceFaultMode::None;
+            ShutdownLocked(false);
+            ScheduleTransientBackoffLocked(true);
+            return false;
+        }
+        if (!dev) return false;
+        const HRESULT rem = dev->GetDeviceRemovedReason();
+        if (FAILED(rem)) {
+            ShutdownLocked(false);
+            ScheduleTransientBackoffLocked(true);
+            return false;
+        }
+        return true;
+    }
 
     bool EnsureInit() {
-        if (initialized) return ready;
-        initialized = true;
-        D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0;
-        HRESULT hr = D3D11CreateDevice(
-            nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr,
-            D3D11_CREATE_DEVICE_SINGLETHREADED,
-            &fl, 1, D3D11_SDK_VERSION,
-            &dev, nullptr, &ctx);
-        if (FAILED(hr) || !dev || !ctx) {
-            hr = D3D11CreateDevice(
-                nullptr, D3D_DRIVER_TYPE_WARP, nullptr,
-                D3D11_CREATE_DEVICE_SINGLETHREADED,
+        if (initState == GpuInitState::Unsupported) {
+            return false;
+        }
+        if (initState == GpuInitState::Available) {
+            if (!CheckDeviceRemovedLocked()) {
+                return false;
+            }
+            RecordThreadIdLocked();
+            return true;
+        }
+        if (initState == GpuInitState::TransientFailure) {
+            if (NowMs() < nextRetryMs) {
+                ++backoffSkips;
+                return false;
+            }
+        }
+
+        // R05 fault-injection path for deterministic unit tests
+        if (faultMode == DeviceFaultMode::FailNextCreateTransient) {
+            faultMode = DeviceFaultMode::None;
+            ShutdownLocked(false);
+            ScheduleTransientBackoffLocked(false);
+            return false;
+        }
+        if (faultMode == DeviceFaultMode::FailCreateUnsupported) {
+            faultMode = DeviceFaultMode::None;
+            ShutdownLocked(false);
+            initState = GpuInitState::Unsupported;
+            return false;
+        }
+
+        // R09: Remove D3D11_CREATE_DEVICE_SINGLETHREADED because host filter passes can create,
+        // execute (multi-document), and shut down across different threads. Thread-safe D3D11
+        // device + engine mutex guarantees safe cross-thread lifetimes. Optional debug layer via env.
+        UINT devFlags = 0u;
+        bool debugRequired = false;
+        wchar_t dbgEnv[8]{};
+        if (GetEnvironmentVariableW(L"CSPPLUS_D3D11_DEBUG", dbgEnv, _countof(dbgEnv)) > 0 && dbgEnv[0] == L'1') {
+            devFlags |= D3D11_CREATE_DEVICE_DEBUG;
+            wchar_t reqEnv[8]{};
+            if (GetEnvironmentVariableW(L"CSPPLUS_D3D11_DEBUG_REQUIRED", reqEnv, _countof(reqEnv)) > 0 && reqEnv[0] == L'1') {
+                debugRequired = true;
+            }
+        }
+
+        auto tryCreate = [&](D3D_DRIVER_TYPE drv, UINT flags) -> HRESULT {
+            D3D_FEATURE_LEVEL fl = D3D_FEATURE_LEVEL_11_0;
+            return D3D11CreateDevice(
+                nullptr, drv, nullptr, flags,
                 &fl, 1, D3D11_SDK_VERSION,
                 &dev, nullptr, &ctx);
+        };
+
+        HRESULT hr = tryCreate(D3D_DRIVER_TYPE_HARDWARE, devFlags);
+        if (FAILED(hr) && (devFlags & D3D11_CREATE_DEVICE_DEBUG) && !debugRequired) {
+            devFlags &= ~D3D11_CREATE_DEVICE_DEBUG;
+            hr = tryCreate(D3D_DRIVER_TYPE_HARDWARE, devFlags);
         }
-        if (FAILED(hr) || !dev || !ctx) return false;
+        if (FAILED(hr) || !dev || !ctx) {
+            dev.Reset(); ctx.Reset();
+            hr = tryCreate(D3D_DRIVER_TYPE_WARP, devFlags);
+        }
+        if (FAILED(hr) || !dev || !ctx) {
+            ShutdownLocked(false);
+            if (hr == DXGI_ERROR_UNSUPPORTED || hr == E_NOINTERFACE || hr == E_INVALIDARG) {
+                initState = GpuInitState::Unsupported;
+            } else {
+                ScheduleTransientBackoffLocked(hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET);
+            }
+            return false;
+        }
+
+        debugLayerActive = (devFlags & D3D11_CREATE_DEVICE_DEBUG) ? 1u : 0u;
+        if (debugLayerActive) {
+            ComPtr<ID3D11InfoQueue> iq;
+            if (SUCCEEDED(dev.As(&iq)) && iq) {
+                iq->ClearStoredMessages();
+            }
+        }
+        createThreadId = GetCurrentThreadId();
+        lastExecThreadId = createThreadId;
 
         auto mkCS = [&](const void* bc, size_t sz, ComPtr<ID3D11ComputeShader>& out) -> bool {
             return SUCCEEDED(dev->CreateComputeShader(bc, sz, nullptr, &out));
@@ -474,7 +1124,8 @@ public:
             !mkCS(NP_CS_GlowComposite, sizeof(NP_CS_GlowComposite), csGlowComposite) ||
             !mkCS(NP_CS_InflateHeight, sizeof(NP_CS_InflateHeight), csInflateHeight) ||
             !mkCS(NP_CS_InflateShade, sizeof(NP_CS_InflateShade), csInflateShade)) {
-            ShutdownLocked();
+            ShutdownLocked(false);
+            ScheduleTransientBackoffLocked(false);
             return false;
         }
 
@@ -487,7 +1138,8 @@ public:
             return SUCCEEDED(dev->CreateBuffer(&bd, nullptr, &out));
         };
         if (!mkCB(sizeof(PassCB), cbPass) || !mkCB(sizeof(ColorFilterCB), cbColor)) {
-            ShutdownLocked();
+            ShutdownLocked(false);
+            ScheduleTransientBackoffLocked(false);
             return false;
         }
 
@@ -500,7 +1152,8 @@ public:
         lbd.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
         lbd.StructureByteStride = sizeof(uint32_t);
         if (FAILED(dev->CreateBuffer(&lbd, nullptr, &lutBuf))) {
-            ShutdownLocked();
+            ShutdownLocked(false);
+            ScheduleTransientBackoffLocked(false);
             return false;
         }
         D3D11_SHADER_RESOURCE_VIEW_DESC lsrv{};
@@ -509,15 +1162,62 @@ public:
         lsrv.Buffer.FirstElement = 0;
         lsrv.Buffer.NumElements = kMaxColorOps * kLutFloatsPerOp;
         if (FAILED(dev->CreateShaderResourceView(lutBuf.Get(), &lsrv, &lutSrv))) {
-            ShutdownLocked();
+            ShutdownLocked(false);
+            ScheduleTransientBackoffLocked(false);
             return false;
         }
 
-        ready = true;
+        initState = GpuInitState::Available;
+        consecutiveFailures = 0;
+        nextRetryMs = 0;
         return true;
     }
 
-    void ShutdownLocked() {
+    void DrainDebugInfoQueueLocked(bool checkLiveSummary) noexcept {
+        if (!debugLayerActive || !dev) return;
+        ComPtr<ID3D11InfoQueue> iq;
+        if (FAILED(dev.As(&iq)) || !iq) return;
+        const UINT64 n = iq->GetNumStoredMessagesAllowedByRetrievalFilter();
+        std::vector<uint8_t> buf;
+        for (UINT64 i = 0; i < n; ++i) {
+            SIZE_T len = 0;
+            if (FAILED(iq->GetMessage(i, nullptr, &len)) || len < sizeof(D3D11_MESSAGE)) continue;
+            buf.resize(len);
+            auto* msg = reinterpret_cast<D3D11_MESSAGE*>(buf.data());
+            if (FAILED(iq->GetMessage(i, msg, &len))) continue;
+            if (checkLiveSummary) {
+                // ReportLiveDeviceObjects emits D3D11_MESSAGE_SEVERITY_WARNING lines like:
+                //   "Live ID3D11Device at ..., Refcount: 2" (expected: dev + ID3D11Debug)
+                //   "Live ID3D11Texture2D at ..., Refcount: 1" (genuine child leak!)
+                if (msg->pDescription) {
+                    const char* d = msg->pDescription;
+                    if (std::strstr(d, "Live ID3D11") != nullptr &&
+                        std::strstr(d, "Live ID3D11Device ") == nullptr &&
+                        std::strstr(d, "Live ID3D11Device at") == nullptr) {
+                        ++debugLiveObjectLeaks;
+                    } else if (std::strstr(d, "Live ID3D11Context") != nullptr) {
+                        ++debugLiveObjectLeaks;
+                    }
+                }
+            } else {
+                if (msg->Severity == D3D11_MESSAGE_SEVERITY_CORRUPTION) {
+                    ++debugCorruptionCount;
+                } else if (msg->Severity == D3D11_MESSAGE_SEVERITY_ERROR) {
+                    ++debugErrorCount;
+                } else if (msg->Severity == D3D11_MESSAGE_SEVERITY_WARNING) {
+                    ++debugWarningCount;
+                }
+            }
+        }
+        iq->ClearStoredMessages();
+    }
+
+    void ShutdownLocked(bool clearFailureState = true) {
+        if (ctx) {
+            ctx->ClearState();
+            ctx->Flush();
+        }
+        DrainDebugInfoQueueLocked(false);
         srcSlot.Reset(); selSlot.Reset(); aux0.Reset(); aux1.Reset(); aux2.Reset(); aux3.Reset(); outSlot.Reset();
         stagingTex.Reset(); stagingW = stagingH = 0;
         lutSrv.Reset(); lutBuf.Reset(); cbColor.Reset(); cbPass.Reset();
@@ -529,10 +1229,31 @@ public:
         csArtBilateral.Reset(); csArtFDoGPerp.Reset(); csArtFDoGTang.Reset(); csArtComposite.Reset();
         csDrawExtract.Reset(); csCrystalize.Reset(); csDropShadow.Reset();
         csGlowBright.Reset(); csGlowComposite.Reset(); csInflateHeight.Reset(); csInflateShade.Reset();
-        ctx.Reset(); dev.Reset();
-        ready = false;
-        initialized = false;
+        ctx.Reset();
+        if (debugLayerActive && dev) {
+            DrainDebugInfoQueueLocked(false);
+            ComPtr<ID3D11Debug> dbg;
+            if (SUCCEEDED(dev.As(&dbg)) && dbg) {
+                dbg->ReportLiveDeviceObjects(
+                    static_cast<D3D11_RLDO_FLAGS>(D3D11_RLDO_SUMMARY | D3D11_RLDO_IGNORE_INTERNAL));
+                DrainDebugInfoQueueLocked(true);
+            }
+        }
+        dev.Reset();
+        if (clearFailureState) {
+            initState = GpuInitState::Uninitialized;
+            consecutiveFailures = 0;
+            nextRetryMs = 0;
+            // P04: Reclaim all pass generation map entries on Shutdown & cancel any active runs.
+            std::lock_guard<std::mutex> glk(genMtx);
+            for (ActiveRunSlot* slot : activeRuns) {
+                if (slot) slot->cancelled.store(true, std::memory_order_release);
+            }
+            passGenerations.clear();
+        }
     }
+
+    GpuInitState InitState() const noexcept { return initState; }
 
     bool UploadSrcRgba(const uint8_t* rgba, int w, int h) {
         if (!srcSlot.Ensure(dev.Get(), w, h, DXGI_FORMAT_R8G8B8A8_UNORM, false)) return false;
@@ -556,8 +1277,8 @@ public:
     bool EnsureStaging(int w, int h) {
         if (stagingTex && stagingW >= w && stagingH >= h) return true;
         stagingTex.Reset();
-        stagingW = std::max(w, stagingW);
-        stagingH = std::max(h, stagingH);
+        stagingW = (stagingW > 0 && std::max(w, stagingW) <= 4096) ? std::max(w, stagingW) : w;
+        stagingH = (stagingH > 0 && std::max(h, stagingH) <= 4096) ? std::max(h, stagingH) : h;
         D3D11_TEXTURE2D_DESC td{};
         td.Width = static_cast<UINT>(stagingW);
         td.Height = static_cast<UINT>(stagingH);
@@ -567,15 +1288,29 @@ public:
         td.SampleDesc.Count = 1;
         td.Usage = D3D11_USAGE_STAGING;
         td.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
-        return SUCCEEDED(dev->CreateTexture2D(&td, nullptr, &stagingTex));
+        if (FAILED(dev->CreateTexture2D(&td, nullptr, &stagingTex))) {
+            stagingW = stagingH = 0;
+            return false;
+        }
+        UpdateVramPeakLocked();
+        return true;
     }
 
     bool ReadbackOut(int w, int h, uint8_t* dstRgba) {
         if (!EnsureStaging(w, h)) return false;
+        const uint64_t tMap0 = QpcNowUs();
         D3D11_BOX box{ 0, 0, 0, static_cast<UINT>(w), static_cast<UINT>(h), 1 };
         ctx->CopySubresourceRegion(stagingTex.Get(), 0, 0, 0, 0, outSlot.tex.Get(), 0, &box);
         D3D11_MAPPED_SUBRESOURCE mapped{};
-        if (FAILED(ctx->Map(stagingTex.Get(), 0, D3D11_MAP_READ, 0, &mapped))) return false;
+        const HRESULT mapHr = ctx->Map(stagingTex.Get(), 0, D3D11_MAP_READ, 0, &mapped);
+        if (FAILED(mapHr)) {
+            if (mapHr == DXGI_ERROR_DEVICE_REMOVED || mapHr == DXGI_ERROR_DEVICE_RESET ||
+                (dev && FAILED(dev->GetDeviceRemovedReason()))) {
+                ShutdownLocked(false);
+                ScheduleTransientBackoffLocked(true);
+            }
+            return false;
+        }
         for (int y = 0; y < h; ++y) {
             std::memcpy(
                 dstRgba + static_cast<size_t>(y) * static_cast<size_t>(w) * 4u,
@@ -583,6 +1318,9 @@ public:
                 static_cast<size_t>(w) * 4u);
         }
         ctx->Unmap(stagingTex.Get(), 0);
+        const uint64_t tMap1 = QpcNowUs();
+        totalMapReadbackUs += (tMap1 >= tMap0) ? (tMap1 - tMap0) : 0u;
+        UpdateVramPeakLocked();
         return true;
     }
 
@@ -1221,8 +1959,9 @@ public:
     }
 
 private:
-    bool initialized = false;
-    bool ready = false;
+    GpuInitState initState = GpuInitState::Uninitialized;
+    uint32_t consecutiveFailures = 0;
+    uint64_t nextRetryMs = 0;
     ComPtr<ID3D11Device>        dev;
     ComPtr<ID3D11DeviceContext> ctx;
 
@@ -1312,32 +2051,453 @@ static bool ExtractColorOps(
     return true;
 }
 
-static bool ExecuteHostPass(const NativePassRequest* req) {
-    if (!req || req->structSize < sizeof(NativePassRequest) ||
-        !req->passObj || !req->progress || !req->ctx || !req->hostApi) {
+// P03: Unified peak CPU (including cumulative undo + metadata + tile scratch) & VRAM estimator.
+struct PassMemoryEstimate {
+    uint64_t undoBytes        = 0;
+    uint64_t tileScratchBytes = 0;
+    uint64_t totalCpuBytes    = 0;
+    uint64_t vramBytes        = 0;
+};
+
+static uint64_t EstimateTileScratchCpuBytes(int inW, int inH, int outW, int outH, bool hasSel) noexcept {
+    const uint64_t inBytes  = static_cast<uint64_t>(inW) * static_cast<uint64_t>(inH) * 4u;
+    const uint64_t outBytes = static_cast<uint64_t>(outW) * static_cast<uint64_t>(outH) * 4u;
+    const uint64_t selBytes = hasSel ? (static_cast<uint64_t>(outW) * static_cast<uint64_t>(outH)) : 0u;
+    return inBytes + outBytes + selBytes;
+}
+
+static uint64_t EstimatePassVramBytes(int inW, int inH, int outW, int outH, bool hasSel, uint32_t passKind) noexcept {
+    const uint64_t inPx  = static_cast<uint64_t>(inW) * static_cast<uint64_t>(inH);
+    const uint64_t outPx = static_cast<uint64_t>(outW) * static_cast<uint64_t>(outH);
+    uint64_t auxBytes = 0;
+    switch (passKind) {
+    case NATIVE_PASS_GAUSSIAN_BLUR:
+    case NATIVE_PASS_UNSHARP_MASK:
+    case NATIVE_PASS_DROP_SHADOW:
+        auxBytes = outPx * 16u; // 1x RGBA32F intermediate
+        break;
+    case NATIVE_PASS_LENS_BLUR:
+    case NATIVE_PASS_GLOW_EFFECT:
+    case NATIVE_PASS_INFLATE:
+        auxBytes = inPx * 32u;  // 2x RGBA32F intermediates
+        break;
+    case NATIVE_PASS_FLOW_BASED_ABSTRACTION:
+        auxBytes = inPx * 64u;  // 4x RGBA32F intermediates
+        break;
+    default:
+        auxBytes = 0;
+        break;
+    }
+    const uint64_t srcOutStaging = inPx * 4u + outPx * 8u + (hasSel ? outPx : 0u);
+    return srcOutStaging + auxBytes;
+}
+
+static bool PlanExecutionTiles(
+    const NativeRect& workLocal, int srcW, int srcH,
+    int haloPx, bool hasSel, uint32_t passKind,
+    bool includeUndo, bool isGray, bool writeAlpha,
+    uint64_t maxCpuBytes, uint64_t maxVramBytes, int maxTileDim,
+    std::vector<NativeRect>& outTiles,
+    PassMemoryEstimate* outEstimate = nullptr)
+{
+    outTiles.clear();
+    if (outEstimate) *outEstimate = {};
+    const int fullW = workLocal.right - workLocal.left;
+    const int fullH = workLocal.bottom - workLocal.top;
+    if (fullW <= 0 || fullH <= 0) return false;
+
+    const uint64_t undoBytes = includeUndo
+        ? UndoCanvasArena::EstimateRequiredBytes(fullW, fullH, isGray, writeAlpha)
+        : 0u;
+    if (undoBytes >= maxCpuBytes && includeUndo) {
+        // Cumulative undo buffer alone exceeds available CPU budget -> reject BEFORE any target write!
+        if (outEstimate) {
+            outEstimate->undoBytes = undoBytes;
+            outEstimate->totalCpuBytes = undoBytes;
+        }
         return false;
     }
+
+    auto evaluateTile = [&](int tw, int th, PassMemoryEstimate& est) -> bool {
+        const int inW = std::min(srcW, tw + 2 * haloPx);
+        const int inH = std::min(srcH, th + 2 * haloPx);
+        if (inW <= 0 || inH <= 0 || inW > 16384 || inH > 16384) return false;
+        if (inW > maxTileDim || inH > maxTileDim) return false;
+        const uint64_t scratch = EstimateTileScratchCpuBytes(inW, inH, tw, th, hasSel);
+        const uint64_t totalCpu = undoBytes + scratch;
+        const uint64_t vram = EstimatePassVramBytes(inW, inH, tw, th, hasSel, passKind);
+        est.undoBytes = undoBytes;
+        est.tileScratchBytes = scratch;
+        est.totalCpuBytes = totalCpu;
+        est.vramBytes = vram;
+        return totalCpu <= maxCpuBytes && vram <= maxVramBytes;
+    };
+
+    // Fast path: full work rectangle fits within both CPU (incl. undo!) and VRAM budgets!
+    const int fullInW = std::min(srcW, workLocal.right + haloPx) - std::max(0, workLocal.left - haloPx);
+    const int fullInH = std::min(srcH, workLocal.bottom + haloPx) - std::max(0, workLocal.top - haloPx);
+    if (fullInW <= maxTileDim && fullInH <= maxTileDim) {
+        const uint64_t scratch = EstimateTileScratchCpuBytes(fullInW, fullInH, fullW, fullH, hasSel);
+        const uint64_t totalCpu = undoBytes + scratch;
+        const uint64_t vram = EstimatePassVramBytes(fullInW, fullInH, fullW, fullH, hasSel, passKind);
+        if (totalCpu <= maxCpuBytes && vram <= maxVramBytes) {
+            if (outEstimate) {
+                outEstimate->undoBytes = undoBytes;
+                outEstimate->tileScratchBytes = scratch;
+                outEstimate->totalCpuBytes = totalCpu;
+                outEstimate->vramBytes = vram;
+            }
+            outTiles.push_back(workLocal);
+            return true;
+        }
+    }
+
+    // RadialBlur requires global center-to-corner sampling across the entire canvas -> early CPU fallback.
+    if (passKind == NATIVE_PASS_RADIAL_BLUR) {
+        return false;
+    }
+
+    // Subdivide adaptively along the larger dimension first (preserves ultra-narrow strips like 16384x32 cleanly).
+    const int maxOutW = std::max(0, maxTileDim - 2 * haloPx);
+    const int maxOutH = std::max(0, maxTileDim - 2 * haloPx);
+    if (maxOutW < 64 || maxOutH < 64) {
+        return false;
+    }
+    int tileW = std::min(fullW, maxOutW);
+    int tileH = std::min(fullH, maxOutH);
+    PassMemoryEstimate chosen{};
+    while (!evaluateTile(tileW, tileH, chosen)) {
+        if (tileW >= tileH && tileW > 64) {
+            tileW = std::max(64, tileW / 2);
+        } else if (tileH > 64) {
+            tileH = std::max(64, tileH / 2);
+        } else {
+            if (outEstimate) *outEstimate = chosen;
+            return false; // Even minimal 64x64 + halo + cumulative undo exceeds budget -> safe native CPU fallback!
+        }
+    }
+
+    if (outEstimate) *outEstimate = chosen;
+    for (int y = workLocal.top; y < workLocal.bottom; y += tileH) {
+        const int yEnd = std::min(workLocal.bottom, y + tileH);
+        for (int x = workLocal.left; x < workLocal.right; x += tileW) {
+            const int xEnd = std::min(workLocal.right, x + tileW);
+            outTiles.push_back(NativeRect{ x, y, xEnd, yEnd });
+        }
+    }
+    return !outTiles.empty();
+}
+
+static bool DispatchSingleTileGpuLocked(
+    NativePassGpuEngine& eng,
+    const NativePassRequest* req,
+    const HostFilterCtx* ctx,
+    bool isGray,
+    const std::vector<NativeColorOpDesc>& colorOps,
+    const uint8_t* srcRgba, int inOriginCanvasX, int inOriginCanvasY, int inW, int inH,
+    const uint8_t* selPtr, int outOriginCanvasX, int outOriginCanvasY, int outW, int outH,
+    uint8_t* outRgba)
+{
+    if (!eng.EnsureInit()) return false;
+    const uint64_t tSub0 = QpcNowUs();
+    bool gpuOk = false;
+
+    switch (req->passKind) {
+    case NATIVE_PASS_COLOR_FILTER:
+        gpuOk = eng.RunColorFilter(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, isGray,
+            colorOps.data(), static_cast<int>(colorOps.size()), outRgba);
+        break;
+    case NATIVE_PASS_GAUSSIAN_BLUR: {
+        const double rad = ReadAt<double>(req->passObj, 0x928);
+        gpuOk = eng.RunGaussOrUnsharp(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            rad, false, 0, 0, outRgba);
+        break;
+    }
+    case NATIVE_PASS_UNSHARP_MASK: {
+        const int rad   = ReadAt<int32_t>(req->passObj, 0x18);
+        const int thr   = ReadAt<int32_t>(req->passObj, 0x1c);
+        const int str   = ReadAt<int32_t>(req->passObj, 0x20);
+        gpuOk = eng.RunGaussOrUnsharp(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            static_cast<double>(rad), true, str, thr, outRgba);
+        break;
+    }
+    case NATIVE_PASS_LATERAL_BLUR: {
+        const double dist   = ReadAt<double>(req->passObj, 0x08);
+        const int angleDeg  = ReadAt<int32_t>(req->passObj, 0x10);
+        const int dirMode   = ReadAt<int32_t>(req->passObj, 0x14);
+        const int algoMode  = ReadAt<int32_t>(req->passObj, 0x18);
+        gpuOk = eng.RunMotionBlur(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            dist, angleDeg, dirMode, algoMode, outRgba);
+        break;
+    }
+    case NATIVE_PASS_RADIAL_BLUR: {
+        const NativePoint center = ReadAt<NativePoint>(req->passObj, 0x08);
+        const double amount      = ReadAt<double>(req->passObj, 0x10);
+        const int dirMode        = ReadAt<int32_t>(req->passObj, 0x18);
+        const int algoMode       = ReadAt<int32_t>(req->passObj, 0x1c);
+        gpuOk = eng.RunRadialBlur(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            amount, center.x, center.y, dirMode, algoMode, outRgba);
+        break;
+    }
+    case NATIVE_PASS_LENS_BLUR: {
+        const double radius     = ReadAt<double>(req->passObj, 0x20);
+        const int sides         = ReadAt<int32_t>(req->passObj, 0x28);
+        const double gamma      = ReadAt<double>(req->passObj, 0x30);
+        const double bladeAngle = ReadAt<double>(req->passObj, 0x38);
+        const int edgeMode      = ReadAt<int32_t>(req->passObj, 0x40);
+        gpuOk = eng.RunLensBlur(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            radius, sides, gamma, bladeAngle, edgeMode, outRgba);
+        break;
+    }
+    case NATIVE_PASS_CHROMATIC_ABERRATION: {
+        const int mode           = ReadAt<int32_t>(req->passObj, 0x30);
+        const double intensity   = ReadAt<double>(req->passObj, 0x38);
+        const double angleTurns  = ReadAt<double>(req->passObj, 0x40);
+        const NativePoint center = ReadAt<NativePoint>(req->passObj, 0x48);
+        gpuOk = eng.RunChromaticAberration(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            mode, intensity, angleTurns, center.x, center.y, outRgba);
+        break;
+    }
+    case NATIVE_PASS_FILM_CAMERA_STYLE: {
+        const double overallInt  = ReadAt<double>(req->passObj, 0x48);
+        const int mode           = ReadAt<int32_t>(req->passObj, 0x54);
+        const double sepiaTone   = ReadAt<double>(req->passObj, 0x58);
+        const NativePoint center = ReadAt<NativePoint>(req->passObj, 0x60);
+        const double caInt       = ReadAt<double>(req->passObj, 0x68);
+        const double noise255    = ReadAt<double>(req->passObj, 0x70);
+        const uint32_t seed      = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(req->passObj) ^ 0x5A17C3E1u);
+        gpuOk = eng.RunFilmCameraStyle(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            mode, overallInt, sepiaTone, caInt, noise255, center.x, center.y,
+            seed, outRgba);
+        break;
+    }
+    case NATIVE_PASS_NOISE: {
+        const int colorMode  = ReadAt<int32_t>(req->passObj, 0x08);
+        const float strength = ReadAt<float>(req->passObj, 0x0c);
+        const uint32_t seed  = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(req->passObj) ^ 0x9E3779B9u);
+        gpuOk = eng.RunNoise(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            colorMode, strength, seed, outRgba);
+        break;
+    }
+    case NATIVE_PASS_FLOW_BASED_ABSTRACTION: {
+        const int procMode = ReadAt<int32_t>(req->passObj, 0x94);
+        int32_t params9[9]{};
+        for (int k = 0; k < 9; ++k) {
+            params9[k] = ReadAt<int32_t>(req->passObj, 0x98 + static_cast<size_t>(k) * 4u);
+        }
+        gpuOk = eng.RunFlowBasedAbstraction(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            procMode, params9, outRgba);
+        break;
+    }
+    case NATIVE_PASS_DRAWING_EXTRACTION: {
+        const int rad = ReadAt<int32_t>(req->passObj, 0x18);
+        gpuOk = eng.RunDrawingExtraction(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            rad, outRgba);
+        break;
+    }
+    case NATIVE_PASS_CRYSTALIZE: {
+        const double cellSize = ReadAt<double>(req->passObj, 0x30);
+        const int randomness  = ReadAt<int32_t>(req->passObj, 0x38);
+        const int seedX       = ReadAt<int32_t>(req->passObj, 0x3c);
+        const int seedY       = ReadAt<int32_t>(req->passObj, 0x40);
+        const uint32_t seed   = static_cast<uint32_t>(seedX * 73856093 ^ seedY * 19349663 ^ 0x51A39C2Du);
+        gpuOk = eng.RunCrystalize(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            cellSize, randomness, seedX, seedY, seed, outRgba);
+        break;
+    }
+    case NATIVE_PASS_DROP_SHADOW: {
+        const double blurR   = ReadAt<double>(req->passObj, 0x948);
+        const double angleD  = ReadAt<double>(req->passObj, 0x950);
+        const double dist    = ReadAt<double>(req->passObj, 0x958);
+        const uint8_t sR     = static_cast<uint8_t>(ReadAt<uint32_t>(req->passObj, 0x960) >> 24);
+        const uint8_t sG     = static_cast<uint8_t>(ReadAt<uint32_t>(req->passObj, 0x964) >> 24);
+        const uint8_t sB     = static_cast<uint8_t>(ReadAt<uint32_t>(req->passObj, 0x968) >> 24);
+        const double opacPct = ReadAt<double>(req->passObj, 0x970);
+        gpuOk = eng.RunDropShadow(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            blurR, angleD, dist, sR, sG, sB, opacPct, outRgba);
+        break;
+    }
+    case NATIVE_PASS_GLOW_EFFECT: {
+        const int blurR      = ReadAt<int32_t>(req->passObj, 0x08);
+        const int brightness = ReadAt<int32_t>(req->passObj, 0x0c);
+        const int intensity  = ReadAt<int32_t>(req->passObj, 0x10);
+        gpuOk = eng.RunGlowEffect(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            blurR, brightness, intensity, outRgba);
+        break;
+    }
+    case NATIVE_PASS_INFLATE: {
+        const double hScale = ReadAt<double>(req->passObj, 0x40);
+        const double spec   = ReadAt<double>(req->passObj, 0x48);
+        const double rad    = ReadAt<double>(req->passObj, 0x50);
+        const double amb    = ReadAt<double>(req->passObj, 0x58);
+        const double lightI = ReadAt<double>(req->passObj, 0x60);
+        const double ldir[3] = {
+            ReadAt<double>(req->passObj, 0x68),
+            ReadAt<double>(req->passObj, 0x70),
+            ReadAt<double>(req->passObj, 0x78)
+        };
+        gpuOk = eng.RunInflate(
+            srcRgba, inOriginCanvasX, inOriginCanvasY, inW, inH,
+            selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+            ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
+            rad, hScale, amb, lightI, spec, ldir, outRgba);
+        break;
+    }
+    default:
+        gpuOk = false;
+        break;
+    }
+
+    const uint64_t tSub1 = QpcNowUs();
+    eng.totalGpuSubmitUs += (tSub1 >= tSub0) ? (tSub1 - tSub0) : 0u;
+    if (gpuOk && !eng.CheckDeviceRemovedLocked()) {
+        gpuOk = false;
+    }
+    eng.TrimPoolToBudgetLocked();
+    return gpuOk;
+}
+
+struct ScopedCpuBudgetReservation {
+    NativePassGpuEngine& eng;
+    uint64_t reservedBytes = 0;
+
+    explicit ScopedCpuBudgetReservation(NativePassGpuEngine& e) noexcept : eng(e) {}
+    ~ScopedCpuBudgetReservation() noexcept { Release(); }
+    ScopedCpuBudgetReservation(const ScopedCpuBudgetReservation&) = delete;
+    ScopedCpuBudgetReservation& operator=(const ScopedCpuBudgetReservation&) = delete;
+
+    bool TryReserve(uint64_t bytes) noexcept {
+        std::lock_guard<std::mutex> lk(eng.mtx);
+        if (bytes > eng.maxCpuScratchBytes ||
+            eng.activeCpuScratchBytes > eng.maxCpuScratchBytes - bytes) {
+            ++eng.budgetRejections;
+            return false;
+        }
+        eng.activeCpuScratchBytes += bytes;
+        reservedBytes = bytes;
+        if (eng.activeCpuScratchBytes > eng.peakCpuScratchBytes) {
+            eng.peakCpuScratchBytes = eng.activeCpuScratchBytes;
+        }
+        return true;
+    }
+
+    bool TryAdjustToActual(uint64_t actualBytes) noexcept {
+        std::lock_guard<std::mutex> lk(eng.mtx);
+        if (actualBytes <= reservedBytes) {
+            return true;
+        }
+        const uint64_t delta = actualBytes - reservedBytes;
+        if (delta > eng.maxCpuScratchBytes ||
+            eng.activeCpuScratchBytes > eng.maxCpuScratchBytes - delta) {
+            ++eng.budgetRejections;
+            return false;
+        }
+        eng.activeCpuScratchBytes += delta;
+        reservedBytes = actualBytes;
+        if (eng.activeCpuScratchBytes > eng.peakCpuScratchBytes) {
+            eng.peakCpuScratchBytes = eng.activeCpuScratchBytes;
+        }
+        return true;
+    }
+
+    void Release() noexcept {
+        if (reservedBytes == 0u) return;
+        std::lock_guard<std::mutex> lk(eng.mtx);
+        if (eng.activeCpuScratchBytes >= reservedBytes) {
+            eng.activeCpuScratchBytes -= reservedBytes;
+        } else {
+            eng.activeCpuScratchBytes = 0u;
+        }
+        reservedBytes = 0u;
+    }
+};
+
+struct ActiveRunGuard {
+    NativePassGpuEngine& eng;
+    NativePassGpuEngine::ActiveRunSlot slot{};
+    uint64_t gen = 0;
+
+    ActiveRunGuard(NativePassGpuEngine& e, void* passObj, uint64_t prepareEpoch)
+        : eng(e), gen(e.BeginActiveRun(passObj, prepareEpoch, slot)) {}
+    ~ActiveRunGuard() noexcept { eng.EndActiveRun(slot); }
+    ActiveRunGuard(const ActiveRunGuard&) = delete;
+    ActiveRunGuard& operator=(const ActiveRunGuard&) = delete;
+};
+
+static int ExecuteHostPass(const NativePassRequest* req) {
+    static constexpr size_t kMinRequestV1Size =
+        offsetof(NativePassRequest, colorFilterVts) + sizeof(req->colorFilterVts);
+    if (!req || req->structSize < kMinRequestV1Size ||
+        !req->passObj || !req->progress || !req->ctx || !req->hostApi) {
+        return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
+    }
+
+    const bool hasV2EpochFields = (req->structSize >= sizeof(NativePassRequest));
+    const uint64_t prepareEpoch = hasV2EpochFields ? req->prepareEpoch : 0u;
+    const PFN_NativePassIsEpochCurrent epochCheckFn = hasV2EpochFields ? req->isEpochCurrent : nullptr;
+    void* const epochUserCtx = hasV2EpochFields ? req->epochUserCtx : nullptr;
 
     const auto* ctx = static_cast<const HostFilterCtx*>(req->ctx);
     auto* prog = static_cast<HostProgress*>(req->progress);
     void* srcOff = ctx->srcOffscreen.obj;
     void* dstOff = ctx->dstOffscreen.obj;
-    if (!dstOff) return false;
+    if (!dstOff) return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
 
     const bool isInPlaceColorFilter = (req->passKind == NATIVE_PASS_COLOR_FILTER);
     void* readOff = isInPlaceColorFilter ? dstOff : srcOff;
-    if (!readOff) return false;
+    if (!readOff) return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
 
     const int dstW = ReadAt<int32_t>(dstOff, kOffOffscreenW);
     const int dstH = ReadAt<int32_t>(dstOff, kOffOffscreenH);
     const int srcW = ReadAt<int32_t>(readOff, kOffOffscreenW);
     const int srcH = ReadAt<int32_t>(readOff, kOffOffscreenH);
     if (dstW <= 0 || dstH <= 0 || srcW <= 0 || srcH <= 0 || dstW != srcW || dstH != srcH) {
-        return false;
+        return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
     }
-    if (ctx->canvasW <= 0 || ctx->canvasH <= 0) return false;
-    // Guard extreme dimensions beyond D3D11 16384 texture limit
-    if (dstW > 16384 || dstH > 16384) return false;
+    if (ctx->canvasW <= 0 || ctx->canvasH <= 0) return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
+    if (dstW > 16384 || dstH > 16384) return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
 
     // Compute exact active work rectangle in offscreen-local coordinates
     const int dx0 = -ctx->dstOrigin.x;
@@ -1363,10 +2523,13 @@ static bool ExecuteHostPass(const NativePassRequest* req) {
     }
 
     if (workLocal.left >= workLocal.right || workLocal.top >= workLocal.bottom) {
+        if (epochCheckFn && !epochCheckFn(epochUserCtx, req->passObj, prepareEpoch)) {
+            return NATIVE_PASS_RC_CANCELLED;
+        }
         prog->totalSteps = 1;
         prog->doneSteps  = 1;
         prog->dirtyRect  = { 0, 0, 0, 0 };
-        return true;
+        return NATIVE_PASS_RC_SUCCESS;
     }
 
     // Determine spatial halo required for this pass
@@ -1374,7 +2537,9 @@ static bool ExecuteHostPass(const NativePassRequest* req) {
     std::vector<NativeColorOpDesc> colorOps;
     switch (req->passKind) {
     case NATIVE_PASS_COLOR_FILTER:
-        if (!ExtractColorOps(req->passObj, req->hostApi, req->colorFilterVts, colorOps)) return false;
+        if (!ExtractColorOps(req->passObj, req->hostApi, req->colorFilterVts, colorOps)) {
+            return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
+        }
         haloPx = 0;
         break;
     case NATIVE_PASS_GAUSSIAN_BLUR:
@@ -1387,7 +2552,7 @@ static bool ExecuteHostPass(const NativePassRequest* req) {
         haloPx = std::clamp(static_cast<int>(std::ceil(ReadAt<double>(req->passObj, 0x08))), 0, 512);
         break;
     case NATIVE_PASS_RADIAL_BLUR:
-        haloPx = std::max(dstW, dstH); // Radial blur samples toward/away from center across canvas
+        haloPx = std::max(dstW, dstH);
         break;
     case NATIVE_PASS_LENS_BLUR:
         haloPx = std::clamp(static_cast<int>(std::ceil(ReadAt<double>(req->passObj, 0x20))), 0, 100);
@@ -1423,282 +2588,294 @@ static bool ExecuteHostPass(const NativePassRequest* req) {
         haloPx = std::clamp(static_cast<int>(std::ceil(ReadAt<double>(req->passObj, 0x50))) + 4, 4, 260);
         break;
     default:
-        return false;
+        return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
     }
 
-    NativeRect inLocal{
-        std::max(0, workLocal.left - haloPx),
-        std::max(0, workLocal.top - haloPx),
-        std::min(srcW, workLocal.right + haloPx),
-        std::min(srcH, workLocal.bottom + haloPx)
+    // Probe read format briefly (read-only lock) BEFORE budgeting so undo size reflects exact color/alpha planes.
+    bool probedGray = false;
+    bool probedHasAlpha = false;
+    {
+        ScopedOffscreenLock probeAcc;
+        if (!probeAcc.Lock(req->hostApi, readOff, 0)) {
+            return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
+        }
+        if (!IsSupported8BitFormat(probeAcc, probedGray)) {
+            return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
+        }
+        probedHasAlpha = (probeAcc.AlphaPixStride() > 0);
+        probeAcc.Release();
+    }
+
+    const bool writeAlpha = !isInPlaceColorFilter && (ctx->alphaLocked == 0);
+    const bool trackUndoAlpha = writeAlpha && probedHasAlpha;
+
+    auto& eng = NativePassGpuEngine::Instance();
+    uint64_t availCpuBudget = 0, vramBudget = 0;
+    int tileMax = 0;
+    {
+        std::lock_guard<std::mutex> lk(eng.mtx);
+        availCpuBudget = (eng.maxCpuScratchBytes > eng.activeCpuScratchBytes)
+            ? (eng.maxCpuScratchBytes - eng.activeCpuScratchBytes)
+            : 0u;
+        vramBudget = eng.maxVramPoolBytes;
+        tileMax = eng.maxTileDim;
+    }
+
+    // P03: Plan execution tiles accounting for FULL coexisting cumulative undo arena + tile scratch + concurrent tasks!
+    std::vector<NativeRect> tiles;
+    PassMemoryEstimate plannedMem{};
+    if (!PlanExecutionTiles(workLocal, srcW, srcH, haloPx, hasSel, req->passKind,
+                            /*includeUndo=*/true, probedGray, trackUndoAlpha,
+                            availCpuBudget, vramBudget, tileMax, tiles, &plannedMem)) {
+        std::lock_guard<std::mutex> lk(eng.mtx);
+        ++eng.budgetRejections;
+        return NATIVE_PASS_RC_FALLBACK_UNTOUCHED; // Rejected BEFORE allocating undo/scratch or acquiring any write lock!
+    }
+
+    ScopedCpuBudgetReservation cpuBudgetGuard(eng);
+    if (!cpuBudgetGuard.TryReserve(plannedMem.totalCpuBytes)) {
+        return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
+    }
+
+    // R03 + P03: Pre-allocate contiguous UndoCanvasArena BEFORE touching any destination tile!
+    UndoCanvasArena undoArena;
+    if (!undoArena.Preallocate(workLocal, probedGray, trackUndoAlpha)) {
+        return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
+    }
+    if (!cpuBudgetGuard.TryAdjustToActual(undoArena.CapacityBytes() + plannedMem.tileScratchBytes)) {
+        return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
+    }
+
+    // P04: Register monotonic active generation; automatically cleaned up on exit!
+    ActiveRunGuard runGuard(eng, req->passObj, prepareEpoch);
+
+    auto isCancelled = [&]() noexcept -> bool {
+        if (eng.IsPassSuperseded(req->passObj, runGuard.gen, &runGuard.slot)) {
+            return true;
+        }
+        if (epochCheckFn && !epochCheckFn(epochUserCtx, req->passObj, prepareEpoch)) {
+            return true;
+        }
+        return false;
     };
 
-    const int outW = workLocal.right - workLocal.left;
-    const int outH = workLocal.bottom - workLocal.top;
-    const int inW  = inLocal.right - inLocal.left;
-    const int inH  = inLocal.bottom - inLocal.top;
-    const int outOriginCanvasX = workLocal.left + ctx->dstOrigin.x;
-    const int outOriginCanvasY = workLocal.top  + ctx->dstOrigin.y;
-    const int inOriginCanvasX  = inLocal.left   + ctx->dstOrigin.x;
-    const int inOriginCanvasY  = inLocal.top    + ctx->dstOrigin.y;
+    auto recordCancelAndRollback = [&](bool wasCancelled) noexcept -> int {
+        const uint64_t tc0 = QpcNowUs();
+        int rc = wasCancelled ? NATIVE_PASS_RC_CANCELLED : NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
+        if (!undoArena.committedSpans.empty()) {
+            bool restored = false;
+            try {
+                ScopedOffscreenLock undoAcc;
+                if (undoAcc.Lock(req->hostApi, dstOff, 1)) {
+                    restored = RestoreUndoArenaNoAlloc(undoAcc, undoArena);
+                    undoAcc.Release();
+                }
+            } catch (...) {
+                restored = false;
+            }
+            if (restored) {
+                std::lock_guard<std::mutex> lk(eng.mtx);
+                ++eng.rollbackRestores;
+                rc = wasCancelled ? NATIVE_PASS_RC_CANCELLED : NATIVE_PASS_RC_FALLBACK_RESTORED;
+            } else {
+                std::lock_guard<std::mutex> lk(eng.mtx);
+                ++eng.dirtyAborts;
+                rc = wasCancelled ? NATIVE_PASS_RC_CANCELLED_DIRTY : NATIVE_PASS_RC_DIRTY_ABORT;
+            }
+        }
+        if (wasCancelled) {
+            const uint64_t tc1 = QpcNowUs();
+            std::lock_guard<std::mutex> lk(eng.mtx);
+            ++eng.supersededAborts;
+            eng.totalCancelUs += (tc1 >= tc0) ? (tc1 - tc0) : 0u;
+        }
+        return rc;
+    };
 
-    // Lock offscreens & read tiles
-    ScopedOffscreenLock dstAcc;
-    ScopedOffscreenLock srcAcc;
-    ScopedOffscreenLock selAcc;
-
-    bool isGray = false;
     std::vector<uint8_t> srcRgba;
     std::vector<uint8_t> selMask;
+    std::vector<uint8_t> outRgba;
 
-    if (isInPlaceColorFilter) {
-        if (!dstAcc.Lock(req->hostApi, dstOff, 1)) return false;
-        if (!IsSupported8BitFormat(dstAcc, isGray)) return false;
-        if (!ReadOffscreenRectToRgba(dstAcc, isGray, inLocal, srcRgba)) return false;
-    } else {
-        if (!srcAcc.Lock(req->hostApi, srcOff, 0)) return false;
-        if (!IsSupported8BitFormat(srcAcc, isGray)) return false;
-        if (!ReadOffscreenRectToRgba(srcAcc, isGray, inLocal, srcRgba)) return false;
-        srcAcc.Release();
-    }
+    auto currentTotalCpuCapacity = [&]() noexcept -> uint64_t {
+        return undoArena.CapacityBytes() +
+               static_cast<uint64_t>(srcRgba.capacity()) +
+               static_cast<uint64_t>(selMask.capacity()) +
+               static_cast<uint64_t>(outRgba.capacity());
+    };
 
-    if (hasSel) {
-        if (!selAcc.Lock(req->hostApi, ctx->selOffscreen.obj, 0)) return false;
-        const int selOffW = ReadAt<int32_t>(ctx->selOffscreen.obj, kOffOffscreenW);
-        const int selOffH = ReadAt<int32_t>(ctx->selOffscreen.obj, kOffOffscreenH);
-        const NativeRect selLocal{
-            outOriginCanvasX - ctx->selOrigin.x,
-            outOriginCanvasY - ctx->selOrigin.y,
-            outOriginCanvasX + outW - ctx->selOrigin.x,
-            outOriginCanvasY + outH - ctx->selOrigin.y
-        };
-        if (!ReadSelectionRectToR8(selAcc, selOffW, selOffH, selLocal, selMask)) return false;
-        selAcc.Release();
-    }
-
-    // Run GPU compute pass
-    std::vector<uint8_t> outRgba(static_cast<size_t>(outW) * static_cast<size_t>(outH) * 4u, 0u);
-    bool gpuOk = false;
-    const uint8_t* selPtr = hasSel ? selMask.data() : nullptr;
-
-    {
-        auto& eng = NativePassGpuEngine::Instance();
-        std::lock_guard<std::mutex> lk(eng.mtx);
-        if (!eng.EnsureInit()) return false;
-
-        switch (req->passKind) {
-        case NATIVE_PASS_COLOR_FILTER:
-            gpuOk = eng.RunColorFilter(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, isGray,
-                colorOps.data(), static_cast<int>(colorOps.size()), outRgba.data());
-            break;
-        case NATIVE_PASS_GAUSSIAN_BLUR: {
-            const double rad = ReadAt<double>(req->passObj, 0x928);
-            gpuOk = eng.RunGaussOrUnsharp(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                rad, false, 0, 0, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_UNSHARP_MASK: {
-            const int rad   = ReadAt<int32_t>(req->passObj, 0x18);
-            const int thr   = ReadAt<int32_t>(req->passObj, 0x1c);
-            const int str   = ReadAt<int32_t>(req->passObj, 0x20);
-            gpuOk = eng.RunGaussOrUnsharp(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                static_cast<double>(rad), true, str, thr, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_LATERAL_BLUR: {
-            const double dist   = ReadAt<double>(req->passObj, 0x08);
-            const int angleDeg  = ReadAt<int32_t>(req->passObj, 0x10);
-            const int dirMode   = ReadAt<int32_t>(req->passObj, 0x14);
-            const int algoMode  = ReadAt<int32_t>(req->passObj, 0x18);
-            gpuOk = eng.RunMotionBlur(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                dist, angleDeg, dirMode, algoMode, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_RADIAL_BLUR: {
-            const NativePoint center = ReadAt<NativePoint>(req->passObj, 0x08);
-            const double amount      = ReadAt<double>(req->passObj, 0x10);
-            const int dirMode        = ReadAt<int32_t>(req->passObj, 0x18);
-            const int algoMode       = ReadAt<int32_t>(req->passObj, 0x1c);
-            gpuOk = eng.RunRadialBlur(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                amount, center.x, center.y, dirMode, algoMode, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_LENS_BLUR: {
-            const double radius     = ReadAt<double>(req->passObj, 0x20);
-            const int sides         = ReadAt<int32_t>(req->passObj, 0x28);
-            const double gamma      = ReadAt<double>(req->passObj, 0x30);
-            const double bladeAngle = ReadAt<double>(req->passObj, 0x38);
-            const int edgeMode      = ReadAt<int32_t>(req->passObj, 0x40);
-            gpuOk = eng.RunLensBlur(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                radius, sides, gamma, bladeAngle, edgeMode, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_CHROMATIC_ABERRATION: {
-            const int mode           = ReadAt<int32_t>(req->passObj, 0x30);
-            const double intensity   = ReadAt<double>(req->passObj, 0x38);
-            const double angleTurns  = ReadAt<double>(req->passObj, 0x40);
-            const NativePoint center = ReadAt<NativePoint>(req->passObj, 0x48);
-            gpuOk = eng.RunChromaticAberration(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                mode, intensity, angleTurns, center.x, center.y, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_FILM_CAMERA_STYLE: {
-            const double overallInt  = ReadAt<double>(req->passObj, 0x48);
-            const int mode           = ReadAt<int32_t>(req->passObj, 0x54);
-            const double sepiaTone   = ReadAt<double>(req->passObj, 0x58);
-            const NativePoint center = ReadAt<NativePoint>(req->passObj, 0x60);
-            const double caInt       = ReadAt<double>(req->passObj, 0x68);
-            const double noise255    = ReadAt<double>(req->passObj, 0x70);
-            const uint32_t seed      = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(req->passObj) ^ 0x5A17C3E1u);
-            gpuOk = eng.RunFilmCameraStyle(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                mode, overallInt, sepiaTone, caInt, noise255, center.x, center.y,
-                seed, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_NOISE: {
-            const int colorMode  = ReadAt<int32_t>(req->passObj, 0x08);
-            const float strength = ReadAt<float>(req->passObj, 0x0c);
-            const uint32_t seed  = static_cast<uint32_t>(reinterpret_cast<uintptr_t>(req->passObj) ^ 0x9E3779B9u);
-            gpuOk = eng.RunNoise(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                colorMode, strength, seed, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_FLOW_BASED_ABSTRACTION: {
-            const int procMode = ReadAt<int32_t>(req->passObj, 0x94);
-            int32_t params9[9]{};
-            for (int k = 0; k < 9; ++k) {
-                params9[k] = ReadAt<int32_t>(req->passObj, 0x98 + static_cast<size_t>(k) * 4u);
+    try {
+        for (const NativeRect& tileWork : tiles) {
+            if (isCancelled()) {
+                return recordCancelAndRollback(true);
             }
-            gpuOk = eng.RunFlowBasedAbstraction(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                procMode, params9, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_DRAWING_EXTRACTION: {
-            const int rad = ReadAt<int32_t>(req->passObj, 0x18);
-            gpuOk = eng.RunDrawingExtraction(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                rad, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_CRYSTALIZE: {
-            const double cellSize = ReadAt<double>(req->passObj, 0x30);
-            const int randomness  = ReadAt<int32_t>(req->passObj, 0x38);
-            const int seedX       = ReadAt<int32_t>(req->passObj, 0x3c);
-            const int seedY       = ReadAt<int32_t>(req->passObj, 0x40);
-            const uint32_t seed   = static_cast<uint32_t>(seedX * 73856093 ^ seedY * 19349663 ^ 0x51A39C2Du);
-            gpuOk = eng.RunCrystalize(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                cellSize, randomness, seedX, seedY, seed, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_DROP_SHADOW: {
-            const double blurR   = ReadAt<double>(req->passObj, 0x948);
-            const double angleD  = ReadAt<double>(req->passObj, 0x950);
-            const double dist    = ReadAt<double>(req->passObj, 0x958);
-            const uint8_t sR     = static_cast<uint8_t>(ReadAt<uint32_t>(req->passObj, 0x960) >> 24);
-            const uint8_t sG     = static_cast<uint8_t>(ReadAt<uint32_t>(req->passObj, 0x964) >> 24);
-            const uint8_t sB     = static_cast<uint8_t>(ReadAt<uint32_t>(req->passObj, 0x968) >> 24);
-            const double opacPct = ReadAt<double>(req->passObj, 0x970);
-            gpuOk = eng.RunDropShadow(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                blurR, angleD, dist, sR, sG, sB, opacPct, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_GLOW_EFFECT: {
-            const int blurR      = ReadAt<int32_t>(req->passObj, 0x08);
-            const int brightness = ReadAt<int32_t>(req->passObj, 0x0c);
-            const int intensity  = ReadAt<int32_t>(req->passObj, 0x10);
-            gpuOk = eng.RunGlowEffect(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                blurR, brightness, intensity, outRgba.data());
-            break;
-        }
-        case NATIVE_PASS_INFLATE: {
-            const double hScale = ReadAt<double>(req->passObj, 0x40);
-            const double spec   = ReadAt<double>(req->passObj, 0x48);
-            const double rad    = ReadAt<double>(req->passObj, 0x50);
-            const double amb    = ReadAt<double>(req->passObj, 0x58);
-            const double lightI = ReadAt<double>(req->passObj, 0x60);
-            const double ldir[3] = {
-                ReadAt<double>(req->passObj, 0x68),
-                ReadAt<double>(req->passObj, 0x70),
-                ReadAt<double>(req->passObj, 0x78)
+
+            const NativeRect tileIn{
+                std::max(0, tileWork.left - haloPx),
+                std::max(0, tileWork.top - haloPx),
+                std::min(srcW, tileWork.right + haloPx),
+                std::min(srcH, tileWork.bottom + haloPx)
             };
-            gpuOk = eng.RunInflate(
-                srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
-                selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
-                ctx->canvasW, ctx->canvasH, ctx->alphaLocked,
-                rad, hScale, amb, lightI, spec, ldir, outRgba.data());
-            break;
+            const int outW = tileWork.right - tileWork.left;
+            const int outH = tileWork.bottom - tileWork.top;
+            const int inW  = tileIn.right - tileIn.left;
+            const int inH  = tileIn.bottom - tileIn.top;
+            const int outOriginCanvasX = tileWork.left + ctx->dstOrigin.x;
+            const int outOriginCanvasY = tileWork.top  + ctx->dstOrigin.y;
+            const int inOriginCanvasX  = tileIn.left   + ctx->dstOrigin.x;
+            const int inOriginCanvasY  = tileIn.top    + ctx->dstOrigin.y;
+
+            // P04: Always release host canvas lock immediately after reading source tiles,
+            // even for in-place ColorFilter, so GPU wait / Map never stalls host offscreen locks!
+            bool isGray = false;
+            {
+                ScopedOffscreenLock readAcc;
+                if (!readAcc.Lock(req->hostApi, readOff, 0)) {
+                    return recordCancelAndRollback(false);
+                }
+                if (!IsSupported8BitFormat(readAcc, isGray) || isGray != probedGray) {
+                    return recordCancelAndRollback(false);
+                }
+                if (!ReadOffscreenRectToRgba(readAcc, isGray, tileIn, srcRgba)) {
+                    return recordCancelAndRollback(false);
+                }
+                readAcc.Release();
+            }
+
+            if (hasSel) {
+                ScopedOffscreenLock selAcc;
+                if (!selAcc.Lock(req->hostApi, ctx->selOffscreen.obj, 0)) {
+                    return recordCancelAndRollback(false);
+                }
+                const int selOffW = ReadAt<int32_t>(ctx->selOffscreen.obj, kOffOffscreenW);
+                const int selOffH = ReadAt<int32_t>(ctx->selOffscreen.obj, kOffOffscreenH);
+                const NativeRect selLocal{
+                    outOriginCanvasX - ctx->selOrigin.x,
+                    outOriginCanvasY - ctx->selOrigin.y,
+                    outOriginCanvasX + outW - ctx->selOrigin.x,
+                    outOriginCanvasY + outH - ctx->selOrigin.y
+                };
+                if (!ReadSelectionRectToR8(selAcc, selOffW, selOffH, selLocal, selMask)) {
+                    return recordCancelAndRollback(false);
+                }
+                selAcc.Release();
+            } else {
+                selMask.clear();
+            }
+
+            outRgba.assign(static_cast<size_t>(outW) * static_cast<size_t>(outH) * 4u, 0u);
+            if (!cpuBudgetGuard.TryAdjustToActual(currentTotalCpuCapacity())) {
+                return recordCancelAndRollback(false);
+            }
+            const uint8_t* selPtr = hasSel ? selMask.data() : nullptr;
+
+            if (isCancelled()) {
+                return recordCancelAndRollback(true);
+            }
+
+            bool gpuOk = false;
+            {
+                const uint64_t tWait0 = QpcNowUs();
+                std::lock_guard<std::mutex> lk(eng.mtx);
+                const uint64_t tWait1 = QpcNowUs();
+                eng.totalLockWaitUs += (tWait1 >= tWait0) ? (tWait1 - tWait0) : 0u;
+                ++eng.totalExecCalls;
+                gpuOk = DispatchSingleTileGpuLocked(
+                    eng, req, ctx, isGray, colorOps,
+                    srcRgba.data(), inOriginCanvasX, inOriginCanvasY, inW, inH,
+                    selPtr, outOriginCanvasX, outOriginCanvasY, outW, outH,
+                    outRgba.data());
+            }
+
+            if (!gpuOk) {
+                return recordCancelAndRollback(false);
+            }
+
+            // P04: Re-check generation & epoch before touching destination canvas!
+            if (isCancelled()) {
+                return recordCancelAndRollback(true);
+            }
+
+            // R03: Two-phase verified writeback with zero-alloc rollback & 3-state outcome!
+            {
+                ScopedOffscreenLock dstAcc;
+                if (!dstAcc.Lock(req->hostApi, dstOff, 1)) {
+                    return recordCancelAndRollback(false);
+                }
+                bool dstGray = false;
+                if (!IsSupported8BitFormat(dstAcc, dstGray) || dstGray != isGray) {
+                    dstAcc.Release();
+                    return recordCancelAndRollback(false);
+                }
+                const uint64_t tcStart = QpcNowUs();
+                const TileWriteStatus wst = WriteRgbaToOffscreenRectTwoPhase(
+                    dstAcc, isGray, tileWork, outRgba.data(), writeAlpha,
+                    undoArena,
+                    isCancelled,
+                    [&](uint64_t deltaBytes) noexcept {
+                        return cpuBudgetGuard.TryAdjustToActual(currentTotalCpuCapacity() + deltaBytes);
+                    });
+                dstAcc.Release();
+
+                if (wst != TileWriteStatus::Succeeded) {
+                    const uint64_t tcEnd = QpcNowUs();
+                    std::lock_guard<std::mutex> lk(eng.mtx);
+                    switch (wst) {
+                    case TileWriteStatus::FailedUntouched:
+                        return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
+                    case TileWriteStatus::FailedRestored:
+                        ++eng.rollbackRestores;
+                        return NATIVE_PASS_RC_FALLBACK_RESTORED;
+                    case TileWriteStatus::FailedDirty:
+                        ++eng.dirtyAborts;
+                        return NATIVE_PASS_RC_DIRTY_ABORT;
+                    case TileWriteStatus::CancelledUntouched:
+                        ++eng.supersededAborts;
+                        eng.totalCancelUs += (tcEnd >= tcStart) ? (tcEnd - tcStart) : 0u;
+                        return NATIVE_PASS_RC_CANCELLED;
+                    case TileWriteStatus::CancelledRestored:
+                        ++eng.supersededAborts;
+                        ++eng.rollbackRestores;
+                        eng.totalCancelUs += (tcEnd >= tcStart) ? (tcEnd - tcStart) : 0u;
+                        return NATIVE_PASS_RC_CANCELLED;
+                    case TileWriteStatus::CancelledDirty:
+                        ++eng.supersededAborts;
+                        ++eng.dirtyAborts;
+                        eng.totalCancelUs += (tcEnd >= tcStart) ? (tcEnd - tcStart) : 0u;
+                        return NATIVE_PASS_RC_CANCELLED_DIRTY;
+                    default:
+                        return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
+                    }
+                }
+            }
         }
-        default:
-            gpuOk = false;
-            break;
-        }
+    } catch (...) {
+        return recordCancelAndRollback(false);
     }
 
-    if (!gpuOk) return false;
-
-    // Write result back to dstOffscreen
-    if (!isInPlaceColorFilter) {
-        if (!dstAcc.Lock(req->hostApi, dstOff, 1)) return false;
-        bool dstGray = false;
-        if (!IsSupported8BitFormat(dstAcc, dstGray) || dstGray != isGray) return false;
+    // P04: Final ownership & generation verification BEFORE publishing 1/1 completion!
+    if (isCancelled()) {
+        return recordCancelAndRollback(true);
     }
-    const bool writeAlpha = !isInPlaceColorFilter && (ctx->alphaLocked == 0);
-    if (!WriteRgbaToOffscreenRect(dstAcc, isGray, workLocal, outRgba.data(), writeAlpha)) {
-        return false;
-    }
-    dstAcc.Release();
 
-    // Update Progress so CSP immediately repaints viewport & finishes pass in 1 step!
+    if (tiles.size() > 1u) {
+        std::lock_guard<std::mutex> lk(eng.mtx);
+        ++eng.tiledExecutions;
+    }
+
+    // Update Progress ONLY after every tile has succeeded & ownership is still current!
+    const int fullOutOriginX = workLocal.left + ctx->dstOrigin.x;
+    const int fullOutOriginY = workLocal.top  + ctx->dstOrigin.y;
+    const int fullOutW = workLocal.right - workLocal.left;
+    const int fullOutH = workLocal.bottom - workLocal.top;
     prog->totalSteps = 1;
     prog->doneSteps  = 1;
     prog->dirtyRect  = {
-        outOriginCanvasX,
-        outOriginCanvasY,
-        outOriginCanvasX + outW,
-        outOriginCanvasY + outH
+        fullOutOriginX,
+        fullOutOriginY,
+        fullOutOriginX + fullOutW,
+        fullOutOriginY + fullOutH
     };
-    return true;
+    return NATIVE_PASS_RC_SUCCESS;
 }
 
 } // namespace
@@ -1710,16 +2887,253 @@ extern "C" {
 
 NATIVE_PASSES_API int NativePasses_Execute(const NativePassRequest* req) {
     try {
-        return ExecuteHostPass(req) ? 1 : 0;
+        return ExecuteHostPass(req);
     } catch (...) {
-        return 0;
+        return NATIVE_PASS_RC_FALLBACK_UNTOUCHED;
     }
 }
 
 NATIVE_PASSES_API void NativePasses_Shutdown(void) {
     auto& eng = NativePassGpuEngine::Instance();
     std::lock_guard<std::mutex> lk(eng.mtx);
-    eng.ShutdownLocked();
+    eng.ShutdownLocked(true);
+}
+
+NATIVE_PASSES_API void NativePasses_NotifyPassReset(void* passObj, uint64_t prepareEpoch) {
+    auto& eng = NativePassGpuEngine::Instance();
+    eng.NotifyPassReset(passObj, prepareEpoch);
+}
+
+NATIVE_PASSES_API int NativePasses_GetPerfStats(NativePassPerfStats* outStats) {
+    static constexpr size_t kV1StatsSize =
+        offsetof(NativePassPerfStats, peakVramPoolBytes) + sizeof(outStats->peakVramPoolBytes);
+    if (!outStats || (outStats->structSize != 0u && outStats->structSize < kV1StatsSize)) {
+        return 0;
+    }
+    const size_t callerSize = (outStats->structSize != 0u) ? outStats->structSize : sizeof(NativePassPerfStats);
+    auto& eng = NativePassGpuEngine::Instance();
+    const size_t genMapSz = eng.GenerationMapSize();
+    std::lock_guard<std::mutex> lk(eng.mtx);
+    eng.DrainDebugInfoQueueLocked(false);
+    NativePassPerfStats st{};
+    st.structSize            = static_cast<uint32_t>(std::min<size_t>(callerSize, sizeof(NativePassPerfStats)));
+    st.initState             = static_cast<uint32_t>(eng.InitState());
+    st.createThreadId        = eng.createThreadId;
+    st.lastExecThreadId      = eng.lastExecThreadId;
+    st.crossThreadCallCount  = eng.crossThreadCallCount;
+    st.debugLayerActive      = eng.debugLayerActive;
+    st.deviceRemovedResets   = eng.deviceRemovedResets;
+    st.backoffSkips          = eng.backoffSkips;
+    st.supersededAborts      = eng.supersededAborts;
+    st.tiledExecutions       = eng.tiledExecutions;
+    st.totalExecCalls        = eng.totalExecCalls;
+    st.totalLockWaitUs       = eng.totalLockWaitUs;
+    st.totalGpuSubmitUs      = eng.totalGpuSubmitUs;
+    st.totalMapReadbackUs    = eng.totalMapReadbackUs;
+    st.peakCpuScratchBytes   = eng.peakCpuScratchBytes;
+    st.peakVramPoolBytes     = eng.peakVramPoolBytes;
+    st.activeCpuScratchBytes = eng.activeCpuScratchBytes;
+    st.totalCancelUs         = eng.totalCancelUs;
+    st.budgetRejections      = eng.budgetRejections;
+    st.rollbackRestores      = eng.rollbackRestores;
+    st.dirtyAborts           = eng.dirtyAborts;
+    st.generationMapSize     = static_cast<uint32_t>(genMapSz);
+    st.debugCorruptionCount  = eng.debugCorruptionCount;
+    st.debugErrorCount       = eng.debugErrorCount;
+    st.debugWarningCount     = eng.debugWarningCount;
+    st.debugLiveObjectLeaks  = eng.debugLiveObjectLeaks;
+    std::memcpy(outStats, &st, st.structSize);
+    return 1;
+}
+
+NATIVE_PASSES_API void NativePasses_ResetPerfStats(void) {
+    auto& eng = NativePassGpuEngine::Instance();
+    std::lock_guard<std::mutex> lk(eng.mtx);
+    eng.crossThreadCallCount = 0;
+    eng.deviceRemovedResets = 0;
+    eng.backoffSkips = 0;
+    eng.supersededAborts = 0;
+    eng.tiledExecutions = 0;
+    eng.totalExecCalls = 0;
+    eng.totalLockWaitUs = 0;
+    eng.totalGpuSubmitUs = 0;
+    eng.totalMapReadbackUs = 0;
+    eng.peakCpuScratchBytes = 0;
+    eng.peakVramPoolBytes = 0;
+    eng.totalCancelUs = 0;
+    eng.budgetRejections = 0;
+    eng.rollbackRestores = 0;
+    eng.dirtyAborts = 0;
+    eng.debugCorruptionCount = 0;
+    eng.debugErrorCount = 0;
+    eng.debugWarningCount = 0;
+    eng.debugLiveObjectLeaks = 0;
+}
+
+NATIVE_PASSES_API int NativePasses_EstimateMemoryBudget(
+    int width, int height, int haloPx, int hasSel, uint32_t passKind,
+    int isGray, int writeAlpha,
+    uint64_t* outCpuBytes, uint64_t* outVramBytes, int* outTileCount)
+{
+    if (outCpuBytes) *outCpuBytes = 0;
+    if (outVramBytes) *outVramBytes = 0;
+    if (outTileCount) *outTileCount = 0;
+    if (width <= 0 || height <= 0 || width > 16384 || height > 16384) return 0;
+
+    auto& eng = NativePassGpuEngine::Instance();
+    uint64_t availCpu = 0, vramBudget = 0;
+    int tileMax = 0;
+    {
+        std::lock_guard<std::mutex> lk(eng.mtx);
+        availCpu = (eng.maxCpuScratchBytes > eng.activeCpuScratchBytes)
+            ? (eng.maxCpuScratchBytes - eng.activeCpuScratchBytes)
+            : 0u;
+        vramBudget = eng.maxVramPoolBytes;
+        tileMax = eng.maxTileDim;
+    }
+
+    const NativeRect fullRect{ 0, 0, width, height };
+    std::vector<NativeRect> tiles;
+    PassMemoryEstimate est{};
+    const bool ok = PlanExecutionTiles(
+        fullRect, width, height, haloPx, hasSel != 0, passKind,
+        /*includeUndo=*/true, isGray != 0, writeAlpha != 0,
+        availCpu, vramBudget, tileMax, tiles, &est);
+    if (outCpuBytes) *outCpuBytes = est.totalCpuBytes;
+    if (outVramBytes) *outVramBytes = est.vramBytes;
+    if (outTileCount) *outTileCount = ok ? static_cast<int>(tiles.size()) : 0;
+    return ok ? 1 : 0;
+}
+
+NATIVE_PASSES_API size_t NativePasses_TestGetGenerationMapSize(void) {
+    return NativePassGpuEngine::Instance().GenerationMapSize();
+}
+
+NATIVE_PASSES_API void NativePasses_TestSetMemoryBudgets(uint64_t maxCpuBytes, uint64_t maxVramBytes, int maxTileDim) {
+    auto& eng = NativePassGpuEngine::Instance();
+    std::lock_guard<std::mutex> lk(eng.mtx);
+    eng.maxCpuScratchBytes = maxCpuBytes > 0 ? maxCpuBytes : NativePassGpuEngine::kDefaultMaxCpuBytes;
+    eng.maxVramPoolBytes   = maxVramBytes > 0 ? maxVramBytes : NativePassGpuEngine::kDefaultMaxVramBytes;
+    eng.maxTileDim         = maxTileDim > 0 ? maxTileDim : NativePassGpuEngine::kDefaultMaxTileDim;
+    eng.TrimPoolToBudgetLocked();
+}
+
+NATIVE_PASSES_API void NativePasses_TestInjectDeviceFault(int mode, uint64_t backoffMs) {
+    auto& eng = NativePassGpuEngine::Instance();
+    std::lock_guard<std::mutex> lk(eng.mtx);
+    eng.faultMode = static_cast<DeviceFaultMode>(mode);
+    eng.testBackoffMs = backoffMs;
+}
+
+NATIVE_PASSES_API void NativePasses_TestAdvanceClockMs(uint64_t deltaMs) {
+    auto& eng = NativePassGpuEngine::Instance();
+    std::lock_guard<std::mutex> lk(eng.mtx);
+    eng.clockOffsetMs += deltaMs;
+}
+
+NATIVE_PASSES_API int NativePasses_TestProbeDeviceInit(void) {
+    auto& eng = NativePassGpuEngine::Instance();
+    std::lock_guard<std::mutex> lk(eng.mtx);
+    return eng.EnsureInit() ? 1 : 0;
+}
+
+NATIVE_PASSES_API int NativePasses_TestGaussianBlurTiled(
+    const uint8_t* srcRgba, uint8_t* dstRgba, const uint8_t* selMaskA,
+    int width, int height, double radius, int alphaLocked, int* outTileCount)
+{
+    if (!srcRgba || !dstRgba || width <= 0 || height <= 0) return 0;
+    auto& eng = NativePassGpuEngine::Instance();
+    uint64_t cpuBudget = 0, vramBudget = 0;
+    int tileMax = 0;
+    {
+        std::lock_guard<std::mutex> lk(eng.mtx);
+        cpuBudget = (eng.maxCpuScratchBytes > eng.activeCpuScratchBytes)
+            ? (eng.maxCpuScratchBytes - eng.activeCpuScratchBytes)
+            : 0u;
+        vramBudget = eng.maxVramPoolBytes;
+        tileMax = eng.maxTileDim;
+    }
+    const int haloPx = std::clamp(static_cast<int>(std::ceil(radius)), 0, 256);
+    const NativeRect fullRect{ 0, 0, width, height };
+    std::vector<NativeRect> tiles;
+    PassMemoryEstimate est{};
+    if (!PlanExecutionTiles(fullRect, width, height, haloPx, selMaskA != nullptr, NATIVE_PASS_GAUSSIAN_BLUR,
+                            /*includeUndo=*/false, /*isGray=*/false, /*writeAlpha=*/(alphaLocked == 0),
+                            cpuBudget, vramBudget, tileMax, tiles, &est)) {
+        if (outTileCount) *outTileCount = 0;
+        return 0;
+    }
+    ScopedCpuBudgetReservation budgetGuard(eng);
+    if (!budgetGuard.TryReserve(est.totalCpuBytes)) {
+        if (outTileCount) *outTileCount = 0;
+        return 0;
+    }
+    if (outTileCount) *outTileCount = static_cast<int>(tiles.size());
+
+    std::vector<uint8_t> tileInBuf;
+    std::vector<uint8_t> tileSelBuf;
+    std::vector<uint8_t> tileOutBuf;
+    for (const NativeRect& tw : tiles) {
+        const NativeRect ti{
+            std::max(0, tw.left - haloPx),
+            std::max(0, tw.top - haloPx),
+            std::min(width, tw.right + haloPx),
+            std::min(height, tw.bottom + haloPx)
+        };
+        const int inW = ti.right - ti.left;
+        const int inH = ti.bottom - ti.top;
+        const int outW = tw.right - tw.left;
+        const int outH = tw.bottom - tw.top;
+        tileInBuf.resize(static_cast<size_t>(inW) * static_cast<size_t>(inH) * 4u);
+        for (int dy = 0; dy < inH; ++dy) {
+            std::memcpy(
+                tileInBuf.data() + static_cast<size_t>(dy) * static_cast<size_t>(inW) * 4u,
+                srcRgba + (static_cast<size_t>(ti.top + dy) * static_cast<size_t>(width) + static_cast<size_t>(ti.left)) * 4u,
+                static_cast<size_t>(inW) * 4u);
+        }
+        if (selMaskA) {
+            tileSelBuf.resize(static_cast<size_t>(outW) * static_cast<size_t>(outH));
+            for (int dy = 0; dy < outH; ++dy) {
+                std::memcpy(
+                    tileSelBuf.data() + static_cast<size_t>(dy) * static_cast<size_t>(outW),
+                    selMaskA + static_cast<size_t>(tw.top + dy) * static_cast<size_t>(width) + static_cast<size_t>(tw.left),
+                    static_cast<size_t>(outW));
+            }
+        }
+        tileOutBuf.assign(static_cast<size_t>(outW) * static_cast<size_t>(outH) * 4u, 0u);
+        const uint64_t tileCap =
+            static_cast<uint64_t>(tileInBuf.capacity()) +
+            static_cast<uint64_t>(tileOutBuf.capacity()) +
+            (selMaskA ? static_cast<uint64_t>(tileSelBuf.capacity()) : 0u);
+        if (!budgetGuard.TryAdjustToActual(tileCap)) {
+            return 0;
+        }
+
+        bool ok = false;
+        {
+            std::lock_guard<std::mutex> lk(eng.mtx);
+            if (eng.EnsureInit()) {
+                ok = eng.RunGaussOrUnsharp(
+                    tileInBuf.data(), ti.left, ti.top, inW, inH,
+                    selMaskA ? tileSelBuf.data() : nullptr, tw.left, tw.top, outW, outH,
+                    width, height, alphaLocked, radius, false, 0, 0, tileOutBuf.data());
+                eng.TrimPoolToBudgetLocked();
+            }
+        }
+        if (!ok) return 0;
+
+        for (int dy = 0; dy < outH; ++dy) {
+            std::memcpy(
+                dstRgba + (static_cast<size_t>(tw.top + dy) * static_cast<size_t>(width) + static_cast<size_t>(tw.left)) * 4u,
+                tileOutBuf.data() + static_cast<size_t>(dy) * static_cast<size_t>(outW) * 4u,
+                static_cast<size_t>(outW) * 4u);
+        }
+    }
+    if (tiles.size() > 1u) {
+        std::lock_guard<std::mutex> lk(eng.mtx);
+        ++eng.tiledExecutions;
+    }
+    return 1;
 }
 
 NATIVE_PASSES_API int NativePasses_TestColorFilter(

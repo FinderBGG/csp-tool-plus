@@ -76,11 +76,13 @@ bool RecordPatchFailure() noexcept {
     return false;
 }
 
-void RemoveOwnedHook(void* target) noexcept {
+bool RemoveOwnedHook(void* target) noexcept {
     const MH_STATUS status = MH_RemoveHook(target);
     if (status != MH_OK && status != MH_ERROR_NOT_CREATED) {
         CspPlusHost::Logf("Hooks", "Rollback MH_RemoveHook(%p) failed: %s", target, MH_StatusToString(status));
+        return false;
     }
+    return true;
 }
 
 bool IsExecutableProtect(DWORD protect) noexcept {
@@ -248,19 +250,28 @@ bool CspPlusHooks::Commit() noexcept {
         // Rollback in exact reverse order.
         gHookBatch = false;
         gInitTransaction = false;
+        bool rollbackClean = true;
         for (auto it = gUndoActions.rbegin(); it != gUndoActions.rend(); ++it) {
             if (it->original.empty()) {
-                RemoveOwnedHook(it->address);
+                if (!RemoveOwnedHook(it->address)) {
+                    rollbackClean = false;
+                }
             } else if (!CodePatch(it->address, it->original.data(), it->original.size())) {
+                rollbackClean = false;
                 CspPlusHost::Log("Hooks", "Initialization code-patch rollback failed.");
             }
         }
         gUndoActions.clear();
         for (auto it = gPendingHooks.rbegin(); it != gPendingHooks.rend(); ++it) {
-            RemoveOwnedHook(*it);
+            if (!RemoveOwnedHook(*it)) {
+                rollbackClean = false;
+            }
         }
         gPendingHooks.clear();
         gQueuedHooks.clear();
+        if (!rollbackClean) {
+            gPatchRecoveryFailed.store(true, std::memory_order_release);
+        }
         return false;
     } catch (...) {
         gHookFailed = true;

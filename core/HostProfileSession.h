@@ -25,6 +25,9 @@ public:
     const HostProfileV2* Profile() const noexcept;
     bool HasProfile() const noexcept;
     bool IsStageBValid() const noexcept;
+    uint8_t StageBCodeHashState() const noexcept; // CspProfileV2::CodeHashState
+    bool DevOverrideActive() const noexcept;
+    const std::string& ProfileTrustNote() const noexcept;
     const std::string& ExeSha256() const noexcept;
 
     // Crash Guard Sentinel hooks

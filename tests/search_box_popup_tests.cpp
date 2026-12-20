@@ -1,3 +1,4 @@
+#include "TestAssert.h"
 #include "SearchBoxPopupMath.h"
 #include <cstdio>
 
@@ -6,15 +7,21 @@ using namespace SearchBoxPopupMath;
 static int gFailures = 0;
 
 #define EXPECT_TRUE(cond) do { \
+    ::CspPlusTestAssert::RegisterSummaryOnce(); \
+    ::CspPlusTestAssert::ExecutedCounter().fetch_add(1u, std::memory_order_relaxed); \
     if (!(cond)) { \
+        ::CspPlusTestAssert::FailedCounter().fetch_add(1u, std::memory_order_relaxed); \
         std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); \
         ++gFailures; \
     } \
 } while (0)
 
 #define EXPECT_EQ(a, b) do { \
+    ::CspPlusTestAssert::RegisterSummaryOnce(); \
+    ::CspPlusTestAssert::ExecutedCounter().fetch_add(1u, std::memory_order_relaxed); \
     auto _a = (a); auto _b = (b); \
     if (_a != _b) { \
+        ::CspPlusTestAssert::FailedCounter().fetch_add(1u, std::memory_order_relaxed); \
         std::fprintf(stderr, "FAIL line %d: %s (%lld) != %s (%lld)\n", __LINE__, #a, (long long)_a, #b, (long long)_b); \
         ++gFailures; \
     } \

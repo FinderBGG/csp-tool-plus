@@ -1844,13 +1844,13 @@ bool ProvideTelemetrySnapshot(BrushLabTelemetry::CounterSnapshot& out) noexcept 
     out.vramRibbonBrushHooked = vh.ribbonBrushHooked;
     out.vramRibbonDabsSerialized = vh.ribbonDabsSerialized;
     out.vramNaturalMediaMode = vh.naturalMediaMode;
-    out.vramSai2PaintMode = vh.sai2PaintMode;
-    out.vramSai2WetDabs = vh.sai2WetDabs;
-    out.vramSai2BlendingPct = vh.sai2BlendingPct;
-    out.vramSai2PersistPct = vh.sai2PersistPct;
-    out.vramSai2LinkSliders = vh.sai2LinkSliders;
-    out.vramSai2LastFgRgb = vh.sai2LastFgRgb;
-    out.vramSai2LastPaintRgb = vh.sai2LastPaintRgb;
+    out.vramColorMixPaintMode = vh.colorMixPaintMode;
+    out.vramColorMixWetDabs = vh.colorMixWetDabs;
+    out.vramColorMixingPct = vh.colorMixingPct;
+    out.vramColorMixPersistPct = vh.colorMixPersistPct;
+    out.vramColorMixLinkSliders = vh.colorMixLinkSliders;
+    out.vramColorMixLastFgRgb = vh.colorMixLastFgRgb;
+    out.vramColorMixLastPaintRgb = vh.colorMixLastPaintRgb;
     out.vramB1CallerCount = (vh.b1CallerCount < BrushLabTelemetry::CounterSnapshot::kMaxB1Callers)
         ? vh.b1CallerCount : static_cast<uint32_t>(BrushLabTelemetry::CounterSnapshot::kMaxB1Callers);
     for (uint32_t i = 0; i < out.vramB1CallerCount; ++i) {

@@ -1,0 +1,4 @@
+# Enforce canonical LF bytes for checksummed Profile v2 JSONs, VERSION, and RELEASE_NOTES (B01)
+profiles/*.json text eol=lf
+VERSION text eol=lf
+RELEASE_NOTES.md text eol=lf

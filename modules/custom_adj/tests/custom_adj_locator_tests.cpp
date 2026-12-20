@@ -3,19 +3,24 @@
 #include "../NativeCode.h"
 
 #include <Windows.h>
+#include <clocale>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <fstream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <vector>
 
 namespace
 {
+int gChecksExecuted = 0;
 int gFailures = 0;
 
 void Check(bool cond, const char* expr, int line)
 {
+    ++gChecksExecuted;
     if (!cond)
     {
         std::printf("[FAIL] line %d: %s\n", line, expr);
@@ -134,6 +139,377 @@ void TestJsonMalformedTolerance()
         EXPECT(!ok);
         EXPECT(!err.empty());
     }
+}
+
+void TestJsonLocaleIndependence()
+{
+    using namespace CustomAdjJson;
+
+    struct LocaleRestoreGuard
+    {
+        std::string saved;
+        LocaleRestoreGuard()
+        {
+            const char* cur = std::setlocale(LC_NUMERIC, nullptr);
+            saved = cur ? cur : "C";
+        }
+        ~LocaleRestoreGuard()
+        {
+            std::setlocale(LC_NUMERIC, saved.c_str());
+        }
+    } restoreGuard;
+
+    const char* locales[] = {"C", "de-DE", "zh-CN"};
+    bool testedDe = false;
+    for (const char* loc : locales)
+    {
+        const char* active = std::setlocale(LC_NUMERIC, loc);
+        if (!active)
+        {
+            std::printf("[INFO] R06 locale '%s' unavailable on host; skipping.\n", loc);
+            continue;
+        }
+        const std::string beforeLoc = active;
+        if (std::strcmp(loc, "de-DE") == 0)
+            testedDe = true;
+
+        // Serialize decimals must ALWAYS use ASCII '.', never ','
+        EXPECT(Serialize(Node(1.5), false) == "1.5");
+        EXPECT(Serialize(Node(-0.25), false) == "-0.25");
+        EXPECT(Serialize(Node(0.0), false) == "0");
+
+        // Parse & roundtrip positive/negative integers, decimals, scientific notation
+        const char* jsonSample =
+            "{\"posInt\":42,\"negInt\":-9223372036854775807,\"u64Max\":18446744073709551615,"
+            "\"decPos\":1.5,\"decNeg\":-3.25,\"sciPos\":1.25e+10,\"sciNeg\":-2.5E-4}";
+        Node parsed;
+        std::string err;
+        EXPECT(Parse(jsonSample, parsed, &err));
+        EXPECT(err.empty());
+        EXPECT(parsed["posInt"].AsInt64() == 42);
+        EXPECT(parsed["negInt"].AsInt64() == -9223372036854775807LL);
+        EXPECT(parsed["u64Max"].AsUInt64() == 18446744073709551615ULL);
+        EXPECT(std::fabs(parsed["decPos"].AsDouble() - 1.5) < 1e-12);
+        EXPECT(std::fabs(parsed["decNeg"].AsDouble() - (-3.25)) < 1e-12);
+        EXPECT(std::fabs(parsed["sciPos"].AsDouble() - 1.25e10) < 1e-2);
+        EXPECT(std::fabs(parsed["sciNeg"].AsDouble() - (-2.5e-4)) < 1e-12);
+
+        const std::string ser = Serialize(parsed, false);
+        EXPECT(ser.find("1,5") == std::string::npos);
+        EXPECT(ser.find("1.5") != std::string::npos);
+
+        Node reparsed;
+        EXPECT(Parse(ser, reparsed, &err));
+        EXPECT(reparsed == parsed);
+
+        // Must NOT mutate global LC_NUMERIC
+        const char* afterLoc = std::setlocale(LC_NUMERIC, nullptr);
+        EXPECT(afterLoc != nullptr && beforeLoc == afterLoc);
+    }
+    EXPECT(testedDe);
+    std::printf("[INFO] R06 locale-independence verified across C / de-DE / zh-CN (0 global locale mutation).\n");
+}
+
+void TestJsonSurrogatesAndUtf8Validation()
+{
+    using namespace CustomAdjJson;
+
+    auto isValidWindowsUtf8 = [](const std::string& s) -> bool {
+        if (s.empty()) return true;
+        return ::MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS,
+            s.data(), static_cast<int>(s.size()), nullptr, 0) != 0;
+    };
+
+    // Valid supplementary-plane surrogate pairs & valid raw UTF-8 (2/3/4-byte)
+    {
+        Node n;
+        std::string err;
+        EXPECT(Parse("\"\\uD83C\\uDFA8\"", n, &err)); // U+1F3A8
+        EXPECT(n.AsString() == "\xF0\x9F\x8E\xA8");
+        EXPECT(isValidWindowsUtf8(n.AsString()));
+
+        EXPECT(Parse("\"\\uD800\\uDC00\"", n, &err)); // U+10000 (lowest supplementary)
+        EXPECT(n.AsString() == "\xF0\x90\x80\x80");
+        EXPECT(isValidWindowsUtf8(n.AsString()));
+
+        EXPECT(Parse("\"\\uDBFF\\uDFFF\"", n, &err)); // U+10FFFF (highest valid Unicode)
+        EXPECT(n.AsString() == "\xF4\x8F\xBF\xBF");
+        EXPECT(isValidWindowsUtf8(n.AsString()));
+
+        EXPECT(Parse("\"caf\xC3\xA9 \xE4\xB8\xAD\xE6\x96\x87 \xF0\x9F\x8E\xA8\"", n, &err));
+        EXPECT(isValidWindowsUtf8(n.AsString()));
+    }
+
+    // Invalid surrogate escapes MUST be rejected
+    const char* badSurrogates[] = {
+        "\"\\uD800\"",           // lone high surrogate
+        "\"\\uDBFF\"",           // lone high surrogate (upper bound)
+        "\"\\uD800A\"",          // high surrogate followed by ASCII
+        "\"\\uD800\\u0041\"",    // high surrogate followed by BMP escape
+        "\"\\uD800\\uD800\"",    // high surrogate followed by high surrogate
+        "\"\\uDC00\"",           // lone low surrogate
+        "\"\\uDFFF\"",           // lone low surrogate (upper bound)
+        "\"\\uDC00\\uD800\"",    // reversed surrogate pair
+        "\"\\uD83C\\uDF\"",      // truncated low surrogate
+        "\"\\uD83C\\\"",         // truncated escape after high surrogate
+        "\"\\uD83C\\uZZZZ\"",    // invalid hex in low surrogate
+    };
+    for (const char* bad : badSurrogates)
+    {
+        Node n;
+        std::string err;
+        EXPECT(!Parse(bad, n, &err));
+        EXPECT(!err.empty());
+    }
+
+    // Invalid raw unescaped UTF-8 byte sequences MUST be rejected
+    const std::string badRawUtf8[] = {
+        std::string("\"\x80\""),                  // stray continuation byte
+        std::string("\"\xC0\xAF\""),              // overlong 2-byte '/'
+        std::string("\"\xC1\x80\""),              // overlong 2-byte
+        std::string("\"\xC2\""),                  // truncated 2-byte before closing quote
+        std::string("\"\xE0\x80\xAF\""),          // overlong 3-byte
+        std::string("\"\xED\xA0\x80\""),          // raw UTF-8 encoded U+D800 high surrogate
+        std::string("\"\xED\xBF\xBF\""),          // raw UTF-8 encoded U+DFFF low surrogate
+        std::string("\"\xE4\xB8\""),              // truncated 3-byte
+        std::string("\"\xF0\x80\x80\xAF\""),      // overlong 4-byte
+        std::string("\"\xF4\x90\x80\x80\""),      // > U+10FFFF
+        std::string("\"\xF5\x80\x80\x80\""),      // invalid lead byte 0xF5
+        std::string("\"\xFF\""),                  // invalid lead byte 0xFF
+        std::string("\"\xF0\x9F\x8E\""),          // truncated 4-byte
+    };
+    for (const auto& bad : badRawUtf8)
+    {
+        Node n;
+        std::string err;
+        EXPECT(!Parse(bad, n, &err));
+        EXPECT(!err.empty());
+    }
+    std::printf("[INFO] R07 strict UTF-16 surrogate pairs & raw UTF-8 validation verified.\n");
+}
+
+void TestJsonStrictIntegerBounds()
+{
+    using namespace CustomAdjJson;
+
+    auto parseNode = [](const char* text) -> Node {
+        Node n;
+        std::string err;
+        EXPECT(Parse(text, n, &err));
+        return n;
+    };
+
+    // int32 bounds & +/- 1
+    {
+        int32_t v = 0;
+        std::string err;
+        EXPECT(parseNode("-2147483648").TryAsInt32(v, &err) == IntReadStatus::Ok && v == (std::numeric_limits<int32_t>::min)());
+        EXPECT(parseNode("2147483647").TryAsInt32(v, &err) == IntReadStatus::Ok && v == (std::numeric_limits<int32_t>::max)());
+        EXPECT(parseNode("-2147483649").TryAsInt32(v, &err) == IntReadStatus::RangeError && !err.empty());
+        EXPECT(parseNode("2147483648").TryAsInt32(v, &err) == IntReadStatus::RangeError && !err.empty());
+    }
+
+    // uint32 bounds & +/- 1
+    {
+        uint32_t v = 0;
+        std::string err;
+        EXPECT(parseNode("0").TryAsUInt32(v, &err) == IntReadStatus::Ok && v == 0u);
+        EXPECT(parseNode("4294967295").TryAsUInt32(v, &err) == IntReadStatus::Ok && v == 0xFFFFFFFFu);
+        EXPECT(parseNode("-1").TryAsUInt32(v, &err) == IntReadStatus::RangeError && !err.empty());
+        EXPECT(parseNode("4294967296").TryAsUInt32(v, &err) == IntReadStatus::RangeError && !err.empty());
+    }
+
+    // int64 bounds & +/- 1 (including unsigned->signed overflow & literal overflow)
+    {
+        int64_t v = 0;
+        std::string err;
+        EXPECT(parseNode("-9223372036854775808").TryAsInt64(v, &err) == IntReadStatus::Ok &&
+            v == (std::numeric_limits<int64_t>::min)());
+        EXPECT(parseNode("9223372036854775807").TryAsInt64(v, &err) == IntReadStatus::Ok &&
+            v == (std::numeric_limits<int64_t>::max)());
+        EXPECT(parseNode("-9223372036854775809").TryAsInt64(v, &err) == IntReadStatus::RangeError && !err.empty());
+        EXPECT(parseNode("9223372036854775808").TryAsInt64(v, &err) == IntReadStatus::RangeError && !err.empty());
+        EXPECT(parseNode("18446744073709551615").TryAsInt64(v, &err) == IntReadStatus::RangeError && !err.empty());
+        // Fallback getter must NOT wrap UINT64_MAX to -1
+        EXPECT(parseNode("18446744073709551615").AsInt64(-777) == -777);
+    }
+
+    // uint64 bounds & +/- 1
+    {
+        uint64_t v = 0;
+        std::string err;
+        EXPECT(parseNode("0").TryAsUInt64(v, &err) == IntReadStatus::Ok && v == 0ull);
+        EXPECT(parseNode("18446744073709551615").TryAsUInt64(v, &err) == IntReadStatus::Ok &&
+            v == (std::numeric_limits<uint64_t>::max)());
+        EXPECT(parseNode("-1").TryAsUInt64(v, &err) == IntReadStatus::RangeError && !err.empty());
+        EXPECT(parseNode("18446744073709551616").TryAsUInt64(v, &err) == IntReadStatus::RangeError && !err.empty());
+        EXPECT(parseNode("18446744073709551616").AsUInt64(888u) == 888u);
+    }
+
+    // Non-integer doubles (1.5), exact integer doubles (1e5), large exponents (1e16, 1e20, 1e300, 1e400)
+    {
+        int32_t i32 = 0;
+        uint32_t u32 = 0;
+        int64_t i64 = 0;
+        uint64_t u64 = 0;
+        std::string err;
+
+        const Node frac = parseNode("1.5");
+        EXPECT(frac.TryAsInt32(i32, &err) == IntReadStatus::PrecisionError);
+        EXPECT(frac.TryAsUInt32(u32, &err) == IntReadStatus::PrecisionError);
+        EXPECT(frac.TryAsInt64(i64, &err) == IntReadStatus::PrecisionError);
+        EXPECT(frac.TryAsUInt64(u64, &err) == IntReadStatus::PrecisionError);
+        EXPECT(frac.AsInt64(-555) == -555);
+        EXPECT(frac.AsUInt64(555u) == 555u);
+        EXPECT(frac.AsUInt(555u) == 555u);
+
+        const Node exactExp = parseNode("1e5");
+        EXPECT(exactExp.TryAsInt32(i32, &err) == IntReadStatus::Ok && i32 == 100000);
+        EXPECT(exactExp.TryAsUInt32(u32, &err) == IntReadStatus::Ok && u32 == 100000u);
+        EXPECT(exactExp.TryAsInt64(i64, &err) == IntReadStatus::Ok && i64 == 100000);
+        EXPECT(exactExp.TryAsUInt64(u64, &err) == IntReadStatus::Ok && u64 == 100000ull);
+
+        // Exact decimal-to-integer contract: JSON literals with exact integer mathematical values
+        const Node decOne = parseNode("1.0");
+        EXPECT(decOne.TryAsInt32(i32, &err) == IntReadStatus::Ok && i32 == 1);
+        EXPECT(decOne.TryAsUInt32(u32, &err) == IntReadStatus::Ok && u32 == 1u);
+        EXPECT(decOne.AsInt32(-9) == 1 && decOne.AsUInt32(9u) == 1u);
+
+        const Node negZero = parseNode("-0.0");
+        EXPECT(negZero.TryAsInt32(i32, &err) == IntReadStatus::Ok && i32 == 0);
+        EXPECT(negZero.TryAsUInt32(u32, &err) == IntReadStatus::Ok && u32 == 0u);
+        EXPECT(negZero.TryAsUInt64(u64, &err) == IntReadStatus::Ok && u64 == 0ull);
+
+        const Node expZero = parseNode("1e0");
+        EXPECT(expZero.TryAsInt32(i32, &err) == IntReadStatus::Ok && i32 == 1);
+        const Node expTwo = parseNode("1e2");
+        EXPECT(expTwo.TryAsInt32(i32, &err) == IntReadStatus::Ok && i32 == 100);
+        EXPECT(expTwo.TryAsUInt32(u32, &err) == IntReadStatus::Ok && u32 == 100u);
+        const Node fracExpExact = parseNode("1.5e2");
+        EXPECT(fracExpExact.TryAsInt32(i32, &err) == IntReadStatus::Ok && i32 == 150);
+        const Node negExpExact = parseNode("1500e-2");
+        EXPECT(negExpExact.TryAsInt32(i32, &err) == IntReadStatus::Ok && i32 == 15);
+        const Node negExpFrac = parseNode("1501e-2");
+        EXPECT(negExpFrac.TryAsInt32(i32, &err) == IntReadStatus::PrecisionError);
+
+        // Exact 64-bit decimal boundaries via raw lexeme (no double rounding loss)
+        const Node exactI64MaxDot0 = parseNode("9223372036854775807.0");
+        EXPECT(exactI64MaxDot0.TryAsInt64(i64, &err) == IntReadStatus::Ok && i64 == (std::numeric_limits<int64_t>::max)());
+        const Node exactI64MinDot0 = parseNode("-9223372036854775808.0");
+        EXPECT(exactI64MinDot0.TryAsInt64(i64, &err) == IntReadStatus::Ok && i64 == (std::numeric_limits<int64_t>::min)());
+        const Node exactU64MaxDot0 = parseNode("18446744073709551615.0");
+        EXPECT(exactU64MaxDot0.TryAsUInt64(u64, &err) == IntReadStatus::Ok && u64 == (std::numeric_limits<uint64_t>::max)());
+        EXPECT(exactU64MaxDot0.TryAsInt64(i64, &err) == IntReadStatus::RangeError);
+        const Node overU64Dot0 = parseNode("18446744073709551616.0");
+        EXPECT(overU64Dot0.TryAsUInt64(u64, &err) == IntReadStatus::RangeError);
+
+        // JSON "1e16" is mathematically exact 10^16 in int64/uint64 (out of range for 32-bit),
+        // whereas programmatic C++ Node(double(1e16)) without raw lexeme must fail 53-bit precision guard.
+        const Node jsonExp16 = parseNode("1e16");
+        EXPECT(jsonExp16.TryAsInt32(i32, &err) == IntReadStatus::RangeError);
+        EXPECT(jsonExp16.TryAsUInt32(u32, &err) == IntReadStatus::RangeError);
+        EXPECT(jsonExp16.TryAsInt64(i64, &err) == IntReadStatus::Ok && i64 == 10000000000000000LL);
+        EXPECT(jsonExp16.TryAsUInt64(u64, &err) == IntReadStatus::Ok && u64 == 10000000000000000ULL);
+        const Node rawDouble1e16(1e16);
+        EXPECT(rawDouble1e16.TryAsInt64(i64, &err) == IntReadStatus::PrecisionError);
+        EXPECT(rawDouble1e16.TryAsUInt64(u64, &err) == IntReadStatus::PrecisionError);
+
+        // R08 Round-2 counterexamples: tiny non-zero fractional tails swallowed by IEEE-754 double rounding
+        const char* const tinyTailCounterexamples[] = {
+            "1.0000000000000001",
+            "2147483647.00000001",
+            "-2147483648.00000001",
+            "4294967295.00000001",
+            "9223372036854775807.0000000001",
+            "1.0000000000000001e2",
+            "0.00000000000000000001",
+            "1e-1",
+            "1e-300",
+        };
+        for (const char* lit : tinyTailCounterexamples)
+        {
+            const Node n = parseNode(lit);
+            EXPECT(n.RawNumberLexeme() == lit);
+            EXPECT(n.TryAsInt32(i32, &err) == IntReadStatus::PrecisionError);
+            EXPECT(n.TryAsUInt32(u32, &err) == IntReadStatus::PrecisionError);
+            EXPECT(n.TryAsInt64(i64, &err) == IntReadStatus::PrecisionError);
+            EXPECT(n.TryAsUInt64(u64, &err) == IntReadStatus::PrecisionError);
+            EXPECT(n.AsInt32(-777) == -777);
+            EXPECT(n.AsUInt(777u) == 777u);
+            EXPECT(n.AsUInt32(777u) == 777u);
+            EXPECT(n.AsInt64(-777) == -777);
+            EXPECT(n.AsUInt64(777ull) == 777ull);
+        }
+
+        const Node hugeExp = parseNode("1e20");
+        EXPECT(hugeExp.TryAsInt32(i32, &err) == IntReadStatus::RangeError);
+        EXPECT(hugeExp.TryAsUInt32(u32, &err) == IntReadStatus::RangeError);
+        EXPECT(hugeExp.TryAsInt64(i64, &err) == IntReadStatus::RangeError);
+        EXPECT(hugeExp.TryAsUInt64(u64, &err) == IntReadStatus::RangeError);
+        EXPECT(hugeExp.AsUInt64(999u) == 999u);
+
+        const Node exp100 = parseNode("1e100");
+        EXPECT(exp100.TryAsInt32(i32, &err) == IntReadStatus::RangeError);
+        EXPECT(exp100.TryAsUInt32(u32, &err) == IntReadStatus::RangeError);
+        EXPECT(exp100.TryAsInt64(i64, &err) == IntReadStatus::RangeError);
+        EXPECT(exp100.TryAsUInt64(u64, &err) == IntReadStatus::RangeError);
+
+        const Node negHugeExp = parseNode("-1e300");
+        EXPECT(negHugeExp.TryAsInt64(i64, &err) == IntReadStatus::RangeError);
+        EXPECT(negHugeExp.TryAsUInt64(u64, &err) == IntReadStatus::RangeError);
+
+        Node infOut;
+        EXPECT(!Parse("1e400", infOut, &err));
+    }
+
+    // Object field-level locatable error reporting (Missing / TypeError / RangeError / PrecisionError)
+    {
+        const Node obj = parseNode(
+            "{\"badType\":\"123\",\"badFrac\":1.5,\"badTiny1\":1.0000000000000001,"
+            "\"badTinyMax\":2147483647.00000001,\"badExp\":1e100,\"negOne\":-1,"
+            "\"overI32\":2147483648,\"badRange\":4294967296,\"okField\":42,\"okDot0\":1.0,\"okExp\":1e2}");
+        int32_t i32 = 0;
+        uint32_t u32 = 0;
+        int64_t i64 = 0;
+        std::string err;
+
+        EXPECT(obj.TryGetUInt32("okField", u32, &err) == IntReadStatus::Ok && u32 == 42u);
+        EXPECT(obj.TryGetInt("okField", i32, &err) == IntReadStatus::Ok && i32 == 42);
+        EXPECT(obj.TryGetUInt("okField", u32, &err) == IntReadStatus::Ok && u32 == 42u);
+        EXPECT(obj.TryGetInt("okDot0", i32, &err) == IntReadStatus::Ok && i32 == 1);
+        EXPECT(obj.TryGetUInt("okExp", u32, &err) == IntReadStatus::Ok && u32 == 100u);
+
+        EXPECT(obj.TryGetUInt32("missingField", u32, &err) == IntReadStatus::Missing);
+        EXPECT(err.find("missingField") != std::string::npos);
+
+        EXPECT(obj.TryGetInt64("badType", i64, &err) == IntReadStatus::TypeError);
+        EXPECT(err.find("badType") != std::string::npos && err.find("string") != std::string::npos);
+
+        EXPECT(obj.TryGetInt64("badFrac", i64, &err) == IntReadStatus::PrecisionError);
+        EXPECT(err.find("badFrac") != std::string::npos);
+
+        EXPECT(obj.TryGetInt("badTiny1", i32, &err) == IntReadStatus::PrecisionError);
+        EXPECT(err.find("badTiny1") != std::string::npos);
+        EXPECT(obj.TryGetUInt("badTiny1", u32, &err) == IntReadStatus::PrecisionError);
+        EXPECT(err.find("badTiny1") != std::string::npos);
+
+        EXPECT(obj.TryGetInt("badTinyMax", i32, &err) == IntReadStatus::PrecisionError);
+        EXPECT(err.find("badTinyMax") != std::string::npos);
+        EXPECT(obj.TryGetUInt("badTinyMax", u32, &err) == IntReadStatus::PrecisionError);
+        EXPECT(err.find("badTinyMax") != std::string::npos);
+
+        EXPECT(obj.TryGetInt("badExp", i32, &err) == IntReadStatus::RangeError);
+        EXPECT(err.find("badExp") != std::string::npos);
+        EXPECT(obj.TryGetUInt("negOne", u32, &err) == IntReadStatus::RangeError);
+        EXPECT(err.find("negOne") != std::string::npos);
+        EXPECT(obj.TryGetInt("overI32", i32, &err) == IntReadStatus::RangeError);
+        EXPECT(err.find("overI32") != std::string::npos);
+        EXPECT(obj.TryGetUInt("overI32", u32, &err) == IntReadStatus::Ok && u32 == 2147483648u);
+
+        EXPECT(obj.TryGetUInt32("badRange", u32, &err) == IntReadStatus::RangeError);
+        EXPECT(err.find("badRange") != std::string::npos);
+    }
+    std::printf("[INFO] R08 strict int32/uint32/int64/uint64 bounds & precision checks verified.\n");
 }
 
 void TestNativeCodeScanner()
@@ -363,19 +739,32 @@ void TestLocatorErrorGuards()
 }
 } // namespace
 
-int main()
+int main(int argc, char** argv)
 {
+    for (int i = 1; i < argc; ++i)
+    {
+        if (std::strcmp(argv[i], "--negative-control") == 0)
+        {
+            EXPECT(1 == 2); // Intentional failure to prove assertions are live
+            std::printf("[NEGATIVE-CONTROL] executed=%d failures=%d\n", gChecksExecuted, gFailures);
+            return gFailures > 0 ? 1 : 0;
+        }
+    }
+
     TestJsonRoundtripAndTypes();
     TestJsonMalformedTolerance();
+    TestJsonLocaleIndependence();
+    TestJsonSurrogatesAndUtf8Validation();
+    TestJsonStrictIntegerBounds();
     TestNativeCodeScanner();
     TestSyntheticDialogNavigationLocatorPositive();
     TestLocatorErrorGuards();
 
     if (gFailures == 0)
     {
-        std::printf("[PASS] custom_adj_locator_tests: all checks passed (0 JsonCpp deps).\n");
+        std::printf("[PASS] custom_adj_locator_tests: %d checks passed (0 JsonCpp deps).\n", gChecksExecuted);
         return 0;
     }
-    std::printf("[FAIL] custom_adj_locator_tests: %d failure(s).\n", gFailures);
+    std::printf("[FAIL] custom_adj_locator_tests: %d failure(s) out of %d checks.\n", gFailures, gChecksExecuted);
     return 1;
 }

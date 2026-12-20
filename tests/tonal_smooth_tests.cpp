@@ -1,7 +1,7 @@
 #define WIN32_LEAN_AND_MEAN
 #define NOMINMAX
 #include <windows.h>
-#include <cassert>
+#include "TestAssert.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -80,22 +80,22 @@ static void TestDualHostDecoderIfPresent() {
         if (!LoadPeImageMapped(h.path, img)) continue;
         TonalSmoothModule::ResolvedTargets t{};
         const bool ok = TonalSmoothModule::ResolveHostTargets(img.data(), t);
-        assert(ok);
-        assert(t.rvaDirectLevelsCallback != 0);
-        assert(t.rvaDirectLevelsDelayData != 0);
-        assert(t.rvaGetEventType != 0);
-        assert(t.rvaGetAtomId != 0);
-        assert(t.rvaIsTimerEvent != 0);
-        assert(t.rvaLevelsChangeAtomGlobal != 0);
-        assert(t.rvaGradientParamImm50 != 0 && img[t.rvaGradientParamImm50] == 0x32u);
-        assert(t.rvaGradientFrameImm50 != 0 && img[t.rvaGradientFrameImm50] == 0x32u);
-        assert(t.rvaColorTransferParamImm50 != 0 && img[t.rvaColorTransferParamImm50] == 0x32u);
-        assert(t.rvaColorTransferFrameImm50 != 0 && img[t.rvaColorTransferFrameImm50] == 0x32u);
-        assert(t.rvaAdjLayerDispatcher != 0);
+        CSPPLUS_REQUIRE(ok);
+        CSPPLUS_REQUIRE(t.rvaDirectLevelsCallback != 0);
+        CSPPLUS_REQUIRE(t.rvaDirectLevelsDelayData != 0);
+        CSPPLUS_REQUIRE(t.rvaGetEventType != 0);
+        CSPPLUS_REQUIRE(t.rvaGetAtomId != 0);
+        CSPPLUS_REQUIRE(t.rvaIsTimerEvent != 0);
+        CSPPLUS_REQUIRE(t.rvaLevelsChangeAtomGlobal != 0);
+        CSPPLUS_REQUIRE(t.rvaGradientParamImm50 != 0 && img[t.rvaGradientParamImm50] == 0x32u);
+        CSPPLUS_REQUIRE(t.rvaGradientFrameImm50 != 0 && img[t.rvaGradientFrameImm50] == 0x32u);
+        CSPPLUS_REQUIRE(t.rvaColorTransferParamImm50 != 0 && img[t.rvaColorTransferParamImm50] == 0x32u);
+        CSPPLUS_REQUIRE(t.rvaColorTransferFrameImm50 != 0 && img[t.rvaColorTransferFrameImm50] == 0x32u);
+        CSPPLUS_REQUIRE(t.rvaAdjLayerDispatcher != 0);
         if (h.expectUdmDispatch) {
-            assert(t.rvaUdmCanvasDispatch != 0);
+            CSPPLUS_REQUIRE(t.rvaUdmCanvasDispatch != 0);
         } else {
-            assert(t.rvaCanvasViewVtable != 0 && t.canvasRequestSlotOffset == 0x3c0u);
+            CSPPLUS_REQUIRE(t.rvaCanvasViewVtable != 0 && t.canvasRequestSlotOffset == 0x3c0u);
         }
     }
 }
@@ -146,7 +146,7 @@ static int64_t FakeOrigAdjDisp(void*, void*, int32_t mode) {
     // Caller's duration buffer MUST still read 10ms after HookUdmCanvasDispatch restores it!
     int64_t afterNs = 0;
     std::memcpy(&afterNs, dur + 8, 8);
-    assert(afterNs == 10000000LL);
+    CSPPLUS_REQUIRE(afterNs == 10000000LL);
     return 1;
 }
 
@@ -164,14 +164,14 @@ static void TestRuntimeHooksAndPatches() {
     g_available.store(true);
     g_shuttingDown.store(false);
 
-    assert(SetEnabled(true));
-    assert(fakeDelay == 0u);
-    for (int i = 0; i < 4; ++i) assert(fakeImmBuf[i] == 0x01u);
-    assert(SetEnabled(false));
-    assert(fakeDelay == 200u);
-    for (int i = 0; i < 4; ++i) assert(fakeImmBuf[i] == 0x32u);
-    assert(SetEnabled(true));
-    assert(fakeDelay == 0u);
+    { const bool _csp_ok = static_cast<bool>(SetEnabled(true)); CSPPLUS_REQUIRE_MSG(_csp_ok, "SetEnabled(true)"); }
+    CSPPLUS_REQUIRE(fakeDelay == 0u);
+    for (int i = 0; i < 4; ++i) CSPPLUS_REQUIRE(fakeImmBuf[i] == 0x01u);
+    { const bool _csp_ok = static_cast<bool>(SetEnabled(false)); CSPPLUS_REQUIRE_MSG(_csp_ok, "SetEnabled(false)"); }
+    CSPPLUS_REQUIRE(fakeDelay == 200u);
+    for (int i = 0; i < 4; ++i) CSPPLUS_REQUIRE(fakeImmBuf[i] == 0x32u);
+    { const bool _csp_ok = static_cast<bool>(SetEnabled(true)); CSPPLUS_REQUIRE_MSG(_csp_ok, "SetEnabled(true)"); }
+    CSPPLUS_REQUIRE(fakeDelay == 0u);
 
     // 2. Test DirectLevels 16ms immediate trigger + preview-off respect
     g_origDirectLevels = FakeOrigDirectLevels;
@@ -191,25 +191,25 @@ static void TestRuntimeHooksAndPatches() {
     // First real timer tick teaches HookDirectLevels the dynamic timer event type
     FakeEvent timerEv{ 0, gFakeTimerType };
     HookDirectLevels(work, &timerEv);
-    assert(g_observedTimerEventType.load() == gFakeTimerType);
-    assert(gFakeLevelsRenderCalls == 1);
+    CSPPLUS_REQUIRE(g_observedTimerEventType.load() == gFakeTimerType);
+    CSPPLUS_REQUIRE(gFakeLevelsRenderCalls == 1);
 
     // Within 16ms of last frame -> coalesced (does NOT double-render synchronously)
     FakeEvent changeEv{ 0, gFakeChangeAtom };
     HookDirectLevels(work, &changeEv);
-    assert(gFakeLevelsRenderCalls == 1);
+    CSPPLUS_REQUIRE(gFakeLevelsRenderCalls == 1);
 
     // After >= 16ms -> immediately triggers synthetic timer frame!
     tl_levelsThrottle.lastFrameMs -= 20ULL;
     HookDirectLevels(work, &changeEv);
-    assert(gFakeLevelsRenderCalls == 2);
+    CSPPLUS_REQUIRE(gFakeLevelsRenderCalls == 2);
 
     // With preview unchecked (0) -> MUST NOT trigger forced render!
     int32_t previewOff = 0;
     std::memcpy(work + 0x00, &previewOff, 4);
     tl_levelsThrottle.lastFrameMs -= 20ULL;
     HookDirectLevels(work, &changeEv);
-    assert(gFakeLevelsRenderCalls == 2);
+    CSPPLUS_REQUIRE(gFakeLevelsRenderCalls == 2);
 
     // 3. Test AdjLayerDispatcher 10ms -> 1ms scope isolation (UDM + CSP521)
     g_origAdjLayerDisp = FakeOrigAdjDisp;
@@ -222,33 +222,33 @@ static void TestRuntimeHooksAndPatches() {
     std::memcpy(dur + 8, &tenMs, 8);
     gLastCanvasDurNs = 0;
     HookUdmCanvasDispatch(nullptr, nullptr, dur);
-    assert(gLastCanvasDurNs == 10000000LL);
+    CSPPLUS_REQUIRE(gLastCanvasDurNs == 10000000LL);
     gLastCanvasDurNs = 0;
     HookCspCanvasRequestV4(nullptr, nullptr, dur, 0);
-    assert(gLastCanvasDurNs == 10000000LL);
+    CSPPLUS_REQUIRE(gLastCanvasDurNs == 10000000LL);
 
     // Inside AdjLayerDispatcher when enabled -> shortens 10ms -> 1ms!
     gLastCanvasDurNs = 0;
     HookAdjLayerDispatcher(nullptr, nullptr, 0);
-    assert(gLastCanvasDurNs == 1000000LL);
+    CSPPLUS_REQUIRE(gLastCanvasDurNs == 1000000LL);
     gLastCanvasDurNs = 0;
     HookAdjLayerDispatcher(nullptr, nullptr, 1);
-    assert(gLastCanvasDurNs == 1000000LL);
+    CSPPLUS_REQUIRE(gLastCanvasDurNs == 1000000LL);
 
     // Inside AdjLayerDispatcher when disabled -> preserves 10ms!
     SetEnabled(false);
     gLastCanvasDurNs = 0;
     HookAdjLayerDispatcher(nullptr, nullptr, 0);
-    assert(gLastCanvasDurNs == 10000000LL);
+    CSPPLUS_REQUIRE(gLastCanvasDurNs == 10000000LL);
     gLastCanvasDurNs = 0;
     HookAdjLayerDispatcher(nullptr, nullptr, 1);
-    assert(gLastCanvasDurNs == 10000000LL);
+    CSPPLUS_REQUIRE(gLastCanvasDurNs == 10000000LL);
 
     // Clean shutdown restores everything
     SetEnabled(true);
     Shutdown();
-    assert(fakeDelay == 200u);
-    for (int i = 0; i < 4; ++i) assert(fakeImmBuf[i] == 0x32u);
+    CSPPLUS_REQUIRE(fakeDelay == 200u);
+    for (int i = 0; i < 4; ++i) CSPPLUS_REQUIRE(fakeImmBuf[i] == 0x32u);
 }
 
 } // namespace

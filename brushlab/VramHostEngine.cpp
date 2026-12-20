@@ -1,7 +1,7 @@
 #include "VramHostEngine.h"
 #include "VramHostProfile.h"
 #include "VramDabDevice.h"
-#include "Sai2WetPipeline.h"
+#include "WetMixPipeline.h"
 #include "PassiveTelemetry.h"
 #include <MinHook.h>
 
@@ -42,25 +42,25 @@ using BrushOwnedBatch::Overlap;
 
 std::atomic<DabPollFn> gDabPollCb{nullptr};
 
-// Decoupled Channel C SAI2 bridge aliases (implementation lives in Sai2WetPipeline.h).
-inline uint32_t QueryCompanionSai2PaintMode() noexcept { return BrushLabSai2::QueryPaintMode(); }
-inline void QueryCompanionSai2StateV2(Sai2BlendMath::Sai2BrushStateV2& out) noexcept { BrushLabSai2::QueryStateV2(out); }
-inline void QueryCompanionSai2StateV3(Sai2BlendMath::Sai2BrushStateExtV3& out) noexcept { BrushLabSai2::QueryStateV3(out); }
-inline uint32_t QueryActiveMaterialDefocusPct() noexcept { return BrushLabSai2::QueryActiveMaterialDefocusPct(); }
+// Decoupled Channel C ColorMix bridge aliases (implementation lives in WetMixPipeline.h).
+inline uint32_t QueryCompanionColorMixPaintMode() noexcept { return BrushLabColorMix::QueryPaintMode(); }
+inline void QueryCompanionColorMixStateV2(ColorMixMath::ColorMixBrushStateV2& out) noexcept { BrushLabColorMix::QueryStateV2(out); }
+inline void QueryCompanionColorMixStateV3(ColorMixMath::ColorMixBrushStateExtV3& out) noexcept { BrushLabColorMix::QueryStateV3(out); }
+inline uint32_t QueryActiveMaterialDefocusPct() noexcept { return BrushLabColorMix::QueryActiveMaterialDefocusPct(); }
 inline float QueryActiveMixSoftness01(bool* outApplyMicroGlaze = nullptr, double* outInitSpacingD = nullptr) noexcept {
-    return BrushLabSai2::QueryActiveMixSoftness01(outApplyMicroGlaze, outInitSpacingD);
+    return BrushLabColorMix::QueryActiveMixSoftness01(outApplyMicroGlaze, outInitSpacingD);
 }
 
 thread_local bool gInStrokeFlushFinish = false;
 
-inline void NotifyCompanionBrushLabGpuActive(bool active) noexcept { BrushLabSai2::NotifyBrushLabGpuActive(active); }
-inline bool TryCompanionCpuSai2StrokeToLayer(void* comp, const int32_t* rect) noexcept {
-    return BrushLabSai2::TryCpuSai2StrokeToLayer(comp, rect);
+inline void NotifyCompanionBrushLabGpuActive(bool active) noexcept { BrushLabColorMix::NotifyBrushLabGpuActive(active); }
+inline bool TryCompanionCpuColorMixStrokeToLayer(void* comp, const int32_t* rect) noexcept {
+    return BrushLabColorMix::TryCpuColorMixStrokeToLayer(comp, rect);
 }
 inline bool PostApplyCompanionCpuNormTrans(void* comp, const int32_t* rect) noexcept {
-    return BrushLabSai2::PostApplyCpuNormTrans(comp, rect);
+    return BrushLabColorMix::PostApplyCpuNormTrans(comp, rect);
 }
-inline void NotifyCompanionSai2StrokeEnd() noexcept { BrushLabSai2::NotifyStrokeEnd(); }
+inline void NotifyCompanionColorMixStrokeEnd() noexcept { BrushLabColorMix::NotifyStrokeEnd(); }
 
 // -----------------------------------------------------------------------------
 // Tiny SEH leaf helpers (no C++ destructors inside __try blocks).
@@ -1960,12 +1960,12 @@ struct WorkerRequest {
     const std::vector<uint32_t>* maskWords = nullptr;
     BrushLabVram::MaskDispatchParams maskParams{};
     const std::vector<BrushLabVram::TileRowSubmission>* dabRows = nullptr;
-    uint32_t sai2RowFlags = 0;
-    uint32_t sai2RowFgColorBgr = 0;
-    uint32_t sai2RowGainQ15 = 32768u;
-    uint32_t sai2RowPad = 0u;
-    bool sai2TipUpdate = false;
-    BrushLabVram::Sai2TipUpdateJob sai2TipJob{};
+    uint32_t colorMixRowFlags = 0;
+    uint32_t colorMixRowFgColorBgr = 0;
+    uint32_t colorMixRowGainQ15 = 32768u;
+    uint32_t colorMixRowPad = 0u;
+    bool colorMixTipUpdate = false;
+    BrushLabVram::ColorMixTipUpdateJob colorMixTipJob{};
     const std::vector<BrushLabVram::SingleTileDab2D>* dab2DTiles = nullptr;
     const std::vector<BrushLabVram::SingleTileWetM3>* wetM3Tiles = nullptr;
     const std::vector<BrushLabVram::SingleTileWetM2>* wetM2Tiles = nullptr;
@@ -1981,8 +1981,8 @@ struct WorkerRequest {
     BrushLabVram::StrokeCompositeParams compositeParams{};
     const std::vector<BrushLabVram::StrokeCompositeTileInput>* compositeTiles = nullptr;
     const std::vector<uint8_t>* compositeMaskBytes = nullptr;
-    uintptr_t sai2ActiveBaseImg = 0u;
-    const std::vector<BrushLabVram::Sai2PrefetchBaseTile>* sai2PrefetchBaseTiles = nullptr;
+    uintptr_t colorMixActiveBaseImg = 0u;
+    const std::vector<BrushLabVram::ColorMixPrefetchBaseTile>* colorMixPrefetchBaseTiles = nullptr;
     bool deferDestReadback = false;
     // Phase 23 Stage-2 GPU Liquify Bilinear Warp fields:
     const uint32_t* liquifySrcPixels = nullptr;
@@ -2004,7 +2004,7 @@ struct WorkerRequest {
     int32_t flushRect[4] = {};
     bool preserveData = true;
     bool clearTexIds = false;
-    bool resetSai2Tip = true;
+    bool resetColorMixTip = true;
     bool recreateDevice = false;
     // Outputs populated by worker before signaling done:
     bool ok = false;
@@ -2514,12 +2514,12 @@ struct EngineState {
         BrushLabVram::MaskDispatchParams maskParams{};
         std::vector<uint32_t> maskWords;
         std::vector<BrushLabVram::TileRowSubmission> dabRows;
-        uint32_t sai2RowFlags = 0;
-        uint32_t sai2RowFgColorBgr = 0;
-        uint32_t sai2RowGainQ15 = 32768u;
-        uint32_t sai2RowPad = 0u;
-        bool sai2TipUpdate = false;
-        BrushLabVram::Sai2TipUpdateJob sai2TipJob{};
+        uint32_t colorMixRowFlags = 0;
+        uint32_t colorMixRowFgColorBgr = 0;
+        uint32_t colorMixRowGainQ15 = 32768u;
+        uint32_t colorMixRowPad = 0u;
+        bool colorMixTipUpdate = false;
+        BrushLabVram::ColorMixTipUpdateJob colorMixTipJob{};
         std::vector<BrushLabVram::SingleTileDab2D> dab2DTiles;
         std::vector<BrushLabVram::SingleTileWetM3> wetM3Tiles;
         std::vector<BrushLabVram::SingleTileWetM2> wetM2Tiles;
@@ -2561,9 +2561,9 @@ struct EngineState {
         }
     }
 
-    // Decoupled Channel C SAI2 Vivid / Deep Wet-Mix & Scheme 2 2D Reservoir controller
-    // (full implementation isolated in Sai2WetPipeline.h).
-    BrushLabSai2::WetController sai2_{};
+    // Decoupled Channel C ColorMix Vivid / Deep Wet-Mix & Scheme 2 2D Reservoir controller
+    // (full implementation isolated in WetMixPipeline.h).
+    BrushLabColorMix::WetController colorMix_{};
     std::atomic<uintptr_t> activeVramCtx_{0u};
     // P1-3: Mirrors whether CSPMODVP.dll has been notified that BrushLab GPU StrokeToLayer
     // is active (i.e. CSPMODVP's HookStrokeToLayer is suppressing its own CPU NormTrans).
@@ -2580,38 +2580,38 @@ struct EngineState {
     bool ShouldPostApplyCpuNormTrans(bool needCpuNormTrans) const noexcept {
         return needCpuNormTrans && companionGpuActiveNotified_.load(std::memory_order_acquire);
     }
-    uint32_t dabSai2RowFlags_ = 0u;
-    uint32_t dabSai2RowFgColorBgr_ = 0u;
-    uint32_t dabSai2RowGainQ15_ = 32768u;
-    uint32_t dabSai2RowPad_ = 0u;
-    uint32_t dabSai2Flags_ = 0u;
-    uint32_t dabSai2FgBgr_ = 0u;
-    uint32_t dabSai2GainQ15_ = 32768u;
-    bool     dabSai2HasFg_ = false;
-    bool     dabSai2TipUpdate_ = false;
-    BrushLabVram::Sai2TipUpdateJob dabSai2TipJob_{};
-    std::unordered_set<uint64_t> sai2PrefetchedBaseKeys_;
-    uintptr_t sai2PrefetchedBaseImg_ = 0u;
+    uint32_t dabColorMixRowFlags_ = 0u;
+    uint32_t dabColorMixRowFgColorBgr_ = 0u;
+    uint32_t dabColorMixRowGainQ15_ = 32768u;
+    uint32_t dabColorMixRowPad_ = 0u;
+    uint32_t dabColorMixFlags_ = 0u;
+    uint32_t dabColorMixFgBgr_ = 0u;
+    uint32_t dabColorMixGainQ15_ = 32768u;
+    bool     dabColorMixHasFg_ = false;
+    bool     dabColorMixTipUpdate_ = false;
+    BrushLabVram::ColorMixTipUpdateJob dabColorMixTipJob_{};
+    std::unordered_set<uint64_t> colorMixPrefetchedBaseKeys_;
+    uintptr_t colorMixPrefetchedBaseImg_ = 0u;
     std::vector<uint32_t> dabCircleLutPixels_;
     uint64_t dabCircleLutHash_ = 0u;
     std::atomic<bool> circleHooksInstalled_{false};
     std::atomic<uint64_t> circleWetM2Dabs_{0u};
 
-    void ResetSai2StrokeState() noexcept {
-        sai2_.ResetStroke();
-        sai2PrefetchedBaseKeys_.clear();
-        sai2PrefetchedBaseImg_ = 0u;
+    void ResetColorMixStrokeState() noexcept {
+        colorMix_.ResetStroke();
+        colorMixPrefetchedBaseKeys_.clear();
+        colorMixPrefetchedBaseImg_ = 0u;
     }
 
-    void PrepareSai2SolidTipUpdate(
-        const Sai2BlendMath::Sai2BrushStateV2& st,
+    void PrepareColorMixSolidTipUpdate(
+        const ColorMixMath::ColorMixBrushStateV2& st,
         uint32_t fgBgr, uint32_t inkDensity15, uint32_t targetAlpha15, bool maxMode,
         int32_t cL, int32_t cT, int32_t cR, int32_t cB) noexcept
     {
-        sai2_.PrepareSolidTipUpdate(
+        colorMix_.PrepareSolidTipUpdate(
             st, fgBgr, inkDensity15, targetAlpha15, maxMode,
             cL, cT, cR, cB, gInStrokeFlushFinish, mockMode_,
-            dabSai2TipUpdate_, dabSai2TipJob_);
+            dabColorMixTipUpdate_, dabColorMixTipJob_);
     }
 
     HostCallTable calls_{};
@@ -2978,7 +2978,7 @@ struct EngineState {
             m.mask8x8 = 0ULL;
             m.meanAlpha01 = 0.0f;
         } else if (nzCount > 0ULL) {
-            m.meanAlpha01 = Sai2BlendMath::Clamp01(static_cast<float>(double(sumAlpha) / (double(nzCount) * 255.0)));
+            m.meanAlpha01 = ColorMixMath::Clamp01(static_cast<float>(double(sumAlpha) / (double(nzCount) * 255.0)));
         }
         return m;
     }
@@ -3745,14 +3745,14 @@ struct EngineState {
                     pkt.dab2DTiles.clear();
                     pkt.dabRows.swap(dabRows_);
                     dabRows_.clear();
-                    pkt.sai2RowFlags = dabSai2RowFlags_;
-                    pkt.sai2RowFgColorBgr = dabSai2RowFgColorBgr_;
-                    pkt.sai2RowGainQ15 = dabSai2RowGainQ15_;
-                    pkt.sai2RowPad = dabSai2RowPad_;
+                    pkt.colorMixRowFlags = dabColorMixRowFlags_;
+                    pkt.colorMixRowFgColorBgr = dabColorMixRowFgColorBgr_;
+                    pkt.colorMixRowGainQ15 = dabColorMixRowGainQ15_;
+                    pkt.colorMixRowPad = dabColorMixRowPad_;
                 }
-                pkt.sai2TipUpdate = dabSai2TipUpdate_;
-                pkt.sai2TipJob = dabSai2TipJob_;
-                dabSai2TipUpdate_ = false;
+                pkt.colorMixTipUpdate = dabColorMixTipUpdate_;
+                pkt.colorMixTipJob = dabColorMixTipJob_;
+                dabColorMixTipUpdate_ = false;
                 asyncTail_ = (asyncTail_ + 1) % kAsyncQueueCap;
                 ++asyncCount_;
                 pendingAsyncDabs_.fetch_add(1, std::memory_order_release);
@@ -3820,7 +3820,7 @@ struct EngineState {
                 else pkt.maskWords.clear();
                 pkt.dabRows.clear();
                 pkt.dab2DTiles.clear();
-                pkt.sai2TipUpdate = false;
+                pkt.colorMixTipUpdate = false;
                 if (kind == AsyncPacketKind::WetM3) {
                     pkt.wetM2Tiles.clear();
                     pkt.wetM3Tiles.swap(dabWetM3Tiles_);
@@ -3916,11 +3916,11 @@ struct EngineState {
             } else {
                 device_->ClearMask();
             }
-            if (p0.sai2TipUpdate) {
+            if (p0.colorMixTipUpdate) {
                 if (p0.isDab2D && !p0.dab2DTiles.empty()) {
-                    device_->DispatchSai2TipUpdate(p0.sai2TipJob, p0.dab2DTiles);
+                    device_->DispatchColorMixTipUpdate(p0.colorMixTipJob, p0.dab2DTiles);
                 } else if (!p0.isDab2D && !p0.dabRows.empty()) {
-                    device_->DispatchSai2TipUpdateRows(p0.sai2TipJob, p0.dabRows);
+                    device_->DispatchColorMixTipUpdateRows(p0.colorMixTipJob, p0.dabRows);
                 }
             }
             if (count >= 2 && p0.isDab2D) {
@@ -3945,7 +3945,7 @@ struct EngineState {
                 }
             } else if (!p0.dabRows.empty()) {
                 device_->SubmitDabRows(p0.dabRows, p0.hasMaskWords ? &p0.maskParams : nullptr,
-                                       p0.sai2RowFlags, p0.sai2RowFgColorBgr, p0.sai2RowGainQ15, p0.sai2RowPad);
+                                       p0.colorMixRowFlags, p0.colorMixRowFgColorBgr, p0.colorMixRowGainQ15, p0.colorMixRowPad);
             }
             activeSlots_.store(device_->TotalOccupiedCount(), std::memory_order_release);
             dirtySlots_.store(device_->TotalDirtyCount(), std::memory_order_release);
@@ -4097,7 +4097,7 @@ struct EngineState {
                         for (size_t k = 1; k < maxTake; ++k) {
                             AsyncDabPacket* pk = &asyncRing_[(asyncHead_ + k) % kAsyncQueueCap];
                             if (pk->kind != AsyncPacketKind::Dab2D || !pk->isDab2D || pk->dab2DTiles.empty()) break;
-                            if (pk->hasTipPixels || pk->sai2TipUpdate) break;
+                            if (pk->hasTipPixels || pk->colorMixTipUpdate) break;
                             if (pk->tipId != p0->tipId) {
                                 bool seen = false;
                                 for (size_t s = 0; s < uniqueTipCount; ++s) {
@@ -4227,11 +4227,11 @@ struct EngineState {
                     device_->ClearMask();
                 }
                 if (req.dabRows && !req.dabRows->empty()) {
-                    if (req.sai2TipUpdate) {
-                        device_->DispatchSai2TipUpdateRows(req.sai2TipJob, *req.dabRows);
+                    if (req.colorMixTipUpdate) {
+                        device_->DispatchColorMixTipUpdateRows(req.colorMixTipJob, *req.dabRows);
                     }
                     device_->SubmitDabRows(*req.dabRows, req.maskParams.enabled ? &req.maskParams : nullptr,
-                                           req.sai2RowFlags, req.sai2RowFgColorBgr, req.sai2RowGainQ15, req.sai2RowPad);
+                                           req.colorMixRowFlags, req.colorMixRowFgColorBgr, req.colorMixRowGainQ15, req.colorMixRowPad);
                 }
                 req.ok = true;
                 break;
@@ -4251,8 +4251,8 @@ struct EngineState {
                     device_->ClearMask();
                 }
                 if (req.dab2DTiles && !req.dab2DTiles->empty()) {
-                    if (req.sai2TipUpdate) {
-                        device_->DispatchSai2TipUpdate(req.sai2TipJob, *req.dab2DTiles);
+                    if (req.colorMixTipUpdate) {
+                        device_->DispatchColorMixTipUpdate(req.colorMixTipJob, *req.dab2DTiles);
                     }
                     device_->SubmitDab2DTiles(*req.dab2DTiles, /*allowMip=*/false);
                 }
@@ -4391,12 +4391,12 @@ struct EngineState {
                     req.affectedTiles = req.compositeAccepted
                         ? static_cast<uint32_t>(req.compositeTiles->size())
                         : 0u;
-                    if (req.compositeAccepted && req.compositeParams.sai2PaintMode != 0u) {
-                        if (req.sai2PrefetchBaseTiles && !req.sai2PrefetchBaseTiles->empty()) {
-                            device_->PrefetchSai2BaseTiles(*req.sai2PrefetchBaseTiles);
+                    if (req.compositeAccepted && req.compositeParams.colorMixPaintMode != 0u) {
+                        if (req.colorMixPrefetchBaseTiles && !req.colorMixPrefetchBaseTiles->empty()) {
+                            device_->PrefetchColorMixBaseTiles(*req.colorMixPrefetchBaseTiles);
                         }
-                        if (req.sai2ActiveBaseImg != 0u) {
-                            device_->SetActiveStrokeBaseImg(req.sai2ActiveBaseImg);
+                        if (req.colorMixActiveBaseImg != 0u) {
+                            device_->SetActiveStrokeBaseImg(req.colorMixActiveBaseImg);
                         }
                     }
                 } else {
@@ -4429,7 +4429,7 @@ struct EngineState {
 
             case WorkerOp::FlushAllAndEvict:
                 req.affectedTiles = device_->FlushAllDirtyAndEvict();
-                if (req.resetSai2Tip) device_->ResetSai2TipState(true);
+                if (req.resetColorMixTip) device_->ResetColorMixTipState(true);
                 if (req.clearTexIds) device_->ResetTextureCacheIds();
                 req.ok = true;
                 break;
@@ -4867,7 +4867,7 @@ struct EngineState {
                     return false;
                 }
                 if (curMatDefocusPct > 0u) {
-                    Sai2BlendMath::ApplySai2RadialDefocusToTipPixels(
+                    ColorMixMath::ApplyColorMixRadialDefocusToTipPixels(
                         tmpPixels.data(), dabSourceW_, dabSourceH_, curMatDefocusPct);
                 }
                 uint64_t h = HashU32Buffer(tmpPixels) ^ (uint64_t(tipFormat + 1u) * 0x9e3779b97f4a7c15ULL);
@@ -5001,7 +5001,7 @@ struct EngineState {
                 }
                 dabTipPixels_ = pins->Pixels();
                 if (curMatDefocusPct > 0u) {
-                    Sai2BlendMath::ApplySai2RadialDefocusToTipPixels(
+                    ColorMixMath::ApplyColorMixRadialDefocusToTipPixels(
                         dabTipPixels_.data(), dabSourceW_, dabSourceH_, curMatDefocusPct);
                 }
                 uint64_t h = HashU32Buffer(dabTipPixels_) ^ (uint64_t(tipFormat + 1u) * 0x9e3779b97f4a7c15ULL);
@@ -5310,12 +5310,12 @@ struct EngineState {
         if (dabRows_.empty()) return true;
         // Vivid/Deep live under Color Mixing -> 基色混合 (0x0438, underlying 2=叠色/WetM2) and run on WetMix
         // (WetM2/WetM3/WetM1). 8-bit Solid rows (Color Mixing OFF) stay 100% native 0-LSB.
-        dabSai2RowFlags_ = 0u;
-        dabSai2RowFgColorBgr_ = 0u;
-        dabSai2RowGainQ15_ = 32768u;
-        dabSai2RowPad_ = 0u;
-        dabSai2TipUpdate_ = false;
-        dabSai2TipJob_ = {};
+        dabColorMixRowFlags_ = 0u;
+        dabColorMixRowFgColorBgr_ = 0u;
+        dabColorMixRowGainQ15_ = 32768u;
+        dabColorMixRowPad_ = 0u;
+        dabColorMixTipUpdate_ = false;
+        dabColorMixTipJob_ = {};
         const bool needFirstVerify = !firstDabVerified_.load(std::memory_order_acquire);
 
         // Extract tight 1-bit mask slice if selection/clipping mask is active on this dab.
@@ -5409,10 +5409,10 @@ struct EngineState {
             req.maskWords = dabMaskParams_.enabled ? &dabMaskWords_ : nullptr;
             req.maskParams = dabMaskParams_;
             req.dabRows = &dabRows_;
-            req.sai2RowFlags = dabSai2RowFlags_;
-            req.sai2RowFgColorBgr = dabSai2RowFgColorBgr_;
-            req.sai2RowGainQ15 = dabSai2RowGainQ15_;
-            req.sai2RowPad = dabSai2RowPad_;
+            req.colorMixRowFlags = dabColorMixRowFlags_;
+            req.colorMixRowFgColorBgr = dabColorMixRowFgColorBgr_;
+            req.colorMixRowGainQ15 = dabColorMixRowGainQ15_;
+            req.colorMixRowPad = dabColorMixRowPad_;
             submitted = ExecOnWorkerLocked(req);
             if (submitted) {
                 MirrorGpuTipResident(dabTipHash_, tipPixelsRef.size());
@@ -5475,8 +5475,8 @@ struct EngineState {
     // Submit Mode B direct-2D per-tile dab batch to GPU worker (with 0-LSB first-dab verify).
     bool CommitDab2DLocked(bool isQuad, uint64_t totalDabPixels) noexcept {
         if (dab2DTiles_.empty()) return true;
-        const bool isSai2Dab = (dab2DTiles_[0].desc.sai2Flags & 3u) != 0u;
-        const bool needFirstVerify = !isSai2Dab && !firstDabVerified_.load(std::memory_order_acquire);
+        const bool isColorMixDab = (dab2DTiles_[0].desc.colorMixFlags & 3u) != 0u;
+        const bool needFirstVerify = !isColorMixDab && !firstDabVerified_.load(std::memory_order_acquire);
 
         struct VerifyTile2D {
             size_t tileIdx;
@@ -6283,12 +6283,12 @@ struct EngineState {
                         job.desc.maskBaseY = dabMaskParams_.baseY;
                         job.desc.maskWidthPx = dabMaskParams_.widthPx;
                         job.desc.maskHeightPx = dabMaskParams_.heightPx;
-                        if (dabSai2Flags_ != 0u) {
+                        if (dabColorMixFlags_ != 0u) {
                             const bool isPureAlpha = (fmt.tipMode == 1u);
-                            job.desc.sai2Flags = dabSai2Flags_ | (isPureAlpha ? 8u : 0u);
-                            job.desc.sai2FgColorBgr = dabSai2HasFg_ ? dabSai2FgBgr_ : (job.desc.color0 & 0x00FFFFFFu);
-                            job.desc.sai2SelfMixGainQ15 = dabSai2GainQ15_;
-                            job.desc.sai2Pad = 0u;
+                            job.desc.colorMixFlags = dabColorMixFlags_ | (isPureAlpha ? 8u : 0u);
+                            job.desc.colorMixFgColorBgr = dabColorMixHasFg_ ? dabColorMixFgBgr_ : (job.desc.color0 & 0x00FFFFFFu);
+                            job.desc.colorMixSelfMixGainQ15 = dabColorMixGainQ15_;
+                            job.desc.colorMixPad = 0u;
                         }
 
                         dab2DTiles_.push_back(job);
@@ -6397,12 +6397,12 @@ struct EngineState {
 
         // Vivid/Deep live under Color Mixing -> 基色混合 (0x0438, underlying 2=叠色/WetM2) and run on WetMix
         // (WetM2/WetM3/WetM1). 8-bit Solid Dab2D (Color Mixing OFF) stays 100% native 0-LSB.
-        dabSai2Flags_ = 0u;
-        dabSai2FgBgr_ = 0u;
-        dabSai2GainQ15_ = 32768u;
-        dabSai2HasFg_ = false;
-        dabSai2TipUpdate_ = false;
-        dabSai2TipJob_ = {};
+        dabColorMixFlags_ = 0u;
+        dabColorMixFgBgr_ = 0u;
+        dabColorMixGainQ15_ = 32768u;
+        dabColorMixHasFg_ = false;
+        dabColorMixTipUpdate_ = false;
+        dabColorMixTipJob_ = {};
         (void)cL; (void)cT; (void)cR; (void)cB;
     }
 
@@ -6430,7 +6430,7 @@ struct EngineState {
         d.pickupOnly = fmt.colorPickupOnly ? 1u : 0u;
         d.naturalMediaMode = naturalMediaMode_.load(std::memory_order_acquire);
         // Vivid/Deep live exclusively under 基色混合 (0x0438 -> native 2 = 叠色 / WetM2).
-        // Never intercept native WetM3 (0x0438 == 0 混色) or touch shared sai2WetExact_ state
+        // Never intercept native WetM3 (0x0438 == 0 混色) or touch shared colorMixWetExact_ state
         // (eliminates mode-switch preview races where cancelled WetM3 previews poisoned Stroke 1!).
         // Keep exact dab geometry populated for CommitWetM3Locked's nativeM3Cadence_.
         if (hasExactGeom) {
@@ -6442,11 +6442,11 @@ struct EngineState {
             nativeM3CurCy_ = 0.5 * (double(cT) + double(cB));
             nativeM3CurDiam_ = (std::max)(4.0, 0.5 * (double(cR - cL) + double(cB - cT)));
         }
-        d.sai2PaintMode = 0u;
-        d.sai2FgColorBgr = 0u;
-        d.sai2ExtraFlags = 0u;
-        d.sai2CarryRG = 0u;
-        d.sai2CarryBW = 0u;
+        d.colorMixPaintMode = 0u;
+        d.colorMixFgColorBgr = 0u;
+        d.colorMixExtraFlags = 0u;
+        d.colorMixCarryRG = 0u;
+        d.colorMixCarryBW = 0u;
     }
 
     // Phase 3A: Commit Mode M3 Direct Wet-Mix dab synchronously (36-byte sampler feedback only;
@@ -6674,7 +6674,7 @@ struct EngineState {
                 nativeM3Cadence_.lastDelta = req.samplerDelta;
             }
         }
-        sai2_.ClearLastPaintMode();
+        colorMix_.ClearLastPaintMode();
 
         if (lastRefusedWetCtx_.load(std::memory_order_relaxed) == ctx) {
             lastRefusedWetCtx_.store(nullptr, std::memory_order_release);
@@ -6761,7 +6761,7 @@ struct EngineState {
             const bool verifiedYet = isPerceptual
                 ? firstWetPerceptualVerified_.load(std::memory_order_acquire)
                 : firstWetLinearVerified_.load(std::memory_order_acquire);
-            const bool allowDirCache = (attempt == 0) && (verifiedYet || baseDesc.sai2PaintMode != 0u);
+            const bool allowDirCache = (attempt == 0) && (verifiedYet || baseDesc.colorMixPaintMode != 0u);
             if (!allowDirCache ||
                 strokeWetDirCachedEpoch_ != dirEpochStart ||
                 strokeWetDirImg_ != wetImg ||
@@ -7049,7 +7049,7 @@ struct EngineState {
                     continue;
                 }
                 if (ok) {
-                    if ((verifiedYet || baseDesc.sai2PaintMode != 0u) && strokeDirEpoch_.load(std::memory_order_acquire) == dirEpochStart) {
+                    if ((verifiedYet || baseDesc.colorMixPaintMode != 0u) && strokeDirEpoch_.load(std::memory_order_acquire) == dirEpochStart) {
                         const uint64_t postPinEpoch =
                             (strokePinEpoch_.load(std::memory_order_acquire) == pinEpochStart) ? pinEpochStart : 0ULL;
                         for (uint64_t k : pendingPinEpochKeys) {
@@ -7085,21 +7085,21 @@ struct EngineState {
     // Phase 3B: Mode M2 Running Color / Watercolor / Multi-Color Material Mixing
     // -------------------------------------------------------------------------
     // P1-3(2): Early colorPickupOnly short-circuit for Scheme 2 2D Reservoir BEFORE tile seeks or Pin/Unpin.
-    bool TryShortCircuitSai2Res2DPickupOnly(void* ctx, const WetM2FormatInfo& fmt) noexcept {
-        if ((mockMode_ && !BrushLabSai2::HasTestOverride()) || !fmt.colorPickupOnly) return false;
-        Sai2BlendMath::Sai2BrushStateV2 st{};
-        QueryCompanionSai2StateV2(st);
+    bool TryShortCircuitColorMixRes2DPickupOnly(void* ctx, const WetM2FormatInfo& fmt) noexcept {
+        if ((mockMode_ && !BrushLabColorMix::HasTestOverride()) || !fmt.colorPickupOnly) return false;
+        ColorMixMath::ColorMixBrushStateV2 st{};
+        QueryCompanionColorMixStateV2(st);
         if (st.paintMode == 0u) return false;
-        Sai2BlendMath::Sai2BrushStateExtV3 ext{};
-        QueryCompanionSai2StateV3(ext);
-        if ((ext.extFlags & Sai2BlendMath::kExtFlagReservoir2D) == 0u) return false;
+        ColorMixMath::ColorMixBrushStateExtV3 ext{};
+        QueryCompanionColorMixStateV3(ext);
+        if ((ext.extFlags & ColorMixMath::kExtFlagReservoir2D) == 0u) return false;
         if (fmt.samplerEnabled) {
             if (void* sampler = Load<void*>(ctx, 0x20)) {
                 Store<uint32_t>(sampler, 0x28, Load<uint32_t>(sampler, 0x28) + 1u);
             }
         }
         if (ctx) activeVramCtx_.store(reinterpret_cast<uintptr_t>(ctx), std::memory_order_release);
-        sai2_.RecordShortCircuitTelemetry(st.paintMode, st.flags);
+        colorMix_.RecordShortCircuitTelemetry(st.paintMode, st.flags);
         return true;
     }
 
@@ -7146,7 +7146,7 @@ struct EngineState {
         void* colorImg       = colorReader    ? reinterpret_cast<void*>(SafeLoadPtr(colorReader, 8u))    : nullptr;
         void* underlayImg    = underlayReader ? reinterpret_cast<void*>(SafeLoadPtr(underlayReader, 8u)) : nullptr;
 
-        sai2_.PopulateWetM2Desc(
+        colorMix_.PopulateWetM2Desc(
             ctx, alphaImg, colorImg, underlayImg,
             cL, cT, cR, cB,
             hasExactGeom, exactCx, exactCy, exactDiam,
@@ -7161,20 +7161,20 @@ struct EngineState {
         if (dabWetM2Tiles_.empty()) return true;
         const bool isPerceptual = (fmt.perceptualMode == 1u || fmt.samplerPerceptual == 1u || fmt.tipPerceptual);
         const bool isNaturalMedia = (naturalMediaMode_.load(std::memory_order_acquire) != 0u);
-        BrushLabSai2::WetM2CommitSnapshot sai2Snap{};
-        sai2_.CaptureWetM2CommitSnapshot(sai2Snap);
-        const bool isSai2Mode = ((!mockMode_ || BrushLabSai2::HasTestOverride()) && sai2Snap.st.paintMode != 0u);
-        const bool isSai2Res2D = isSai2Mode &&
-            ((sai2Snap.ext.extFlags & Sai2BlendMath::kExtFlagReservoir2D) != 0u);
-        const bool localNeedSample = sai2Snap.needSample;
-        const double localCurCx = sai2Snap.curCx;
-        const double localCurCy = sai2Snap.curCy;
-        const double localCurDiam = sai2Snap.curDiam;
-        const bool needFirstVerify = !isNaturalMedia && !isSai2Mode && (fmt.tipMode != 3u) && (isPerceptual
+        BrushLabColorMix::WetM2CommitSnapshot colorMixSnap{};
+        colorMix_.CaptureWetM2CommitSnapshot(colorMixSnap);
+        const bool isColorMixMode = ((!mockMode_ || BrushLabColorMix::HasTestOverride()) && colorMixSnap.st.paintMode != 0u);
+        const bool isColorMixRes2D = isColorMixMode &&
+            ((colorMixSnap.ext.extFlags & ColorMixMath::kExtFlagReservoir2D) != 0u);
+        const bool localNeedSample = colorMixSnap.needSample;
+        const double localCurCx = colorMixSnap.curCx;
+        const double localCurCy = colorMixSnap.curCy;
+        const double localCurDiam = colorMixSnap.curDiam;
+        const bool needFirstVerify = !isNaturalMedia && !isColorMixMode && (fmt.tipMode != 3u) && (isPerceptual
             ? !firstWetM2PerceptualVerified_.load(std::memory_order_acquire)
             : !firstWetM2LinearVerified_.load(std::memory_order_acquire));
 
-        if ((isSai2Res2D || (isSai2Mode && !localNeedSample)) && fmt.colorPickupOnly) {
+        if ((isColorMixRes2D || (isColorMixMode && !localNeedSample)) && fmt.colorPickupOnly) {
             if (fmt.samplerEnabled) {
                 if (void* sampler = Load<void*>(ctx, 0x20)) {
                     Store<uint32_t>(sampler, 0x28, Load<uint32_t>(sampler, 0x28) + 1u);
@@ -7182,7 +7182,7 @@ struct EngineState {
             }
             ReleaseDabStagedLocked(/*unpinIfPoolClean=*/false);
             if (ctx) activeVramCtx_.store(reinterpret_cast<uintptr_t>(ctx), std::memory_order_release);
-            sai2_.RecordShortCircuitTelemetry(sai2Snap.st.paintMode, sai2Snap.st.flags);
+            colorMix_.RecordShortCircuitTelemetry(colorMixSnap.st.paintMode, colorMixSnap.st.flags);
             return true;
         }
 
@@ -7256,7 +7256,7 @@ struct EngineState {
         void* m2SamplerPtr = fmt.samplerEnabled ? Load<void*>(ctx, 0x20) : nullptr;
         const bool allowM2Cadence = ((!mockMode_ && nativeWetCadenceEnabled_.load(std::memory_order_acquire)) ||
                                      nativeWetCadenceTestOverride_.load(std::memory_order_acquire)) &&
-                                    !isSai2Mode && !needFirstVerify && !fmt.colorPickupOnly;
+                                    !isColorMixMode && !needFirstVerify && !fmt.colorPickupOnly;
         bool skipM2Sampler = false;
         if (allowM2Cadence && fmt.samplerEnabled && m2SamplerPtr &&
             nativeM2Cadence_.valid && nativeM2Cadence_.ctx == ctx &&
@@ -7290,8 +7290,8 @@ struct EngineState {
             }
         }
         const bool canAsyncM2 = !needFirstVerify && !fmt.colorPickupOnly && allUnderlayCached &&
-                                ((isSai2Mode && !localNeedSample) ||
-                                 (!isSai2Mode && (!fmt.samplerEnabled || skipM2Sampler)));
+                                ((isColorMixMode && !localNeedSample) ||
+                                 (!isColorMixMode && (!fmt.samplerEnabled || skipM2Sampler)));
 
         for (const auto& t : dabWetM2Tiles_) {
             RecordVramWetStrokeTileLocked(t.key, t.host.EffectiveAlphaBlock(), t.host.wetBlock);
@@ -7414,11 +7414,11 @@ struct EngineState {
         // Write back the exact 36-byte GPU sampler reduction into CSP's ctx+0x20 color sampler!
         // CRITICAL (CSP 5.2.1 @ 0x2788e70 / 0x26ae36f / 0x26b366d): SamplerFinalize returns 0 whenever
         // sampler->count == 0, which causes CSP's stroke loop to set colorPickupOnly=1 on the NEXT dab
-        // (skipping pixel output completely!). On non-cadence SAI2 dabs where we skip the synchronous GPU
+        // (skipping pixel output completely!). On non-cadence ColorMix dabs where we skip the synchronous GPU
         // Map(READ) stall, increment sampler->count (+1 with sumA=0 -> fast branch 0x2788ecc -> returns 1!).
         if (fmt.samplerEnabled) {
             if (void* sampler = m2SamplerPtr) {
-                if (!isSai2Mode) {
+                if (!isColorMixMode) {
                     const auto& delta = skipM2Sampler ? nativeM2Cadence_.lastDelta : req.samplerDelta;
                     Store<uint64_t>(sampler, 0x08, Load<uint64_t>(sampler, 0x08) + delta.sumA);
                     Store<uint64_t>(sampler, 0x10, Load<uint64_t>(sampler, 0x10) + delta.sumR);
@@ -7437,7 +7437,7 @@ struct EngineState {
                     Store<uint32_t>(sampler, 0x28, Load<uint32_t>(sampler, 0x28) + 1u);
                 }
             }
-            if (!isSai2Mode) {
+            if (!isColorMixMode) {
                 if (skipM2Sampler) {
                     ++nativeM2Cadence_.skipped;
                     wetSamplerCadenceSkips_.fetch_add(1, std::memory_order_relaxed);
@@ -7451,8 +7451,8 @@ struct EngineState {
                 }
             }
         }
-        sai2_.OnWetM2Committed(
-            sai2Snap, isSai2Mode, isSai2Res2D,
+        colorMix_.OnWetM2Committed(
+            colorMixSnap, isColorMixMode, isColorMixRes2D,
             fmt.colorPickupOnly, fmt.maxMode,
             CtxLoad<uint32_t>(ctx, 0x1e4), fmt.targetAlpha,
             fmt.mainR8, fmt.mainG8, fmt.mainB8,
@@ -7477,14 +7477,14 @@ struct EngineState {
                            FillOriginsFn&& fillTileOrigins) noexcept {
         // Early Scheme 1 non-cadence colorPickupOnly short-circuit BEFORE tile seeks / Pin / 36 B Map(READ).
         // Dab 0 (!exact_.valid) and cadence ticks keep baseDesc.samplerEnabled == 1 and run real GPU sampling.
-        if (fmt.colorPickupOnly && baseDesc.sai2PaintMode != 0u && baseDesc.samplerEnabled == 0u) {
+        if (fmt.colorPickupOnly && baseDesc.colorMixPaintMode != 0u && baseDesc.samplerEnabled == 0u) {
             if (fmt.samplerEnabled) {
                 if (void* sampler = Load<void*>(ctx, 0x20)) {
                     Store<uint32_t>(sampler, 0x28, Load<uint32_t>(sampler, 0x28) + 1u);
                 }
             }
             if (ctx) activeVramCtx_.store(reinterpret_cast<uintptr_t>(ctx), std::memory_order_release);
-            sai2_.RecordPickupShortCircuit();
+            colorMix_.RecordPickupShortCircuit();
             return true;
         }
         DabStageLeaseGuard stageLease(*this);
@@ -7562,7 +7562,7 @@ struct EngineState {
             const bool verifiedYet = isPerceptual
                 ? firstWetM2PerceptualVerified_.load(std::memory_order_acquire)
                 : firstWetM2LinearVerified_.load(std::memory_order_acquire);
-            const bool allowDirCache = (attempt == 0) && (verifiedYet || baseDesc.sai2PaintMode != 0u);
+            const bool allowDirCache = (attempt == 0) && (verifiedYet || baseDesc.colorMixPaintMode != 0u);
             if (!allowDirCache ||
                 strokeWetM2DirCachedEpoch_ != dirEpochStart ||
                 strokeWetM2DirAlphaImg_ != alphaImg ||
@@ -7885,7 +7885,7 @@ struct EngineState {
                     continue;
                 }
                 if (ok) {
-                    if ((verifiedYet || baseDesc.sai2PaintMode != 0u) && strokeDirEpoch_.load(std::memory_order_acquire) == dirEpochStart) {
+                    if ((verifiedYet || baseDesc.colorMixPaintMode != 0u) && strokeDirEpoch_.load(std::memory_order_acquire) == dirEpochStart) {
                         const uint64_t postPinEpoch =
                             (strokePinEpoch_.load(std::memory_order_acquire) == pinEpochStart) ? pinEpochStart : 0ULL;
                         for (uint64_t k : pendingPinEpochKeys) {
@@ -7982,9 +7982,9 @@ struct EngineState {
         if (!ReadWetM2Format(ctx, fmt, /*isCircleTip=*/true)) return false;
         // Strictly route Vivid/Deep circular/elliptical brushes onto GPU Scheme 2/1 WetM2;
         // native CSP circular brushes keep CSP's native span rasterizer untouched.
-        if (QueryCompanionSai2PaintMode() == 0u) return false;
+        if (QueryCompanionColorMixPaintMode() == 0u) return false;
 
-        if (TryShortCircuitSai2Res2DPickupOnly(ctx, fmt)) {
+        if (TryShortCircuitColorMixRes2DPickupOnly(ctx, fmt)) {
             circleWetM2Dabs_.fetch_add(1, std::memory_order_relaxed);
             return true;
         }
@@ -8044,7 +8044,7 @@ struct EngineState {
             /*tipBasisUx=*/static_cast<float>(uCos),
             /*tipBasisUy=*/static_cast<float>(uSin),
             /*tipFlipV=*/false);
-        if (baseM2.sai2PaintMode == 0u) return false;
+        if (baseM2.colorMixPaintMode == 0u) return false;
 
         baseM2.circleCx = static_cast<float>(cx0);
         baseM2.circleCy = static_cast<float>(cy0);
@@ -8093,11 +8093,11 @@ struct EngineState {
         d.blurOriginY = fmt.blurOriginY;
         d.blurDim = fmt.blurDim;
         // Vivid/Deep live exclusively under 基色混合 (0x0438 -> native 2 = 叠色 / WetM2).
-        // Never intercept native WetM1 (0x0438 == 1 渗化) or mutate shared sai2WetExact_ state.
+        // Never intercept native WetM1 (0x0438 == 1 渗化) or mutate shared colorMixWetExact_ state.
         (void)cL; (void)cT; (void)cR; (void)cB;
-        d.sai2PaintMode = 0u;
-        d.sai2FgColorBgr = 0u;
-        d.sai2ExtraFlags = 0u;
+        d.colorMixPaintMode = 0u;
+        d.colorMixFgColorBgr = 0u;
+        d.colorMixExtraFlags = 0u;
     }
 
     bool SyncGpuCarryToHostLocked(void* blurObj) noexcept {
@@ -8149,8 +8149,8 @@ struct EngineState {
     bool CommitWetM1Locked(void* ctx, const WetM1FormatInfo& fmt, bool isQuad, uint64_t totalDabPixels) noexcept {
         if (dabWetM1Tiles_.empty() || (!dabUseGpuCarry_ && dabBlurPixels_.empty())) return true;
         const bool isPerceptual = (fmt.perceptualMode == 1u);
-        const bool isSai2Mode = (!mockMode_ && dabWetM1Tiles_[0].desc.sai2PaintMode != 0u);
-        const bool needFirstVerify = !dabUseGpuCarry_ && !isSai2Mode && (isPerceptual
+        const bool isColorMixMode = (!mockMode_ && dabWetM1Tiles_[0].desc.colorMixPaintMode != 0u);
+        const bool needFirstVerify = !dabUseGpuCarry_ && !isColorMixMode && (isPerceptual
             ? !firstWetM1PerceptualVerified_.load(std::memory_order_acquire)
             : !firstWetM1LinearVerified_.load(std::memory_order_acquire));
 
@@ -8306,8 +8306,8 @@ struct EngineState {
             else firstWetM1LinearVerified_.store(true, std::memory_order_release);
         }
 
-        if (!isSai2Mode) {
-            sai2_.ClearLastPaintMode();
+        if (!isColorMixMode) {
+            colorMix_.ClearLastPaintMode();
         }
         if (lastRefusedWetCtx_.load(std::memory_order_relaxed) == ctx) {
             lastRefusedWetCtx_.store(nullptr, std::memory_order_release);
@@ -8426,7 +8426,7 @@ struct EngineState {
             const bool verifiedYet = isPerceptual
                 ? firstWetM1PerceptualVerified_.load(std::memory_order_acquire)
                 : firstWetM1LinearVerified_.load(std::memory_order_acquire);
-            const bool allowDirCache = (attempt == 0) && (verifiedYet || baseDesc.sai2PaintMode != 0u);
+            const bool allowDirCache = (attempt == 0) && (verifiedYet || baseDesc.colorMixPaintMode != 0u);
             if (!allowDirCache ||
                 strokeWetDirCachedEpoch_ != dirEpochStart ||
                 strokeWetDirImg_ != wetImg ||
@@ -8733,7 +8733,7 @@ struct EngineState {
                     continue;
                 }
                 if (ok) {
-                    if ((verifiedYet || baseDesc.sai2PaintMode != 0u) && strokeDirEpoch_.load(std::memory_order_acquire) == dirEpochStart) {
+                    if ((verifiedYet || baseDesc.colorMixPaintMode != 0u) && strokeDirEpoch_.load(std::memory_order_acquire) == dirEpochStart) {
                         const uint64_t postPinEpoch =
                             (strokePinEpoch_.load(std::memory_order_acquire) == pinEpochStart) ? pinEpochStart : 0ULL;
                         for (uint64_t k : pendingPinEpochKeys) {
@@ -8811,7 +8811,7 @@ struct EngineState {
                 if (!mockMode_) lastRefusedWetCtx_.store(ctx, std::memory_order_release);
                 return false;
             }
-            if (wetM2Fmt.colorPickupOnly && TryShortCircuitSai2Res2DPickupOnly(ctx, wetM2Fmt)) {
+            if (wetM2Fmt.colorPickupOnly && TryShortCircuitColorMixRes2DPickupOnly(ctx, wetM2Fmt)) {
                 m1Guard.handled = true;
                 return true;
             }
@@ -8858,9 +8858,9 @@ struct EngineState {
               pendingAsyncDabs_.load(std::memory_order_acquire) == 0 &&
               !(isWetM1 && m1CarryGpuValidFast_.load(std::memory_order_acquire))))) {
             if (!isWetM2) return false;
-            Sai2BlendMath::Sai2BrushStateV2 sai2Chk{};
-            QueryCompanionSai2StateV2(sai2Chk);
-            if (sai2Chk.paintMode == 0u) return false;
+            ColorMixMath::ColorMixBrushStateV2 colorMixChk{};
+            QueryCompanionColorMixStateV2(colorMixChk);
+            if (colorMixChk.paintMode == 0u) return false;
         }
 
         const double invScaleX = 1.0 / scaleX;
@@ -9061,7 +9061,7 @@ struct EngineState {
                 if (!mockMode_) lastRefusedWetCtx_.store(ctx, std::memory_order_release);
                 return false;
             }
-            if (wetM2Fmt.colorPickupOnly && TryShortCircuitSai2Res2DPickupOnly(ctx, wetM2Fmt)) {
+            if (wetM2Fmt.colorPickupOnly && TryShortCircuitColorMixRes2DPickupOnly(ctx, wetM2Fmt)) {
                 m1Guard.handled = true;
                 return true;
             }
@@ -9142,9 +9142,9 @@ struct EngineState {
               pendingAsyncDabs_.load(std::memory_order_acquire) == 0 &&
               !(isWetM1 && m1CarryGpuValidFast_.load(std::memory_order_acquire))))) {
             if (!isWetM2) return false;
-            Sai2BlendMath::Sai2BrushStateV2 sai2Chk{};
-            QueryCompanionSai2StateV2(sai2Chk);
-            if (sai2Chk.paintMode == 0u) return false;
+            ColorMixMath::ColorMixBrushStateV2 colorMixChk{};
+            QueryCompanionColorMixStateV2(colorMixChk);
+            if (colorMixChk.paintMode == 0u) return false;
         }
 
         const int32_t origCL = cL, origCT = cT;
@@ -9513,7 +9513,7 @@ struct EngineState {
             !AnyPinnedLocked()) return;
         WorkerRequest req{};
         req.op = WorkerOp::FlushAllAndEvict;
-        req.resetSai2Tip = false;
+        req.resetColorMixTip = false;
         if (ExecOnWorkerLocked(req)) {
             RecordFlushQpc();
             b3BgCompressFlushes_.fetch_add(1, std::memory_order_relaxed);
@@ -9593,7 +9593,7 @@ struct EngineState {
         }
     }
 
-    // Rect-scoped flush for CPU StrokeToLayer fallback (e.g. WetM2 0x0438=2 native 叠色 & SAI2):
+    // Rect-scoped flush for CPU StrokeToLayer fallback (e.g. WetM2 0x0438=2 native 叠色 & ColorMix):
     // flushes ONLY dirty tiles overlapping rect (0 GPU syncs when already clean, never disturbs
     // unrelated dirty tiles across the canvas!).
     void FlushRectKeepResidentForCpuComposite(const int32_t* rect) noexcept {
@@ -9697,8 +9697,8 @@ struct EngineState {
         EvaluateLastSuppressedSplitStroke();
         InvalidateStrokeTileDirEpoch();
         InvalidateTipCache();
-        ResetSai2StrokeState();
-        if (!mockMode_) NotifyCompanionSai2StrokeEnd();
+        ResetColorMixStrokeState();
+        if (!mockMode_) NotifyCompanionColorMixStrokeEnd();
         if (activeSlots_.load(std::memory_order_acquire) == 0 &&
             pendingAsyncDabs_.load(std::memory_order_acquire) == 0 &&
             pinnedCount_.load(std::memory_order_acquire) == 0) {
@@ -10166,8 +10166,8 @@ bool HandleStrokeToLayerGpuImpl(void* comp, const int32_t* rect, bool isWet16Dir
     uint32_t dualBlendMode = 0u;
     int32_t blendMode = 0;
     uint32_t constR = 0u, constG = 0u, constB = 0u;
-    bool sai2NormTransOn = false;
-    Sai2BlendMath::Sai2BrushStateV2 sai2St{};
+    bool colorMixNormTransOn = false;
+    ColorMixMath::ColorMixBrushStateV2 colorMixSt{};
 
     const uintptr_t extraObj = SafeLoadPtr(comp, 0x38u);
     uint32_t extraDiag = 0u;
@@ -10243,11 +10243,11 @@ bool HandleStrokeToLayerGpuImpl(void* comp, const int32_t* rect, bool isWet16Dir
             return rejectGpuComp(8u);
         }
         blendMode = SafeLoadI32(comp, 0x19c);
-        if (!e.mockMode_) QueryCompanionSai2StateV2(sai2St);
-        sai2NormTransOn = (!e.mockMode_ &&
-            (sai2St.flags & Sai2BlendMath::kStateFlagNormTrans) != 0u &&
-            (sai2St.flags & Sai2BlendMath::kStateFlagTransparentFg) == 0u);
-        if (!BrushLabVram::IsSupportedGpuStrokeBlendModeForNormTrans(blendMode, sai2NormTransOn, alphaWriteEnabled != 0u)) {
+        if (!e.mockMode_) QueryCompanionColorMixStateV2(colorMixSt);
+        colorMixNormTransOn = (!e.mockMode_ &&
+            (colorMixSt.flags & ColorMixMath::kStateFlagNormTrans) != 0u &&
+            (colorMixSt.flags & ColorMixMath::kStateFlagTransparentFg) == 0u);
+        if (!BrushLabVram::IsSupportedGpuStrokeBlendModeForNormTrans(blendMode, colorMixNormTransOn, alphaWriteEnabled != 0u)) {
             return rejectGpuComp(64u);
         }
         constR = static_cast<uint32_t>(SafeLoadI32(comp, e.stlColorROff_)) & 0xFFu;
@@ -10513,10 +10513,10 @@ bool HandleStrokeToLayerGpuImpl(void* comp, const int32_t* rect, bool isWet16Dir
         };
 
         std::vector<BrushLabVram::StrokeCompositeTileInput> inputs;
-        std::vector<BrushLabVram::Sai2PrefetchBaseTile> sai2PrefetchTiles;
+        std::vector<BrushLabVram::ColorMixPrefetchBaseTile> colorMixPrefetchTiles;
         std::vector<uint8_t> maskBytes;
-        const bool sai2WantBasePrefetch = false; // Vivid/Deep now live exclusively in Color Mixing (WetMix)
-        bool sai2SawAnyBase = false;
+        const bool colorMixWantBasePrefetch = false; // Vivid/Deep now live exclusively in Color Mixing (WetMix)
+        bool colorMixSawAnyBase = false;
         bool prepOk = true;
         bool canDeferAll = e.gpuDestResidentEnabled_.load(std::memory_order_acquire);
         try {
@@ -10777,19 +10777,19 @@ bool HandleStrokeToLayerGpuImpl(void* comp, const int32_t* rect, bool isWet16Dir
                 }
             }
 
-            // Prefetch 1-tile BaseLayer ring around dirty rect for exact GPU SAI2 0x32300 sampling!
-            if (prepOk && sai2WantBasePrefetch && !inputs.empty()) {
+            // Prefetch 1-tile BaseLayer ring around dirty rect for exact GPU ColorMix bristle-carry sampling!
+            if (prepOk && colorMixWantBasePrefetch && !inputs.empty()) {
                 auto packBaseKey = [](int32_t l, int32_t t) noexcept -> uint64_t {
                     return (uint64_t(static_cast<uint32_t>(l)) << 32) | uint64_t(static_cast<uint32_t>(t));
                 };
-                if (e.sai2PrefetchedBaseImg_ != baseImg) {
-                    e.sai2PrefetchedBaseKeys_.clear();
-                    e.sai2PrefetchedBaseImg_ = baseImg;
+                if (e.colorMixPrefetchedBaseImg_ != baseImg) {
+                    e.colorMixPrefetchedBaseKeys_.clear();
+                    e.colorMixPrefetchedBaseImg_ = baseImg;
                 }
                 for (const auto& in : inputs) {
                     if (in.hasBase) {
-                        sai2SawAnyBase = true;
-                        e.sai2PrefetchedBaseKeys_.insert(packBaseKey(in.baseKey.tileL, in.baseKey.tileT));
+                        colorMixSawAnyBase = true;
+                        e.colorMixPrefetchedBaseKeys_.insert(packBaseKey(in.baseKey.tileL, in.baseKey.tileT));
                     }
                 }
                 const int32_t baseWImg = SafeLoadI32(reinterpret_cast<const void*>(baseImg), 0x60);
@@ -10802,10 +10802,10 @@ bool HandleStrokeToLayerGpuImpl(void* comp, const int32_t* rect, bool isWet16Dir
                 const int32_t pY0 = (std::max)(0, ((ry0 - ringPad) & ~(step - 1)));
                 const int32_t pX1 = (baseWImg > 0) ? (std::min)(baseWImg - 1, rx1 + ringPad) : (rx1 + ringPad);
                 const int32_t pY1 = (baseHImg > 0) ? (std::min)(baseHImg - 1, ry1 + ringPad) : (ry1 + ringPad);
-                for (int32_t py = pY0; py <= pY1 && sai2PrefetchTiles.size() < maxPrefetch; py += step) {
-                    for (int32_t px = pX0; px <= pX1 && sai2PrefetchTiles.size() < maxPrefetch; px += step) {
+                for (int32_t py = pY0; py <= pY1 && colorMixPrefetchTiles.size() < maxPrefetch; py += step) {
+                    for (int32_t px = pX0; px <= pX1 && colorMixPrefetchTiles.size() < maxPrefetch; px += step) {
                         const uint64_t approxKey = packBaseKey(px & ~(step - 1), py & ~(step - 1));
-                        if (e.sai2PrefetchedBaseKeys_.find(approxKey) != e.sai2PrefetchedBaseKeys_.end()) continue;
+                        if (e.colorMixPrefetchedBaseKeys_.find(approxKey) != e.colorMixPrefetchedBaseKeys_.end()) continue;
                         e.calls_.accessorMoveTo(reinterpret_cast<void*>(baseReader), px, py);
                         const auto* bp = reinterpret_cast<const uint8_t*>(baseReader);
                         const auto* bAPtr = Load<const uint8_t*>(bp, 0x58u);
@@ -10827,7 +10827,7 @@ bool HandleStrokeToLayerGpuImpl(void* comp, const int32_t* rect, bool isWet16Dir
                             continue;
                         }
                         const uint64_t exactKey = packBaseKey(bL, bT);
-                        if (!e.sai2PrefetchedBaseKeys_.insert(exactKey).second) continue;
+                        if (!e.colorMixPrefetchedBaseKeys_.insert(exactKey).second) continue;
                         void* bBh = nullptr;
                         uintptr_t bBlk = 0;
                         if (!lookupBlockHandle(baseImg, bTileIdx, bBh, bBlk)) continue;
@@ -10839,7 +10839,7 @@ bool HandleStrokeToLayerGpuImpl(void* comp, const int32_t* rect, bool isWet16Dir
                             }
                             pinGuard.pins.push_back(bBlk);
                         }
-                        BrushLabVram::Sai2PrefetchBaseTile pt{};
+                        BrushLabVram::ColorMixPrefetchBaseTile pt{};
                         pt.key = {
                             baseImg, bL, bT,
                             static_cast<uint32_t>(bR - bL),
@@ -10852,8 +10852,8 @@ bool HandleStrokeToLayerGpuImpl(void* comp, const int32_t* rect, bool isWet16Dir
                         pt.host.colorStep = 4;
                         pt.host.pagedBlock = bBlk;
                         pt.host.gen = 1u;
-                        sai2PrefetchTiles.push_back(pt);
-                        sai2SawAnyBase = true;
+                        colorMixPrefetchTiles.push_back(pt);
+                        colorMixSawAnyBase = true;
                     }
                 }
             }
@@ -10890,17 +10890,17 @@ bool HandleStrokeToLayerGpuImpl(void* comp, const int32_t* rect, bool isWet16Dir
                 req.compositeParams.usePerPixelStrokeColor = usePerPixelStrokeColor ? 1u : 0u;
                 req.compositeParams.dualActive = dualActive ? 1u : 0u;
                 req.compositeParams.dualBlendMode = dualActive ? dualBlendMode : 0u;
-                req.compositeParams.sai2PaintMode = 0u;
-                req.compositeParams.useSai2SelfMixedColor = 0u;
-                req.compositeParams.normalizeTransparent = sai2NormTransOn ? 1u : 0u;
-                req.compositeParams.normTransNonTs = (sai2NormTransOn &&
-                    (sai2St.flags & Sai2BlendMath::kStateFlagNormTransNonTs) != 0u) ? 1u : 0u;
-                req.compositeParams.sai2SoftOpaqueCap = 0u;
-                req.compositeParams.sai2BlendingQ15 = (sai2St.reserved != 0u) ? sai2St.reserved : 14746u;
+                req.compositeParams.colorMixPaintMode = 0u;
+                req.compositeParams.useColorMixSelfMixedColor = 0u;
+                req.compositeParams.normalizeTransparent = colorMixNormTransOn ? 1u : 0u;
+                req.compositeParams.normTransNonTs = (colorMixNormTransOn &&
+                    (colorMixSt.flags & ColorMixMath::kStateFlagNormTransNonTs) != 0u) ? 1u : 0u;
+                req.compositeParams.colorMixSoftOpaqueCap = 0u;
+                req.compositeParams.colorMixingQ15 = (colorMixSt.reserved != 0u) ? colorMixSt.reserved : 14746u;
                 req.compositeParams.useWetPoolM2Stroke = useWetPoolM2Stroke ? 1u : 0u;
                 req.compositeParams.useWet16Direct = isWet16Direct ? 1u : 0u;
-                req.compositeParams.enableWetM2Dither = (useWetPoolM2Stroke && sai2St.paintMode != 0u) ? 1u : 0u;
-                e.sai2_.SetLastAlphaWriteEnabled(alphaWriteEnabled);
+                req.compositeParams.enableWetM2Dither = (useWetPoolM2Stroke && colorMixSt.paintMode != 0u) ? 1u : 0u;
+                e.colorMix_.SetLastAlphaWriteEnabled(alphaWriteEnabled);
                 req.compositeTiles = &inputs;
                 req.compositeMaskBytes = &maskBytes;
                 req.deferDestReadback = canDeferAll &&
@@ -10971,24 +10971,24 @@ __declspec(noinline) void DetourStrokeToLayer(void* comp, const int32_t* rect) {
     const bool prev = gInGpuStrokeToLayer;
     gInGpuStrokeToLayer = true;
     auto& e = Engine();
-    Sai2BlendMath::Sai2BrushStateV2 sai2St{};
+    ColorMixMath::ColorMixBrushStateV2 colorMixSt{};
     if (!e.mockMode_ && comp && rect) {
-        QueryCompanionSai2StateV2(sai2St);
+        QueryCompanionColorMixStateV2(colorMixSt);
     }
     const int32_t bm = (comp != nullptr) ? SafeLoadI32(comp, 0x19c) : -1;
     if (comp != nullptr && (SafeLoadI32(comp, 0x198) & 0x20) != 0) {
-        e.sai2_.SetLastAlphaWriteEnabled((SafeLoadI32(comp, 0x1a0) != 0) ? 1u : 0u);
+        e.colorMix_.SetLastAlphaWriteEnabled((SafeLoadI32(comp, 0x1a0) != 0) ? 1u : 0u);
     }
     const bool needCpuNormTrans = !e.mockMode_ && comp && rect &&
-        Sai2BlendMath::IsNormTransCandidateNativeBlendMode(bm) &&
+        ColorMixMath::IsNormTransCandidateNativeBlendMode(bm) &&
         SafeLoadI32(comp, 0x1a0) != 0 &&
-        (sai2St.flags & Sai2BlendMath::kStateFlagNormTrans) != 0u &&
-        (sai2St.flags & Sai2BlendMath::kStateFlagTransparentFg) == 0u;
+        (colorMixSt.flags & ColorMixMath::kStateFlagNormTrans) != 0u &&
+        (colorMixSt.flags & ColorMixMath::kStateFlagTransparentFg) == 0u;
     if (needCpuNormTrans ||
         e.dirtySlots_.load(std::memory_order_acquire) > 0 ||
         e.pendingAsyncDabs_.load(std::memory_order_acquire) > 0) {
         // Rect-scoped VRAM->RAM coherence before CPU origStrokeToLayer: flushes ONLY dirty tiles
-        // overlapping rect (0 syncs if clean; never stalls/unpins unrelated tiles on WetM2 叠色 or SAI2!).
+        // overlapping rect (0 syncs if clean; never stalls/unpins unrelated tiles on WetM2 叠色 or ColorMix!).
         e.FlushRectKeepResidentForCpuComposite(rect);
     }
     e.calls_.origStrokeToLayer(comp, rect);
@@ -11455,7 +11455,7 @@ __declspec(noinline) void DetourStrokeFlushFinish(void* self, void* rect, int32_
     gInStrokeFlushFinish = true;
     // CRITICAL ORDER: Commit staged rows and flush any deferred VSync-paced composite rect
     // BEFORE HandleStrokeEnd() evicts VramTilePool, clears vramStrokeAlphaTiles_, and wipes
-    // SAI2 GPU/CPU bristle state! Otherwise the final deferred rect rejects GPU composite,
+    // ColorMix GPU/CPU bristle state! Otherwise the final deferred rect rejects GPU composite,
     // loses single-color tilePool.y mixed pigment, falls back to CPU with wiped shadow cache,
     // and paints a sharp rectangle of raw unmixed foreground color at stroke end!
     Engine().FlushStagedDabRowsBeforeStrokeEnd();
@@ -12331,7 +12331,7 @@ inline bool FastShouldInterceptCircleWetM2(void* ctx, const int32_t* dabRect) no
         CtxLoad<int32_t>(ctx, 0x2a0) != 0) {
         return false;
     }
-    return QueryCompanionSai2PaintMode() != 0u;
+    return QueryCompanionColorMixPaintMode() != 0u;
 }
 
 inline bool RunSerializedCircleWetM2(
@@ -13047,7 +13047,7 @@ Status GetStatus() noexcept {
     s.ribbonBrushHooked = e.ribbonBrushHooked_.load(std::memory_order_acquire);
     s.ribbonDabsSerialized = e.ribbonDabsSerialized_.load(std::memory_order_relaxed);
     s.naturalMediaMode = e.naturalMediaMode_.load(std::memory_order_acquire);
-    e.sai2_.FillStatus(s);
+    e.colorMix_.FillStatus(s);
     s.circleHooksInstalled = e.circleHooksInstalled_.load(std::memory_order_acquire);
     s.circleWetM2Dabs = e.circleWetM2Dabs_.load(std::memory_order_relaxed);
     s.compositePaceMs = e.compositePaceMs_.load(std::memory_order_acquire);
@@ -13476,8 +13476,8 @@ void ResetForTests() noexcept {
     e.wetM1Dabs_.store(0);
     e.wetM1PerceptualDabs_.store(0);
     e.circleWetM2Dabs_.store(0, std::memory_order_relaxed);
-    e.sai2_.ResetTelemetry();
-    BrushLabSai2::SetTestOverride(false);
+    e.colorMix_.ResetTelemetry();
+    BrushLabColorMix::SetTestOverride(false);
     {
         std::lock_guard<std::mutex> cl(e.compositeMutex_);
         e.burstCompositeActive_ = false;
@@ -13535,7 +13535,7 @@ void ResetForTests() noexcept {
     e.activeVramCtx_.store(0u, std::memory_order_release);
     e.lastRefusedWetCtx_.store(nullptr, std::memory_order_release);
     e.companionGpuActiveNotified_.store(false, std::memory_order_release);
-    e.ResetSai2StrokeState();
+    e.ResetColorMixStrokeState();
 }
 
 void InjectFaultForTests() noexcept {
@@ -13795,14 +13795,14 @@ CircleRasterizerResolvedInfo ResolveCircleRasterizerInfoForTests(
     return ResolveCircleRasterizerInfo(base, renderDabRva, textBegin, textEnd);
 }
 
-void SetSai2TestOverrideForTests(
+void SetColorMixTestOverrideForTests(
     bool enable, const void* stV2, const void* extV3,
     float mixSoftness, bool applyMicroGlaze, double initSpacingD) noexcept {
-    Sai2BlendMath::Sai2BrushStateV2 st{};
-    Sai2BlendMath::Sai2BrushStateExtV3 ext{};
+    ColorMixMath::ColorMixBrushStateV2 st{};
+    ColorMixMath::ColorMixBrushStateExtV3 ext{};
     if (stV2) std::memcpy(&st, stV2, sizeof(st));
     if (extV3) std::memcpy(&ext, extV3, sizeof(ext));
-    BrushLabSai2::SetTestOverride(enable, st, ext, mixSoftness, applyMicroGlaze, initSpacingD);
+    BrushLabColorMix::SetTestOverride(enable, st, ext, mixSoftness, applyMicroGlaze, initSpacingD);
 }
 
 bool TryCircleWetM2ForTests(

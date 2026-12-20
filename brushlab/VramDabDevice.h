@@ -26,7 +26,7 @@
 
 #include "VramTilePool.h"
 #include "VramDabShader.h"
-#include "VramDabShaderBytecode.gen.h"
+#include <VramDabShaderBytecode.gen.h>
 #include "VramPerceptualLut.h"
 
 namespace BrushLabVram {
@@ -210,8 +210,8 @@ struct DabDeviceStats {
     uint64_t wetM2UnderlayUploads = 0;
     uint64_t wetM2UnderlayHits = 0;
     uint64_t wetM2AsyncUnderlayMisses = 0;
-    uint64_t sai2ReservoirDispatches = 0;
-    uint64_t sai2ReservoirCoalescedSkips = 0;
+    uint64_t colorMixReservoirDispatches = 0;
+    uint64_t colorMixReservoirCoalescedSkips = 0;
     uint64_t wetM1Dispatches = 0;
     uint64_t wetM1PerceptualDispatches = 0;
     uint64_t blurGenCarryDispatches = 0;
@@ -309,19 +309,19 @@ struct StrokeCompositeParams {
     uint32_t usePerPixelStrokeColor = 0; // Phase 22B: 1 = read BGRX from gStrokePool[idx].y (comp+0x168 != 0)
     uint32_t dualActive = 0;             // Phase 24A: 1 = combine primary & secondary dual brush alpha masks
     uint32_t dualBlendMode = 0;          // Phase 24A: CSP comp+0x188 dual combine mode (0..12)
-    uint32_t sai2PaintMode = 0;          // SAI2 brush paint mode for Normal blend (0=Normal 0-LSB, 1=Vivid, 2=Deep, 3=Multiply)
-    uint32_t useSai2SelfMixedColor = 0;  // 1 = read per-pixel 0x32300 bristle-mixed color from gStrokePool[idx].y
+    uint32_t colorMixPaintMode = 0;          // ColorMix brush paint mode for Normal blend (0=Normal 0-LSB, 1=Vivid, 2=Deep, 3=Multiply)
+    uint32_t useColorMixSelfMixedColor = 0;  // 1 = read per-pixel bristle-carry bristle-mixed color from gStrokePool[idx].y
     uint32_t normalizeTransparent = 0;   // 1 = "通常化透明像素" (Normal landing on baseA==0, Porter-Duff on 0<baseA<255)
-    uint32_t sai2BlendingQ15 = 14746u;   // SAI2 0x32300 Blending in Q15 (for Dab-0 fallback)
-    uint32_t normTransNonTs = 0;         // 1 = SAI2 non-[TS] mode for the 8 special blend modes
-    uint32_t sai2SoftOpaqueCap = 0;      // 1 = Watercolor/Blur 0x32a5f softening in Dab-0 fallback
-    uint32_t useWetPoolM2Stroke = 0;     // 1 = read WetM2/SAI2 16-bit stroke alpha+color from gWetPool (t4)
+    uint32_t colorMixingQ15 = 14746u;   // ColorMix bristle-carry Blending in Q15 (for Dab-0 fallback)
+    uint32_t normTransNonTs = 0;         // 1 = ColorMix non-[TS] mode for the 8 special blend modes
+    uint32_t colorMixSoftOpaqueCap = 0;      // 1 = Watercolor/Blur stroke-end/opacity control softening in Dab-0 fallback
+    uint32_t useWetPoolM2Stroke = 0;     // 1 = read WetM2/ColorMix 16-bit stroke alpha+color from gWetPool (t4)
     uint32_t useWet16Direct = 0;         // 1 = Wet16 Direct compositor (CSP 0x27d5d20 / UDM 0x2039380: M3/M1)
     uint32_t enableWetM2Dither = 0;      // 1 = IGN 16->8 dither for Vivid/Deep WetM2 (0 = 0-LSB native CSP)
 };
 
-// GPU per-dab SAI2 0x32300 brush-tip state update descriptor (zero GPU->CPU readback).
-struct Sai2TipUpdateJob {
+// GPU per-dab ColorMix bristle-carry brush-tip state update descriptor (zero GPU->CPU readback).
+struct ColorMixTipUpdateJob {
     int32_t  clipX = 0;
     int32_t  clipY = 0;
     uint32_t width = 0;
@@ -352,7 +352,7 @@ struct Sai2TipUpdateJob {
     int32_t  tipRowStepY0 = 0;
 };
 
-struct Sai2PrefetchBaseTile {
+struct ColorMixPrefetchBaseTile {
     UnderlayTileKey key{};
     UnderlayHostTileView host{};
 };
@@ -408,12 +408,12 @@ public:
     void PrewarmWetResources() {
         EnsureWetPoolInitialized();
         EnsureWetM2Initialized();
-        EnsureSai2ReservoirInitialized();
+        EnsureColorMixReservoirInitialized();
         EnsureWetM1Initialized();
     }
 
-    void ResetSai2Reservoir() noexcept {
-        sai2ResValid_ = false;
+    void ResetColorMixReservoir() noexcept {
+        colorMixResValid_ = false;
     }
 
     explicit VramDabDevice(PoolConfig poolCfg = {}, ID3D11Device* externalDevice = nullptr,
@@ -637,14 +637,14 @@ public:
     }
 
     // -------------------------------------------------------------------------
-    // SAI2 0x32300 VRAM Brush-Tip Bristle State (zero GPU->CPU readback stalls!)
+    // ColorMix bristle-carry VRAM Brush-Tip Bristle State (zero GPU->CPU readback stalls!)
     // -------------------------------------------------------------------------
-    void ResetSai2TipState(bool clearBaseImg = true) noexcept {
-        if (sai2TipStateBuf_ && context_) {
+    void ResetColorMixTipState(bool clearBaseImg = true) noexcept {
+        if (colorMixTipStateBuf_ && context_) {
             const uint32_t zeroState[12] = {};
-            context_->UpdateSubresource(sai2TipStateBuf_.Get(), 0, nullptr, zeroState, 0, 0);
+            context_->UpdateSubresource(colorMixTipStateBuf_.Get(), 0, nullptr, zeroState, 0, 0);
         }
-        sai2TipHadBase_ = false;
+        colorMixTipHadBase_ = false;
         if (clearBaseImg) {
             activeStrokeBaseImg_ = 0u;
         }
@@ -653,16 +653,16 @@ public:
     void SetActiveStrokeBaseImg(uintptr_t baseImg) noexcept {
         if (baseImg != 0u && activeStrokeBaseImg_ == 0u) {
             activeStrokeBaseImg_ = baseImg;
-            if (!sai2TipHadBase_) {
+            if (!colorMixTipHadBase_) {
                 // Dab 0 ran before BaseLayer was uploaded; reset so Dab 1 seeds cleanly from BaseLayer!
-                ResetSai2TipState(/*clearBaseImg=*/false);
+                ResetColorMixTipState(/*clearBaseImg=*/false);
             }
         } else if (baseImg != 0u) {
             activeStrokeBaseImg_ = baseImg;
         }
     }
 
-    void PrefetchSai2BaseTiles(const std::vector<Sai2PrefetchBaseTile>& tiles) {
+    void PrefetchColorMixBaseTiles(const std::vector<ColorMixPrefetchBaseTile>& tiles) {
         if (tiles.empty()) return;
         EnsureUnderlayPoolOnly();
         if (!underlayPool_ || !underlayPoolBuf_) return;
@@ -686,15 +686,15 @@ public:
         }
     }
 
-    void DispatchSai2TipUpdate(const Sai2TipUpdateJob& job, const std::vector<SingleTileDab2D>& dabTiles) {
-        if (!updateSai2TipShader_ || !sai2TipStateUav_ || !sai2SampleCellsBuf_ || !tilePoolSrv_) return;
+    void DispatchColorMixTipUpdate(const ColorMixTipUpdateJob& job, const std::vector<SingleTileDab2D>& dabTiles) {
+        if (!updateColorMixTipShader_ || !colorMixTipStateUav_ || !colorMixSampleCellsBuf_ || !tilePoolSrv_) return;
         if (job.mode == 0u || job.width == 0u || job.height == 0u) return;
 
-        sai2SampleCellsScratch_.clear();
+        colorMixSampleCellsScratch_.clear();
         for (const auto& t : dabTiles) {
-            if (sai2SampleCellsScratch_.size() >= kMaxSai2SampleCells) break;
+            if (colorMixSampleCellsScratch_.size() >= kMaxColorMixSampleCells) break;
             bool dup = false;
-            for (const auto& existing : sai2SampleCellsScratch_) {
+            for (const auto& existing : colorMixSampleCellsScratch_) {
                 if (existing.strokeL == t.key.tileL && existing.strokeT == t.key.tileT &&
                     existing.strokeW == t.key.width && existing.strokeH == t.key.height) {
                     dup = true;
@@ -702,7 +702,7 @@ public:
                 }
             }
             if (dup) continue;
-            Sai2SampleCell c{};
+            ColorMixSampleCell c{};
             c.strokeSlot = pool_->Find(t.key);
             c.strokeL = t.key.tileL;
             c.strokeT = t.key.tileT;
@@ -729,13 +729,13 @@ public:
                     }
                 }
             }
-            sai2SampleCellsScratch_.push_back(c);
+            colorMixSampleCellsScratch_.push_back(c);
         }
-        Sai2TipUpdateJob effJob = job;
+        ColorMixTipUpdateJob effJob = job;
         if (!dabTiles.empty() && tipCache_[activeTipSlot_].srv &&
             dabTiles[0].desc.tipW > 0u && dabTiles[0].desc.tipH > 0u) {
             const auto& d0 = dabTiles[0].desc;
-            effJob.tipFlags    |= 256u; // hasTipMask: exact sai2.exe 0x207610 1-bit tip pattern mask
+            effJob.tipFlags    |= 256u; // hasTipMask: exact bristle-carry model 1-bit tip pattern mask
             effJob.tipW         = d0.tipW;
             effJob.tipH         = d0.tipH;
             effJob.tipClampBits = (d0.clampX ? 1u : 0u) | (d0.clampY ? 2u : 0u) | (d0.nonHq ? 4u : 0u);
@@ -748,18 +748,18 @@ public:
             effJob.tipRowStepX0 = d0.rowStepX0;
             effJob.tipRowStepY0 = d0.rowStepY0;
         }
-        DispatchSai2TipUpdateCells(effJob);
+        DispatchColorMixTipUpdateCells(effJob);
     }
 
-    void DispatchSai2TipUpdateRows(const Sai2TipUpdateJob& job, const std::vector<TileRowSubmission>& dabRows) {
-        if (!updateSai2TipShader_ || !sai2TipStateUav_ || !sai2SampleCellsBuf_ || !tilePoolSrv_) return;
+    void DispatchColorMixTipUpdateRows(const ColorMixTipUpdateJob& job, const std::vector<TileRowSubmission>& dabRows) {
+        if (!updateColorMixTipShader_ || !colorMixTipStateUav_ || !colorMixSampleCellsBuf_ || !tilePoolSrv_) return;
         if (job.mode == 0u || job.width == 0u || job.height == 0u) return;
 
-        sai2SampleCellsScratch_.clear();
+        colorMixSampleCellsScratch_.clear();
         for (const auto& r : dabRows) {
-            if (sai2SampleCellsScratch_.size() >= kMaxSai2SampleCells) break;
+            if (colorMixSampleCellsScratch_.size() >= kMaxColorMixSampleCells) break;
             bool dup = false;
-            for (const auto& existing : sai2SampleCellsScratch_) {
+            for (const auto& existing : colorMixSampleCellsScratch_) {
                 if (existing.strokeL == r.key.tileL && existing.strokeT == r.key.tileT &&
                     existing.strokeW == r.key.width && existing.strokeH == r.key.height) {
                     dup = true;
@@ -767,7 +767,7 @@ public:
                 }
             }
             if (dup) continue;
-            Sai2SampleCell c{};
+            ColorMixSampleCell c{};
             c.strokeSlot = pool_->Find(r.key);
             c.strokeL = r.key.tileL;
             c.strokeT = r.key.tileT;
@@ -794,9 +794,9 @@ public:
                     }
                 }
             }
-            sai2SampleCellsScratch_.push_back(c);
+            colorMixSampleCellsScratch_.push_back(c);
         }
-        DispatchSai2TipUpdateCells(job);
+        DispatchColorMixTipUpdateCells(job);
     }
 
     // -------------------------------------------------------------------------
@@ -805,10 +805,10 @@ public:
     // -------------------------------------------------------------------------
     void SubmitDabRows(const std::vector<TileRowSubmission>& dabRows,
                        const MaskDispatchParams* maskParams = nullptr,
-                       uint32_t sai2Flags = 0u,
-                       uint32_t sai2FgColorBgr = 0u,
-                       uint32_t sai2SelfMixGainQ15 = 32768u,
-                       uint32_t sai2Pad = 0u) {
+                       uint32_t colorMixFlags = 0u,
+                       uint32_t colorMixFgColorBgr = 0u,
+                       uint32_t colorMixSelfMixGainQ15 = 32768u,
+                       uint32_t colorMixPad = 0u) {
         if (dabRows.empty()) return;
         const uint64_t seq = ++submitSeq_;
         const uint64_t stridePx = pool_->SlotStridePixels();
@@ -822,7 +822,7 @@ public:
 
         auto flushPendingBatch = [&]() {
             if (pendingRows_.empty()) return;
-            DispatchPendingRows(maxRowWidth, batchPixels, activeMask, sai2Flags, sai2FgColorBgr, sai2SelfMixGainQ15, sai2Pad);
+            DispatchPendingRows(maxRowWidth, batchPixels, activeMask, colorMixFlags, colorMixFgColorBgr, colorMixSelfMixGainQ15, colorMixPad);
             pendingRows_.clear();
             std::fill(inBatchMask_.begin(), inBatchMask_.end(), uint8_t(0));
             maxRowWidth = 0;
@@ -1092,8 +1092,8 @@ public:
                        d.maskEnabled == refD.maskEnabled && d.maskStrideWords == refD.maskStrideWords &&
                        d.maskBaseX == refD.maskBaseX && d.maskBaseY == refD.maskBaseY &&
                        d.maskWidthPx == refD.maskWidthPx && d.maskHeightPx == refD.maskHeightPx &&
-                       d.sai2Flags == refD.sai2Flags && d.sai2FgColorBgr == refD.sai2FgColorBgr &&
-                       d.sai2SelfMixGainQ15 == refD.sai2SelfMixGainQ15 && d.sai2Pad == refD.sai2Pad;
+                       d.colorMixFlags == refD.colorMixFlags && d.colorMixFgColorBgr == refD.colorMixFgColorBgr &&
+                       d.colorMixSelfMixGainQ15 == refD.colorMixSelfMixGainQ15 && d.colorMixPad == refD.colorMixPad;
             };
 
             mergedIdxScratch_.clear();
@@ -1291,8 +1291,8 @@ public:
             b.maskStrideWords = d.maskStrideWords;
             b.maskBaseX = d.maskBaseX; b.maskBaseY = d.maskBaseY;
             b.maskWidthPx = d.maskWidthPx; b.maskHeightPx = d.maskHeightPx;
-            b.sai2Flags = d.sai2Flags; b.sai2FgColorBgr = d.sai2FgColorBgr;
-            b.sai2SelfMixGainQ15 = d.sai2SelfMixGainQ15; b.sai2Pad = d.sai2Pad;
+            b.colorMixFlags = d.colorMixFlags; b.colorMixFgColorBgr = d.colorMixFgColorBgr;
+            b.colorMixSelfMixGainQ15 = d.colorMixSelfMixGainQ15; b.colorMixPad = d.colorMixPad;
             b.paperFlags = d.paperFlags; b.paperParam50 = d.paperParam50;
             b.paperEmphMid = d.paperEmphMid; b.paperBcLo = d.paperBcLo;
             b.paperBcHi = d.paperBcHi; b.paperBcOutLo = d.paperBcOutLo;
@@ -1660,7 +1660,7 @@ public:
                 tipSrvs[0], paperSrv, multiTileRingSrv_.Get(), maskSrv,
                 multiPairRingSrv_.Get(), multiDabRingSrv_.Get(), paperMipSrv,
                 tipSrvs[1], tipSrvs[2], tipSrvs[3], tipSrvs[4], tipSrvs[5], tipSrvs[6], tipSrvs[7],
-                sai2TipStateSrv_.Get()
+                colorMixTipStateSrv_.Get()
             };
             context_->CSSetShader(batchUseMip ? multiDabMipShader_.Get() : multiDabShader_.Get(), nullptr, 0);
             context_->CSSetConstantBuffers(0, 1, cbs);
@@ -1824,11 +1824,11 @@ public:
                        d.brushPercep2 == refD.brushPercep2 &&
                        d.pickupOnly == refD.pickupOnly &&
                        d.naturalMediaMode == refD.naturalMediaMode &&
-                       d.sai2PaintMode == refD.sai2PaintMode &&
-                       d.sai2FgColorBgr == refD.sai2FgColorBgr &&
-                       d.sai2CarryRG == refD.sai2CarryRG &&
-                       d.sai2CarryBW == refD.sai2CarryBW &&
-                       d.sai2ExtraFlags == refD.sai2ExtraFlags;
+                       d.colorMixPaintMode == refD.colorMixPaintMode &&
+                       d.colorMixFgColorBgr == refD.colorMixFgColorBgr &&
+                       d.colorMixCarryRG == refD.colorMixCarryRG &&
+                       d.colorMixCarryBW == refD.colorMixCarryBW &&
+                       d.colorMixExtraFlags == refD.colorMixExtraFlags;
             };
 
             mergedIdxScratch_.clear();
@@ -2147,7 +2147,7 @@ public:
                     desc.underlayStridePixels = static_cast<uint32_t>(underlayPool_->SlotStridePixels());
                     const uint32_t mapOffset = UploadWetM2TileGrid(wetM2TileGridScratch_);
                     desc.tileMapOffset = mapOffset;
-                    const bool useRes2D = (desc.sai2PaintMode != 0u) && ((desc.sai2HybridFlags & 1u) != 0u) && (desc.colorPickupOnly == 0u);
+                    const bool useRes2D = (desc.colorMixPaintMode != 0u) && ((desc.colorMixHybridFlags & 1u) != 0u) && (desc.colorPickupOnly == 0u);
                     prepared.push_back({desc, mapOffset, useRes2D});
                 }
 
@@ -2156,17 +2156,17 @@ public:
                 for (size_t i = 0; i < prepared.size(); ++i) {
                     const auto& p = prepared[i];
                     if (!p.useRes2D) continue;
-                    const bool wholeFootprint = (p.desc.sai2ResFlags & 4u) != 0u;
-                    const bool skipUpdate = (((p.desc.sai2ResFlags & 1u) != 0u) || (wholeFootprint && anyResUpdated)) && sai2ResValid_;
+                    const bool wholeFootprint = (p.desc.colorMixResFlags & 4u) != 0u;
+                    const bool skipUpdate = (((p.desc.colorMixResFlags & 1u) != 0u) || (wholeFootprint && anyResUpdated)) && colorMixResValid_;
                     if (skipUpdate) {
-                        if (!countedSkipThisDab && (p.desc.sai2ResFlags & 1u) != 0u) {
-                            ++stats_.sai2ReservoirCoalescedSkips;
+                        if (!countedSkipThisDab && (p.desc.colorMixResFlags & 1u) != 0u) {
+                            ++stats_.colorMixReservoirCoalescedSkips;
                             countedSkipThisDab = true;
                         }
                         continue;
                     }
                     const bool isPartialFirst = !anyResUpdated;
-                    DispatchSai2ReservoirUpdate(p.desc, p.mapOffset, /*partialTile=*/true, isPartialFirst);
+                    DispatchColorMixReservoirUpdate(p.desc, p.mapOffset, /*partialTile=*/true, isPartialFirst);
                     anyResUpdated = true;
                 }
 
@@ -2248,31 +2248,31 @@ public:
                        d.samplerPerceptual == refD.samplerPerceptual &&
                        d.samplerBrightness == refD.samplerBrightness &&
                        d.naturalMediaMode == refD.naturalMediaMode &&
-                       d.sai2PaintMode == refD.sai2PaintMode &&
-                       d.sai2CarryRG == refD.sai2CarryRG &&
-                       d.sai2CarryBW == refD.sai2CarryBW &&
-                       d.sai2ExtraFlags == refD.sai2ExtraFlags &&
-                       d.sai2Pad == refD.sai2Pad &&
-                       d.sai2TailRG == refD.sai2TailRG &&
-                       d.sai2TailBK == refD.sai2TailBK &&
-                       d.sai2GradOriginX == refD.sai2GradOriginX &&
-                       d.sai2GradOriginY == refD.sai2GradOriginY &&
-                       d.sai2GradDirX == refD.sai2GradDirX &&
-                       d.sai2GradDirY == refD.sai2GradDirY &&
-                       d.sai2HybridLocalW15 == refD.sai2HybridLocalW15 &&
-                       d.sai2HybridFlags == refD.sai2HybridFlags &&
-                       d.sai2ResHalfSpan == refD.sai2ResHalfSpan &&
-                       d.sai2ResKpRgb == refD.sai2ResKpRgb &&
-                       d.sai2ResKpA == refD.sai2ResKpA &&
-                       d.sai2ResDiffW == refD.sai2ResDiffW &&
-                       d.sai2ResKLoad == refD.sai2ResKLoad &&
-                       d.sai2ResKDilute == refD.sai2ResKDilute &&
-                       d.sai2ResBlending == refD.sai2ResBlending &&
-                       d.sai2ResMaxAlpha == refD.sai2ResMaxAlpha &&
-                       d.sai2ResHalfH == refD.sai2ResHalfH &&
-                       d.sai2ResBasisUx == refD.sai2ResBasisUx &&
-                       d.sai2ResBasisUy == refD.sai2ResBasisUy &&
-                       d.sai2ResFlags == refD.sai2ResFlags &&
+                       d.colorMixPaintMode == refD.colorMixPaintMode &&
+                       d.colorMixCarryRG == refD.colorMixCarryRG &&
+                       d.colorMixCarryBW == refD.colorMixCarryBW &&
+                       d.colorMixExtraFlags == refD.colorMixExtraFlags &&
+                       d.colorMixPad == refD.colorMixPad &&
+                       d.colorMixTailRG == refD.colorMixTailRG &&
+                       d.colorMixTailBK == refD.colorMixTailBK &&
+                       d.colorMixGradOriginX == refD.colorMixGradOriginX &&
+                       d.colorMixGradOriginY == refD.colorMixGradOriginY &&
+                       d.colorMixGradDirX == refD.colorMixGradDirX &&
+                       d.colorMixGradDirY == refD.colorMixGradDirY &&
+                       d.colorMixHybridLocalW15 == refD.colorMixHybridLocalW15 &&
+                       d.colorMixHybridFlags == refD.colorMixHybridFlags &&
+                       d.colorMixResHalfSpan == refD.colorMixResHalfSpan &&
+                       d.colorMixResKpRgb == refD.colorMixResKpRgb &&
+                       d.colorMixResKpA == refD.colorMixResKpA &&
+                       d.colorMixResDiffW == refD.colorMixResDiffW &&
+                       d.colorMixResKLoad == refD.colorMixResKLoad &&
+                       d.colorMixResKDilute == refD.colorMixResKDilute &&
+                       d.colorMixResBlending == refD.colorMixResBlending &&
+                       d.colorMixResMaxAlpha == refD.colorMixResMaxAlpha &&
+                       d.colorMixResHalfH == refD.colorMixResHalfH &&
+                       d.colorMixResBasisUx == refD.colorMixResBasisUx &&
+                       d.colorMixResBasisUy == refD.colorMixResBasisUy &&
+                       d.colorMixResFlags == refD.colorMixResFlags &&
                        d.circleCx == refD.circleCx &&
                        d.circleCy == refD.circleCy &&
                        d.circleRx == refD.circleRx &&
@@ -2415,7 +2415,7 @@ public:
                 desc.gridRows = gridRows;
                 desc.slotStridePixels = static_cast<uint32_t>(wetPool_->SlotStridePixels());
                 desc.underlayStridePixels = static_cast<uint32_t>(underlayPool_->SlotStridePixels());
-                const bool mergedUseRes = (desc.sai2PaintMode != 0u) && ((desc.sai2HybridFlags & 1u) != 0u) && (desc.colorPickupOnly == 0u);
+                const bool mergedUseRes = (desc.colorMixPaintMode != 0u) && ((desc.colorMixHybridFlags & 1u) != 0u) && (desc.colorPickupOnly == 0u);
                 if (fallbackIdxScratch_.empty() || !mergedUseRes) {
                     DispatchWetM2(desc, wetM2TileGridScratch_, /*partialTile=*/false, /*partialFirst=*/true);
                     ++stats_.dab2DMergedDispatches;
@@ -2432,11 +2432,11 @@ public:
                     }
                     const uint32_t mergedMapOffset = UploadWetM2TileGrid(wetM2TileGridScratch_);
                     desc.tileMapOffset = mergedMapOffset;
-                    const bool skipRes = ((desc.sai2ResFlags & 1u) != 0u) && sai2ResValid_;
+                    const bool skipRes = ((desc.colorMixResFlags & 1u) != 0u) && colorMixResValid_;
                     if (skipRes) {
-                        ++stats_.sai2ReservoirCoalescedSkips;
+                        ++stats_.colorMixReservoirCoalescedSkips;
                     } else {
-                        DispatchSai2ReservoirUpdate(desc, mergedMapOffset, /*partialTile=*/true, /*partialFirst=*/true);
+                        DispatchColorMixReservoirUpdate(desc, mergedMapOffset, /*partialTile=*/true, /*partialFirst=*/true);
                     }
                     dispatchUnmergedTwoPass(fallbackIdxScratch_, /*mergedAlreadyUpdated=*/true);
                     DispatchWetM2Shader(desc, /*useRes2D=*/true);
@@ -2717,16 +2717,16 @@ public:
                     cb.baseSlotStridePixels = static_cast<uint32_t>(underlayPool_->SlotStridePixels());
                     cb.maxSubW = maxW;
                     cb.maxSubH = maxH;
-                    const uint32_t blByte = (params.sai2BlendingQ15 == 0x80000000u)
+                    const uint32_t blByte = (params.colorMixingQ15 == 0x80000000u)
                         ? 0u
-                        : static_cast<uint32_t>((std::min<uint32_t>)(255u, (params.sai2BlendingQ15 * 255u + 16384u) >> 15));
+                        : static_cast<uint32_t>((std::min<uint32_t>)(255u, (params.colorMixingQ15 * 255u + 16384u) >> 15));
                     cb.flags = (anyMask ? 1u : 0u) | 2u | (params.usePerPixelStrokeColor ? 4u : 0u) |
                                ((!usesWetPool && params.dualActive) ? (8u | ((params.dualBlendMode & 0xFu) << 4)) : 0u) |
-                               ((params.sai2PaintMode & 3u) << 8) |
-                               (params.useSai2SelfMixedColor ? 1024u : 0u) |
+                               ((params.colorMixPaintMode & 3u) << 8) |
+                               (params.useColorMixSelfMixedColor ? 1024u : 0u) |
                                (params.normalizeTransparent ? 2048u : 0u) |
                                (params.normTransNonTs ? 4096u : 0u) |
-                               (params.sai2SoftOpaqueCap ? 8192u : 0u) |
+                               (params.colorMixSoftOpaqueCap ? 8192u : 0u) |
                                (blByte << 16) | 0x01000000u | wetModeFlags;
                     std::memcpy(m.pData, &cb, sizeof(cb));
                     context_->Unmap(strokeCompositeCb_.Get(), 0);
@@ -2933,16 +2933,16 @@ public:
                 cb.baseSlotStridePixels = static_cast<uint32_t>(underlayPool_->SlotStridePixels());
                 cb.maxSubW = maxW;
                 cb.maxSubH = maxH;
-                const uint32_t blByte = (params.sai2BlendingQ15 == 0x80000000u)
+                const uint32_t blByte = (params.colorMixingQ15 == 0x80000000u)
                     ? 0u
-                    : static_cast<uint32_t>((std::min<uint32_t>)(255u, (params.sai2BlendingQ15 * 255u + 16384u) >> 15));
+                    : static_cast<uint32_t>((std::min<uint32_t>)(255u, (params.colorMixingQ15 * 255u + 16384u) >> 15));
                 cb.flags = (anyMask ? 1u : 0u) | (params.usePerPixelStrokeColor ? 4u : 0u) |
                            ((!usesWetPool && params.dualActive) ? (8u | ((params.dualBlendMode & 0xFu) << 4)) : 0u) |
-                           ((params.sai2PaintMode & 3u) << 8) |
-                           (params.useSai2SelfMixedColor ? 1024u : 0u) |
+                           ((params.colorMixPaintMode & 3u) << 8) |
+                           (params.useColorMixSelfMixedColor ? 1024u : 0u) |
                            (params.normalizeTransparent ? 2048u : 0u) |
                            (params.normTransNonTs ? 4096u : 0u) |
-                           (params.sai2SoftOpaqueCap ? 8192u : 0u) |
+                           (params.colorMixSoftOpaqueCap ? 8192u : 0u) |
                            (blByte << 16) | 0x01000000u | wetModeFlags;
                 std::memcpy(m.pData, &cb, sizeof(cb));
                 context_->Unmap(strokeCompositeCb_.Get(), 0);
@@ -3328,7 +3328,7 @@ public:
         if (underlayPool_) {
             underlayPool_->ResetAll();
         }
-        sai2ResValid_ = false;
+        colorMixResValid_ = false;
         for (uint32_t i = 0; i < kDestPoolMaxSlots; ++i) {
             if (destSlots_[i].occupied) EvictDestSlot(i);
         }
@@ -3647,8 +3647,8 @@ public:
                            d.blurOriginX == refD.blurOriginX && d.blurOriginY == refD.blurOriginY &&
                            d.blurDim == refD.blurDim && d.blurSubX == refD.blurSubX &&
                            d.blurSubY == refD.blurSubY && d.blurSubW == refD.blurSubW && d.blurSubH == refD.blurSubH &&
-                           d.sai2PaintMode == refD.sai2PaintMode && d.sai2FgColorBgr == refD.sai2FgColorBgr &&
-                           d.sai2ExtraFlags == refD.sai2ExtraFlags;
+                           d.colorMixPaintMode == refD.colorMixPaintMode && d.colorMixFgColorBgr == refD.colorMixFgColorBgr &&
+                           d.colorMixExtraFlags == refD.colorMixExtraFlags;
                 };
 
                 mergedIdxScratch_.clear();
@@ -4634,18 +4634,18 @@ private:
         auto compile = [&](const char* src, size_t len, const char* name, ComPtr<ID3D11ComputeShader>& out) {
             CreateComputeShaderCached(src, len, name, "main", nullptr, out);
         };
-        auto compileWithSai2Helper = [&](const char* src, size_t len, const char* name, ComPtr<ID3D11ComputeShader>& out) {
+        auto compileWithColorMixHelper = [&](const char* src, size_t len, const char* name, ComPtr<ID3D11ComputeShader>& out) {
             std::string merged;
-            merged.reserve((sizeof(sai2SelfMixHlslHelper) - 1) + len + 2);
-            merged.append(sai2SelfMixHlslHelper, sizeof(sai2SelfMixHlslHelper) - 1);
+            merged.reserve((sizeof(colorMixSelfMixHlslHelper) - 1) + len + 2);
+            merged.append(colorMixSelfMixHlslHelper, sizeof(colorMixSelfMixHlslHelper) - 1);
             merged.push_back('\n');
             merged.append(src, len);
             compile(merged.data(), merged.size(), name, out);
         };
-        auto compileWithSai2AndPaperHelper = [&](const char* src, size_t len, const char* name, ComPtr<ID3D11ComputeShader>& out) {
+        auto compileWithColorMixAndPaperHelper = [&](const char* src, size_t len, const char* name, ComPtr<ID3D11ComputeShader>& out) {
             std::string merged;
-            merged.reserve((sizeof(sai2SelfMixHlslHelper) - 1) + (sizeof(paperTexHlslHelper) - 1) + len + 4);
-            merged.append(sai2SelfMixHlslHelper, sizeof(sai2SelfMixHlslHelper) - 1);
+            merged.reserve((sizeof(colorMixSelfMixHlslHelper) - 1) + (sizeof(paperTexHlslHelper) - 1) + len + 4);
+            merged.append(colorMixSelfMixHlslHelper, sizeof(colorMixSelfMixHlslHelper) - 1);
             merged.push_back('\n');
             merged.append(paperTexHlslHelper, sizeof(paperTexHlslHelper) - 1);
             merged.push_back('\n');
@@ -4653,15 +4653,15 @@ private:
             compile(merged.data(), merged.size(), name, out);
         };
         compile(clearTileShaderText, sizeof(clearTileShaderText) - 1, "VramClearTile", clearShader_);
-        compileWithSai2Helper(updateSai2TipShaderText, sizeof(updateSai2TipShaderText) - 1, "VramUpdateSai2Tip", updateSai2TipShader_);
-        compileWithSai2Helper(accumulateRowsShaderText, sizeof(accumulateRowsShaderText) - 1, "VramAccRows", rowsShader_);
-        compileWithSai2AndPaperHelper(accumulateDab2DShaderText, sizeof(accumulateDab2DShaderText) - 1, "VramAccDab2D", dab2DShader_);
-        compileWithSai2AndPaperHelper(accumulateMultiDab2DShaderText, sizeof(accumulateMultiDab2DShaderText) - 1, "VramAccMultiDab2D", multiDabShader_);
-        compileWithSai2AndPaperHelper(accumulateMultiDab2DMipShaderText, sizeof(accumulateMultiDab2DMipShaderText) - 1, "VramAccMultiDab2DMip", multiDabMipShader_);
+        compileWithColorMixHelper(updateColorMixTipShaderText, sizeof(updateColorMixTipShaderText) - 1, "VramUpdateColorMixTip", updateColorMixTipShader_);
+        compileWithColorMixHelper(accumulateRowsShaderText, sizeof(accumulateRowsShaderText) - 1, "VramAccRows", rowsShader_);
+        compileWithColorMixAndPaperHelper(accumulateDab2DShaderText, sizeof(accumulateDab2DShaderText) - 1, "VramAccDab2D", dab2DShader_);
+        compileWithColorMixAndPaperHelper(accumulateMultiDab2DShaderText, sizeof(accumulateMultiDab2DShaderText) - 1, "VramAccMultiDab2D", multiDabShader_);
+        compileWithColorMixAndPaperHelper(accumulateMultiDab2DMipShaderText, sizeof(accumulateMultiDab2DMipShaderText) - 1, "VramAccMultiDab2DMip", multiDabMipShader_);
         compile(buildTipMip0ShaderText, sizeof(buildTipMip0ShaderText) - 1, "VramMip0", buildMip0Shader_);
         compile(downsampleTipMipHShaderText, sizeof(downsampleTipMipHShaderText) - 1, "VramMipDownH", downsampleMipHShader_);
         compile(downsampleTipMipVShaderText, sizeof(downsampleTipMipVShaderText) - 1, "VramMipDownV", downsampleMipVShader_);
-        compileWithSai2AndPaperHelper(accumulateDab2DMipShaderText, sizeof(accumulateDab2DMipShaderText) - 1, "VramAccDab2DMip", dab2DMipShader_);
+        compileWithColorMixAndPaperHelper(accumulateDab2DMipShaderText, sizeof(accumulateDab2DMipShaderText) - 1, "VramAccDab2DMip", dab2DMipShader_);
 
         D3D11_SAMPLER_DESC sd{};
         sd.Filter = D3D11_FILTER_MIN_MAG_MIP_LINEAR;
@@ -5120,7 +5120,7 @@ private:
         makeCb(sizeof(RowDispatchCB), rowCb_);
         makeCb(sizeof(Dab2DDesc), dabCb_);
         makeCb(sizeof(MipBuildCB), mipCb_);
-        makeCb(sizeof(Sai2TipUpdateCB), sai2TipUpdateCb_);
+        makeCb(sizeof(ColorMixTipUpdateCB), colorMixTipUpdateCb_);
         // 6. 1-word Dummy Mask SRV (bound to t3 when no 1-bit selection/clipping mask is active)
         {
             const uint32_t zeroWord = 0u;
@@ -5134,7 +5134,7 @@ private:
             CheckHr(device_->CreateBuffer(&d, &init, &dummyMaskBuf_));
             CheckHr(device_->CreateShaderResourceView(dummyMaskBuf_.Get(), nullptr, &dummyMaskSrv_));
         }
-        // 7. SAI2 0x32300 VRAM brush-tip state buffer (3 x uint4 = 48 B) & sample cells ring (256 x 48 B)
+        // 7. ColorMix bristle-carry VRAM brush-tip state buffer (3 x uint4 = 48 B) & sample cells ring (256 x 48 B)
         {
             const uint32_t zeroState[12] = {};
             D3D11_BUFFER_DESC d{};
@@ -5144,20 +5144,20 @@ private:
             d.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
             d.StructureByteStride = 16u;
             D3D11_SUBRESOURCE_DATA init{zeroState, 0, 0};
-            CheckHr(device_->CreateBuffer(&d, &init, &sai2TipStateBuf_));
-            CheckHr(device_->CreateShaderResourceView(sai2TipStateBuf_.Get(), nullptr, &sai2TipStateSrv_));
-            CheckHr(device_->CreateUnorderedAccessView(sai2TipStateBuf_.Get(), nullptr, &sai2TipStateUav_));
+            CheckHr(device_->CreateBuffer(&d, &init, &colorMixTipStateBuf_));
+            CheckHr(device_->CreateShaderResourceView(colorMixTipStateBuf_.Get(), nullptr, &colorMixTipStateSrv_));
+            CheckHr(device_->CreateUnorderedAccessView(colorMixTipStateBuf_.Get(), nullptr, &colorMixTipStateUav_));
         }
         {
             D3D11_BUFFER_DESC d{};
-            d.ByteWidth = kMaxSai2SampleCells * sizeof(Sai2SampleCell);
+            d.ByteWidth = kMaxColorMixSampleCells * sizeof(ColorMixSampleCell);
             d.Usage = D3D11_USAGE_DYNAMIC;
             d.BindFlags = D3D11_BIND_SHADER_RESOURCE;
             d.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
             d.MiscFlags = D3D11_RESOURCE_MISC_BUFFER_STRUCTURED;
-            d.StructureByteStride = sizeof(Sai2SampleCell);
-            CheckHr(device_->CreateBuffer(&d, nullptr, &sai2SampleCellsBuf_));
-            CheckHr(device_->CreateShaderResourceView(sai2SampleCellsBuf_.Get(), nullptr, &sai2SampleCellsSrv_));
+            d.StructureByteStride = sizeof(ColorMixSampleCell);
+            CheckHr(device_->CreateBuffer(&d, nullptr, &colorMixSampleCellsBuf_));
+            CheckHr(device_->CreateShaderResourceView(colorMixSampleCellsBuf_.Get(), nullptr, &colorMixSampleCellsSrv_));
         }
     }
 
@@ -5221,18 +5221,18 @@ private:
         return slotIdx;
     }
 
-    void DispatchSai2TipUpdateCells(const Sai2TipUpdateJob& job) {
-        const uint32_t cellCount = static_cast<uint32_t>(sai2SampleCellsScratch_.size());
+    void DispatchColorMixTipUpdateCells(const ColorMixTipUpdateJob& job) {
+        const uint32_t cellCount = static_cast<uint32_t>(colorMixSampleCellsScratch_.size());
         if (cellCount > 0u) {
             D3D11_MAPPED_SUBRESOURCE m{};
-            CheckHr(context_->Map(sai2SampleCellsBuf_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m));
-            std::memcpy(m.pData, sai2SampleCellsScratch_.data(), size_t(cellCount) * sizeof(Sai2SampleCell));
-            context_->Unmap(sai2SampleCellsBuf_.Get(), 0);
+            CheckHr(context_->Map(colorMixSampleCellsBuf_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m));
+            std::memcpy(m.pData, colorMixSampleCellsScratch_.data(), size_t(cellCount) * sizeof(ColorMixSampleCell));
+            context_->Unmap(colorMixSampleCellsBuf_.Get(), 0);
         }
         {
             D3D11_MAPPED_SUBRESOURCE m{};
-            CheckHr(context_->Map(sai2TipUpdateCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m));
-            Sai2TipUpdateCB cb{};
+            CheckHr(context_->Map(colorMixTipUpdateCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m));
+            ColorMixTipUpdateCB cb{};
             cb.clipX = job.clipX;
             cb.clipY = job.clipY;
             cb.width = job.width;
@@ -5266,17 +5266,17 @@ private:
             cb.tipRowStepX0 = job.tipRowStepX0;
             cb.tipRowStepY0 = job.tipRowStepY0;
             std::memcpy(m.pData, &cb, sizeof(cb));
-            context_->Unmap(sai2TipUpdateCb_.Get(), 0);
+            context_->Unmap(colorMixTipUpdateCb_.Get(), 0);
         }
         if (activeStrokeBaseImg_ != 0u) {
-            sai2TipHadBase_ = true;
+            colorMixTipHadBase_ = true;
         }
-        // Strictly unbind tilePoolUav_ (u0) AND sai2TipStateSrv_ (t14) before binding them in reversed roles!
+        // Strictly unbind tilePoolUav_ (u0) AND colorMixTipStateSrv_ (t14) before binding them in reversed roles!
         UnbindUavs();
         ID3D11ShaderResourceView* nullT14 = nullptr;
         context_->CSSetShaderResources(14, 1, &nullT14);
 
-        ID3D11Buffer* cbs[] = {sai2TipUpdateCb_.Get()};
+        ID3D11Buffer* cbs[] = {colorMixTipUpdateCb_.Get()};
         ID3D11ShaderResourceView* tipTexSrv =
             ((job.tipFlags & 256u) != 0u && tipCache_[activeTipSlot_].srv)
             ? tipCache_[activeTipSlot_].srv.Get()
@@ -5284,11 +5284,11 @@ private:
         ID3D11ShaderResourceView* srvs[4] = {
             tilePoolSrv_.Get(),
             underlayPoolSrv_ ? underlayPoolSrv_.Get() : dummyMaskSrv_.Get(),
-            sai2SampleCellsSrv_.Get(),
+            colorMixSampleCellsSrv_.Get(),
             tipTexSrv
         };
-        ID3D11UnorderedAccessView* uavs[2] = {sai2TipStateUav_.Get(), nullptr};
-        context_->CSSetShader(updateSai2TipShader_.Get(), nullptr, 0);
+        ID3D11UnorderedAccessView* uavs[2] = {colorMixTipStateUav_.Get(), nullptr};
+        context_->CSSetShader(updateColorMixTipShader_.Get(), nullptr, 0);
         context_->CSSetConstantBuffers(0, 1, cbs);
         context_->CSSetShaderResources(0, 4, srvs);
         context_->CSSetUnorderedAccessViews(0, 2, uavs, nullptr);
@@ -5322,8 +5322,8 @@ private:
     }
 
     void DispatchPendingRows(uint32_t maxRowWidth, uint64_t batchPixels, const MaskDispatchParams& mask,
-                             uint32_t sai2Flags = 0u, uint32_t sai2FgColorBgr = 0u,
-                             uint32_t sai2SelfMixGainQ15 = 32768u, uint32_t sai2Pad = 0u) {
+                             uint32_t colorMixFlags = 0u, uint32_t colorMixFgColorBgr = 0u,
+                             uint32_t colorMixSelfMixGainQ15 = 32768u, uint32_t colorMixPad = 0u) {
         const auto t0 = std::chrono::steady_clock::now();
         const uint32_t count = static_cast<uint32_t>(pendingRows_.size());
         bool discard = false;
@@ -5354,10 +5354,10 @@ private:
             cb.maskBaseY = mask.baseY;
             cb.maskWidthPx = mask.widthPx;
             cb.maskHeightPx = mask.heightPx;
-            cb.sai2Flags = sai2Flags;
-            cb.sai2FgColorBgr = sai2FgColorBgr;
-            cb.sai2SelfMixGainQ15 = sai2SelfMixGainQ15;
-            cb.sai2Pad = sai2Pad;
+            cb.colorMixFlags = colorMixFlags;
+            cb.colorMixFgColorBgr = colorMixFgColorBgr;
+            cb.colorMixSelfMixGainQ15 = colorMixSelfMixGainQ15;
+            cb.colorMixPad = colorMixPad;
             std::memcpy(m.pData, &cb, sizeof(cb));
             context_->Unmap(rowCb_.Get(), 0);
         }
@@ -5368,7 +5368,7 @@ private:
         if (boundPipeline_ != BoundPipeline::Rows || boundTipSrv_ != tipSrv || boundPaperSrv_ != paperSrv || boundMaskSrv_ != maskSrv) {
             ID3D11Buffer* cbs[] = {rowCb_.Get()};
             ID3D11ShaderResourceView* srvs[] = {tipSrv, paperSrv, rowRingSrv_.Get(), maskSrv};
-            ID3D11ShaderResourceView* tipStateSrv = sai2TipStateSrv_.Get();
+            ID3D11ShaderResourceView* tipStateSrv = colorMixTipStateSrv_.Get();
             context_->CSSetShader(rowsShader_.Get(), nullptr, 0);
             context_->CSSetConstantBuffers(0, 1, cbs);
             context_->CSSetShaderResources(0, 4, srvs);
@@ -5441,7 +5441,7 @@ private:
             (useMip && boundPaperMipSrv_ != paperMipSrv) || boundMaskSrv_ != maskSrv) {
             ID3D11Buffer* cbs[] = {dabCb_.Get()};
             ID3D11ShaderResourceView* srvs[] = {tipSrv, paperSrv, tileMapRingSrv_.Get(), maskSrv};
-            ID3D11ShaderResourceView* tipStateSrv = sai2TipStateSrv_.Get();
+            ID3D11ShaderResourceView* tipStateSrv = colorMixTipStateSrv_.Get();
             context_->CSSetShader(useMip ? dab2DMipShader_.Get() : dab2DShader_.Get(), nullptr, 0);
             context_->CSSetConstantBuffers(0, 1, cbs);
             context_->CSSetShaderResources(0, 4, srvs);
@@ -6381,10 +6381,10 @@ private:
         }
         if (!strokeCompositeShader_) {
             std::string compSrc;
-            compSrc.reserve((sizeof(sai2SelfMixHlslHelper) - 1) +
+            compSrc.reserve((sizeof(colorMixSelfMixHlslHelper) - 1) +
                             (sizeof(strokeCompositeNormTransHlslHelper) - 1) +
                             (sizeof(strokeCompositeShaderText) - 1) + 4);
-            compSrc.append(sai2SelfMixHlslHelper, sizeof(sai2SelfMixHlslHelper) - 1);
+            compSrc.append(colorMixSelfMixHlslHelper, sizeof(colorMixSelfMixHlslHelper) - 1);
             compSrc.push_back('\n');
             compSrc.append(strokeCompositeNormTransHlslHelper, sizeof(strokeCompositeNormTransHlslHelper) - 1);
             compSrc.push_back('\n');
@@ -6468,7 +6468,7 @@ private:
     void EnsureWetM2Initialized() {
         EnsureWetPoolInitialized();
         EnsureUnderlayPoolOnly();
-        if (underlayPool_ && underlayPoolBuf_ && underlayPoolSrv_ && wetM2Shader_ && wetM2Cb_ && wetM2TileMapRingSrv_ && sai2ResDummySrv_) {
+        if (underlayPool_ && underlayPoolBuf_ && underlayPoolSrv_ && wetM2Shader_ && wetM2Cb_ && wetM2TileMapRingSrv_ && colorMixResDummySrv_) {
             return;
         }
         if (!wetM2Shader_) {
@@ -6504,7 +6504,7 @@ private:
             CheckHr(device_->CreateBuffer(&d, nullptr, &wetM2TileMapRingBuf_));
             CheckHr(device_->CreateShaderResourceView(wetM2TileMapRingBuf_.Get(), nullptr, &wetM2TileMapRingSrv_));
         }
-        if (!sai2ResDummyTex_ || !sai2ResDummySrv_) {
+        if (!colorMixResDummyTex_ || !colorMixResDummySrv_) {
             D3D11_TEXTURE2D_DESC td{};
             td.Width = 1;
             td.Height = 1;
@@ -6516,35 +6516,35 @@ private:
             td.BindFlags = D3D11_BIND_SHADER_RESOURCE;
             static constexpr float kZero4[4] = {0.0f, 0.0f, 0.0f, 0.0f};
             D3D11_SUBRESOURCE_DATA init{kZero4, sizeof(kZero4), 0};
-            CheckHr(device_->CreateTexture2D(&td, &init, &sai2ResDummyTex_));
-            CheckHr(device_->CreateShaderResourceView(sai2ResDummyTex_.Get(), nullptr, &sai2ResDummySrv_));
+            CheckHr(device_->CreateTexture2D(&td, &init, &colorMixResDummyTex_));
+            CheckHr(device_->CreateShaderResourceView(colorMixResDummyTex_.Get(), nullptr, &colorMixResDummySrv_));
         }
     }
 
     // Scheme 2: Lazy-allocate 64x64 ping-pong RGBA32F 2D Bristle Pigment Reservoir (128 KB total VRAM).
-    void EnsureSai2ReservoirInitialized() {
+    void EnsureColorMixReservoirInitialized() {
         EnsureWetM2Initialized();
-        if (sai2ResShader_ && sai2ResCb_ && sai2ResSrv_[0] && sai2ResSrv_[1] && sai2ResUav_[0] && sai2ResUav_[1]) {
+        if (colorMixResShader_ && colorMixResCb_ && colorMixResSrv_[0] && colorMixResSrv_[1] && colorMixResUav_[0] && colorMixResUav_[1]) {
             return;
         }
-        if (!sai2ResShader_) {
+        if (!colorMixResShader_) {
             std::string src;
-            src.reserve((sizeof(sai2SelfMixHlslHelper) - 1) + (sizeof(updateSai2ReservoirShaderText) - 1) + 2);
-            src.append(sai2SelfMixHlslHelper, sizeof(sai2SelfMixHlslHelper) - 1);
+            src.reserve((sizeof(colorMixSelfMixHlslHelper) - 1) + (sizeof(updateColorMixReservoirShaderText) - 1) + 2);
+            src.append(colorMixSelfMixHlslHelper, sizeof(colorMixSelfMixHlslHelper) - 1);
             src.push_back('\n');
-            src.append(updateSai2ReservoirShaderText, sizeof(updateSai2ReservoirShaderText) - 1);
-            CreateComputeShaderCached(src.data(), src.size(), "VramUpdateSai2Reservoir", "main", nullptr, sai2ResShader_);
+            src.append(updateColorMixReservoirShaderText, sizeof(updateColorMixReservoirShaderText) - 1);
+            CreateComputeShaderCached(src.data(), src.size(), "VramUpdateColorMixReservoir", "main", nullptr, colorMixResShader_);
         }
-        if (!sai2ResCb_) {
+        if (!colorMixResCb_) {
             D3D11_BUFFER_DESC d{};
-            d.ByteWidth = (static_cast<UINT>(sizeof(Sai2ReservoirUpdateCB)) + 15u) & ~15u;
+            d.ByteWidth = (static_cast<UINT>(sizeof(ColorMixReservoirUpdateCB)) + 15u) & ~15u;
             d.Usage = D3D11_USAGE_DYNAMIC;
             d.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
             d.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
-            CheckHr(device_->CreateBuffer(&d, nullptr, &sai2ResCb_));
+            CheckHr(device_->CreateBuffer(&d, nullptr, &colorMixResCb_));
         }
         for (uint32_t i = 0; i < 2u; ++i) {
-            if (!sai2ResTex_[i] || !sai2ResSrv_[i] || !sai2ResUav_[i]) {
+            if (!colorMixResTex_[i] || !colorMixResSrv_[i] || !colorMixResUav_[i]) {
                 D3D11_TEXTURE2D_DESC td{};
                 td.Width = 64u;
                 td.Height = 64u;
@@ -6554,21 +6554,21 @@ private:
                 td.SampleDesc.Count = 1;
                 td.Usage = D3D11_USAGE_DEFAULT;
                 td.BindFlags = D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS;
-                CheckHr(device_->CreateTexture2D(&td, nullptr, &sai2ResTex_[i]));
-                CheckHr(device_->CreateShaderResourceView(sai2ResTex_[i].Get(), nullptr, &sai2ResSrv_[i]));
-                CheckHr(device_->CreateUnorderedAccessView(sai2ResTex_[i].Get(), nullptr, &sai2ResUav_[i]));
+                CheckHr(device_->CreateTexture2D(&td, nullptr, &colorMixResTex_[i]));
+                CheckHr(device_->CreateShaderResourceView(colorMixResTex_[i].Get(), nullptr, &colorMixResSrv_[i]));
+                CheckHr(device_->CreateUnorderedAccessView(colorMixResTex_[i].Get(), nullptr, &colorMixResUav_[i]));
             }
         }
     }
 
-    void DispatchSai2ReservoirUpdate(const DabWetM2Desc& desc, uint32_t mapOffset, bool partialTile, bool partialFirst) {
-        EnsureSai2ReservoirInitialized();
-        const bool strokeFirst = ((desc.sai2HybridFlags & 2u) != 0u) || !sai2ResValid_;
-        const bool isFirst = (strokeFirst && (!partialTile || partialFirst)) || !sai2ResValid_;
-        const uint32_t srcIdx = sai2ResCurIdx_;
+    void DispatchColorMixReservoirUpdate(const DabWetM2Desc& desc, uint32_t mapOffset, bool partialTile, bool partialFirst) {
+        EnsureColorMixReservoirInitialized();
+        const bool strokeFirst = ((desc.colorMixHybridFlags & 2u) != 0u) || !colorMixResValid_;
+        const bool isFirst = (strokeFirst && (!partialTile || partialFirst)) || !colorMixResValid_;
+        const uint32_t srcIdx = colorMixResCurIdx_;
         const uint32_t dstIdx = srcIdx ^ 1u;
 
-        Sai2ReservoirUpdateCB cb{};
+        ColorMixReservoirUpdateCB cb{};
         cb.clipX = desc.clipX;
         cb.clipY = desc.clipY;
         cb.width = desc.width;
@@ -6582,60 +6582,60 @@ private:
         cb.slotStridePixels = desc.slotStridePixels;
         cb.underlayStridePixels = desc.underlayStridePixels;
         cb.tileMapOffset = mapOffset;
-        cb.paintMode = desc.sai2PaintMode;
-        const bool wholeFootprint = (desc.sai2ResFlags & 4u) != 0u;
-        const uint32_t stW15 = ((desc.sai2ExtraFlags & 8u) != 0u) ? (desc.sai2Pad >> 16) : 32768u;
-        const uint32_t wakeW15 = wholeFootprint ? (desc.sai2ResFlags >> 16) : 0u;
+        cb.paintMode = desc.colorMixPaintMode;
+        const bool wholeFootprint = (desc.colorMixResFlags & 4u) != 0u;
+        const uint32_t stW15 = ((desc.colorMixExtraFlags & 8u) != 0u) ? (desc.colorMixPad >> 16) : 32768u;
+        const uint32_t wakeW15 = wholeFootprint ? (desc.colorMixResFlags >> 16) : 0u;
         cb.stWeight15 = (stW15 & 0xFFFFu) | ((wakeW15 & 0xFFFFu) << 16);
         cb.flags = (isFirst ? 1u : 0u) |
-                   ((desc.sai2HybridFlags & 4u) ? 2u : 0u) |
-                   ((desc.sai2HybridFlags & 8u) ? 4u : 0u) |
-                   ((desc.sai2HybridFlags & 16u) ? 8u : 0u) |
+                   ((desc.colorMixHybridFlags & 4u) ? 2u : 0u) |
+                   ((desc.colorMixHybridFlags & 8u) ? 4u : 0u) |
+                   ((desc.colorMixHybridFlags & 16u) ? 8u : 0u) |
                    (partialTile ? 16u : 0u) |
                    (partialFirst ? 32u : 0u) |
-                   ((desc.sai2ResFlags & 2u) ? 64u : 0u) |
+                   ((desc.colorMixResFlags & 2u) ? 64u : 0u) |
                    (strokeFirst ? 128u : 0u) |
                    (wholeFootprint ? 256u : 0u);
-        cb.dabCx = desc.sai2GradOriginX;
-        cb.dabCy = desc.sai2GradOriginY;
-        cb.halfSpan = (desc.sai2ResHalfSpan >= 2.0f) ? desc.sai2ResHalfSpan : 2.0f;
-        cb.diffW = desc.sai2ResDiffW;
+        cb.dabCx = desc.colorMixGradOriginX;
+        cb.dabCy = desc.colorMixGradOriginY;
+        cb.halfSpan = (desc.colorMixResHalfSpan >= 2.0f) ? desc.colorMixResHalfSpan : 2.0f;
+        cb.diffW = desc.colorMixResDiffW;
         cb.fgR = static_cast<float>(desc.mainR8) * (1.0f / 255.0f);
         cb.fgG = static_cast<float>(desc.mainG8) * (1.0f / 255.0f);
         cb.fgB = static_cast<float>(desc.mainB8) * (1.0f / 255.0f);
-        cb.maxAlpha = desc.sai2ResMaxAlpha;
-        cb.kLoadBase = desc.sai2ResKLoad;
-        cb.kDilute = desc.sai2ResKDilute;
-        cb.blending = desc.sai2ResBlending;
-        cb.kpRgb = desc.sai2ResKpRgb;
-        cb.kpA = desc.sai2ResKpA;
-        cb.halfH = desc.sai2ResHalfH;
-        cb.basisUx = desc.sai2ResBasisUx;
-        cb.basisUy = desc.sai2ResBasisUy;
+        cb.maxAlpha = desc.colorMixResMaxAlpha;
+        cb.kLoadBase = desc.colorMixResKLoad;
+        cb.kDilute = desc.colorMixResKDilute;
+        cb.blending = desc.colorMixResBlending;
+        cb.kpRgb = desc.colorMixResKpRgb;
+        cb.kpA = desc.colorMixResKpA;
+        cb.halfH = desc.colorMixResHalfH;
+        cb.basisUx = desc.colorMixResBasisUx;
+        cb.basisUy = desc.colorMixResBasisUy;
 
         {
             D3D11_MAPPED_SUBRESOURCE m{};
-            CheckHr(context_->Map(sai2ResCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m));
+            CheckHr(context_->Map(colorMixResCb_.Get(), 0, D3D11_MAP_WRITE_DISCARD, 0, &m));
             std::memcpy(m.pData, &cb, sizeof(cb));
-            context_->Unmap(sai2ResCb_.Get(), 0);
+            context_->Unmap(colorMixResCb_.Get(), 0);
         }
 
-        // Prevent D3D11 SRV/UAV hazards on both wetPoolBuf_ and ping-pong sai2ResTex_!
+        // Prevent D3D11 SRV/UAV hazards on both wetPoolBuf_ and ping-pong colorMixResTex_!
         UnbindUavs();
         ID3D11ShaderResourceView* nullSrvs7[7] = {};
         context_->CSSetShaderResources(0, 7, nullSrvs7);
 
-        ID3D11Buffer* cbs[1] = {sai2ResCb_.Get()};
+        ID3D11Buffer* cbs[1] = {colorMixResCb_.Get()};
         ID3D11ShaderResourceView* srvs[4] = {
             wetM2TileMapRingSrv_.Get(),
             underlayPoolSrv_.Get(),
             wetPoolSrv_.Get(),
-            sai2ResSrv_[srcIdx].Get()
+            colorMixResSrv_[srcIdx].Get()
         };
         ID3D11SamplerState* samps[1] = {linearClampSampler_.Get()};
-        ID3D11UnorderedAccessView* uavs[1] = {sai2ResUav_[dstIdx].Get()};
+        ID3D11UnorderedAccessView* uavs[1] = {colorMixResUav_[dstIdx].Get()};
 
-        context_->CSSetShader(sai2ResShader_.Get(), nullptr, 0);
+        context_->CSSetShader(colorMixResShader_.Get(), nullptr, 0);
         context_->CSSetConstantBuffers(0, 1, cbs);
         context_->CSSetShaderResources(0, 4, srvs);
         context_->CSSetSamplers(0, 1, samps);
@@ -6650,9 +6650,9 @@ private:
         boundUav_ = BoundUavMode::None;
         boundWetM2ResSrv_ = nullptr;
 
-        sai2ResCurIdx_ = dstIdx;
-        sai2ResValid_ = true;
-        ++stats_.sai2ReservoirDispatches;
+        colorMixResCurIdx_ = dstIdx;
+        colorMixResValid_ = true;
+        ++stats_.colorMixReservoirDispatches;
     }
 
     int32_t AcquireOrUploadUnderlayTile(const SingleTileWetM2& t) {
@@ -6755,9 +6755,9 @@ private:
         ID3D11ShaderResourceView* tipSrv = tipCache_[activeTipSlot_].srv.Get();
         ID3D11ShaderResourceView* paperSrv = paperCache_[activePaperSlot_].srv.Get();
         ID3D11ShaderResourceView* maskSrv = (desc.maskEnabled && maskActive_ && maskCache_.srv) ? maskCache_.srv.Get() : dummyMaskSrv_.Get();
-        ID3D11ShaderResourceView* resSrv = (useRes2D && sai2ResValid_ && sai2ResSrv_[sai2ResCurIdx_])
-            ? sai2ResSrv_[sai2ResCurIdx_].Get()
-            : sai2ResDummySrv_.Get();
+        ID3D11ShaderResourceView* resSrv = (useRes2D && colorMixResValid_ && colorMixResSrv_[colorMixResCurIdx_])
+            ? colorMixResSrv_[colorMixResCurIdx_].Get()
+            : colorMixResDummySrv_.Get();
         if (boundPipeline_ != BoundPipeline::WetM2 || boundTipSrv_ != tipSrv || boundPaperSrv_ != paperSrv ||
             boundMaskSrv_ != maskSrv || boundWetM2ResSrv_ != resSrv) {
             ID3D11Buffer* cbs[] = {wetM2Cb_.Get()};
@@ -6792,13 +6792,13 @@ private:
         const uint32_t mapOffset = UploadWetM2TileGrid(tileCells);
         desc.tileMapOffset = mapOffset;
 
-        const bool useRes2D = (desc.sai2PaintMode != 0u) && ((desc.sai2HybridFlags & 1u) != 0u) && (desc.colorPickupOnly == 0u);
+        const bool useRes2D = (desc.colorMixPaintMode != 0u) && ((desc.colorMixHybridFlags & 1u) != 0u) && (desc.colorPickupOnly == 0u);
         if (useRes2D) {
-            const bool skipUpdate = ((desc.sai2ResFlags & 1u) != 0u) && sai2ResValid_;
+            const bool skipUpdate = ((desc.colorMixResFlags & 1u) != 0u) && colorMixResValid_;
             if (skipUpdate) {
-                ++stats_.sai2ReservoirCoalescedSkips;
+                ++stats_.colorMixReservoirCoalescedSkips;
             } else {
-                DispatchSai2ReservoirUpdate(desc, mapOffset, partialTile, partialFirst);
+                DispatchColorMixReservoirUpdate(desc, mapOffset, partialTile, partialFirst);
             }
         }
         DispatchWetM2Shader(desc, useRes2D);
@@ -7039,43 +7039,43 @@ private:
     std::unique_ptr<VramUnderlayPool> underlayPool_;
     ComPtr<ID3D11Device> device_;
     ComPtr<ID3D11DeviceContext> context_;
-    ComPtr<ID3D11ComputeShader> clearShader_, updateSai2TipShader_, rowsShader_, dab2DShader_, multiDabShader_, multiDabMipShader_;
+    ComPtr<ID3D11ComputeShader> clearShader_, updateColorMixTipShader_, rowsShader_, dab2DShader_, multiDabShader_, multiDabMipShader_;
     ComPtr<ID3D11ComputeShader> buildMip0Shader_, downsampleMipHShader_, downsampleMipVShader_, dab2DMipShader_;
-    ComPtr<ID3D11ComputeShader> wetClearShader_, wetM3Shader_, wetM2Shader_, wetM1Shader_, sai2ResShader_;
+    ComPtr<ID3D11ComputeShader> wetClearShader_, wetM3Shader_, wetM2Shader_, wetM1Shader_, colorMixResShader_;
     ComPtr<ID3D11ComputeShader> strokeCompositeShader_, blurGenCarryShader_;
     ComPtr<ID3D11ComputeShader> blurGenSpatialHShader_, blurGenSpatialVShader_, blurGenSpatialVChunkSumShader_;
     ComPtr<ID3D11ComputeShader> blurGenSpatialH512Shader_, blurGenSpatialH1024Shader_;
     ComPtr<ID3D11ComputeShader> liquifyWarpShader_;
     ComPtr<ID3D11SamplerState> linearClampSampler_, linearWrapSampler_;
     ComPtr<ID3D11Buffer> tilePoolBuf_, rowRingBuf_, tileMapRingBuf_, dummyMaskBuf_;
-    ComPtr<ID3D11Buffer> sai2TipStateBuf_, sai2SampleCellsBuf_, sai2TipUpdateCb_;
+    ComPtr<ID3D11Buffer> colorMixTipStateBuf_, colorMixSampleCellsBuf_, colorMixTipUpdateCb_;
     ComPtr<ID3D11Buffer> multiTileRingBuf_, multiPairRingBuf_, multiDabRingBuf_, multiDabCb_;
     ComPtr<ID3D11Buffer> readbackBuf_[2];
-    ComPtr<ID3D11Buffer> clearCb_, rowCb_, dabCb_, mipCb_, wetCb_, wetM2Cb_, wetM1Cb_, blurGenCarryCb_, blurGenSpatialCb_, sai2ResCb_;
+    ComPtr<ID3D11Buffer> clearCb_, rowCb_, dabCb_, mipCb_, wetCb_, wetM2Cb_, wetM1Cb_, blurGenCarryCb_, blurGenSpatialCb_, colorMixResCb_;
     ComPtr<ID3D11Buffer> liquifyWarpCb_, liquifySrcBuf_, liquifyDispBuf_, liquifyOutBuf_, liquifyReadbackBuf_;
-    ComPtr<ID3D11Texture2D> sai2ResTex_[2], sai2ResDummyTex_;
-    ComPtr<ID3D11ShaderResourceView> sai2ResSrv_[2], sai2ResDummySrv_;
-    ComPtr<ID3D11UnorderedAccessView> sai2ResUav_[2];
-    uint32_t sai2ResCurIdx_ = 0u;
-    bool sai2ResValid_ = false;
+    ComPtr<ID3D11Texture2D> colorMixResTex_[2], colorMixResDummyTex_;
+    ComPtr<ID3D11ShaderResourceView> colorMixResSrv_[2], colorMixResDummySrv_;
+    ComPtr<ID3D11UnorderedAccessView> colorMixResUav_[2];
+    uint32_t colorMixResCurIdx_ = 0u;
+    bool colorMixResValid_ = false;
     ComPtr<ID3D11Buffer> wetPoolBuf_, wetReadbackBuf_[2], m1CarryBuf_, m1CarryReadbackBuf_;
     ComPtr<ID3D11Buffer> m1BlurTmpRgbaBuf_, m1BlurChunkBuf_, m1BlurPingBuf_;
     ComPtr<ID3D11Buffer> samplerAccumBuf_, samplerReadbackBuf_, perceptualLutBuf_, perceptualLut16Buf_;
     ComPtr<ID3D11Buffer> wetM2TileMapRingBuf_, underlayPoolBuf_;
     ComPtr<ID3D11Buffer> strokeCompositeCb_, strokeCompositeJobBuf_, strokeCompositeOutBuf_, strokeCompositeReadbackBuf_[2];
     ComPtr<ID3D11Buffer> destPoolBuf_, destReadbackBuf_;
-    ComPtr<ID3D11UnorderedAccessView> tilePoolUav_, wetPoolUav_, samplerAccumUav_, strokeCompositeOutUav_, m1CarryUav_, sai2TipStateUav_;
+    ComPtr<ID3D11UnorderedAccessView> tilePoolUav_, wetPoolUav_, samplerAccumUav_, strokeCompositeOutUav_, m1CarryUav_, colorMixTipStateUav_;
     ComPtr<ID3D11UnorderedAccessView> destPoolUav_, m1BlurTmpRgbaUav_, m1BlurChunkUav_, m1BlurPingUav_, liquifyOutUav_;
     ComPtr<ID3D11ShaderResourceView> tilePoolSrv_, wetPoolSrv_, m1CarrySrv_, rowRingSrv_, tileMapRingSrv_, dummyMaskSrv_, perceptualLutSrv_, perceptualLut16Srv_;
-    ComPtr<ID3D11ShaderResourceView> sai2TipStateSrv_, sai2SampleCellsSrv_;
+    ComPtr<ID3D11ShaderResourceView> colorMixTipStateSrv_, colorMixSampleCellsSrv_;
     ComPtr<ID3D11ShaderResourceView> m1BlurTmpRgbaSrv_, m1BlurChunkSrv_, m1BlurPingSrv_, liquifySrcSrv_, liquifyDispSrv_;
     ComPtr<ID3D11ShaderResourceView> multiTileRingSrv_, multiPairRingSrv_, multiDabRingSrv_;
     ComPtr<ID3D11ShaderResourceView> wetM2TileMapRingSrv_, underlayPoolSrv_, strokeCompositeJobSrv_;
 
-    static constexpr uint32_t kMaxSai2SampleCells = 256u;
+    static constexpr uint32_t kMaxColorMixSampleCells = 256u;
     uintptr_t activeStrokeBaseImg_ = 0u;
-    bool sai2TipHadBase_ = false;
-    std::vector<Sai2SampleCell> sai2SampleCellsScratch_;
+    bool colorMixTipHadBase_ = false;
+    std::vector<ColorMixSampleCell> colorMixSampleCellsScratch_;
 
     std::array<DestTileSlot, kDestPoolMaxSlots> destSlots_{};
     uint64_t destClock_ = 0;

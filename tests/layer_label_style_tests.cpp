@@ -1,3 +1,4 @@
+#include "TestAssert.h"
 #include "LayerLabelStyle.h"
 #include <cstdio>
 #include <cstdlib>
@@ -5,7 +6,10 @@
 static int failed = 0;
 static int passed = 0;
 #define CHECK(cond) do { \
+    ::CspPlusTestAssert::RegisterSummaryOnce(); \
+    ::CspPlusTestAssert::ExecutedCounter().fetch_add(1u, std::memory_order_relaxed); \
     if (!(cond)) { \
+        ::CspPlusTestAssert::FailedCounter().fetch_add(1u, std::memory_order_relaxed); \
         std::fprintf(stderr, "FAIL line %d: %s\n", __LINE__, #cond); \
         ++failed; \
     } else { \

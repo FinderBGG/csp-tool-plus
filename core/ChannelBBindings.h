@@ -1725,7 +1725,7 @@ inline bool ExtractBlendModePreviewBinding(
 }
 
 // ============================================================================
-// Batch 3: channelB.brushSizeHud (SAI2-Inspired Brush-Size Modifier HUD)
+// Batch 3: channelB.brushSizeHud (Quick-Access Brush-Size Modifier HUD)
 // ============================================================================
 struct BrushSizeHudBinding {
     bool     present = false;
@@ -2233,9 +2233,9 @@ inline bool ExtractSearchBoxPopupBinding(
 }
 
 // ============================================================================
-// Batch 5A: channelB.sai2Blend (SAI2 Vivid & Deep Brush Blending Modes)
+// Batch 5A: channelB.colorMix (Enhanced Vivid & Deep Brush Color Mixing Modes)
 // ============================================================================
-struct Sai2BlendBinding {
+struct ColorMixBinding {
     bool     present = false;
     bool     isUdmHost = false;
 
@@ -2317,12 +2317,12 @@ struct Sai2BlendBinding {
     std::vector<GuardSpec> helperGuards;
 };
 
-inline bool ExtractSai2BlendBinding(
+inline bool ExtractColorMixBinding(
     const HostProfileV2& profile,
-    Sai2BlendBinding& out)
+    ColorMixBinding& out)
 {
-    out = Sai2BlendBinding{};
-    const auto* mod = profile.Module("channelB.sai2Blend");
+    out = ColorMixBinding{};
+    const auto* mod = profile.Module("channelB.colorMix");
     if (!mod || !mod->verified) return false;
     const auto* bsh = profile.Module("channelB.brushSizeHud");
     const auto* menu = profile.Module("channelB.menu");

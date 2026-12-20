@@ -31,10 +31,53 @@ HMODULE GetCoreModuleHandle() noexcept;
 // (zero JsonCpp dependency; parses HostProfileV2::rawJsonUtf8 once on demand).
 uint32_t LookupCanonical510Rva(uint32_t canonical510Rva) noexcept;
 
-// Companion core lifecycle hooks implemented by CSPIdleGate.cpp.
+// Companion core lifecycle reports & hooks implemented by CSPIdleGate.cpp (R01).
+struct ModuleInitReport {
+    uint32_t requiredTotal = 0;
+    uint32_t requiredSucceeded = 0;
+    uint32_t optionalTotal = 0;
+    uint32_t optionalSucceeded = 0;
+    bool anySucceeded = false;
+};
+
+struct CompanionInitReport {
+    bool foundationOk = false;
+    bool preCommitBatchOk = false;
+    bool anyModuleActive = false;
+    uint32_t requiredTotal = 0;
+    uint32_t requiredSucceeded = 0;
+    uint32_t optionalTotal = 0;
+    uint32_t optionalSucceeded = 0;
+    char reason[64]{};
+};
+
+struct CompanionCommitReport {
+    bool hookConflict = false;
+    bool postBatchOk = false;
+    bool commitOk = false;
+    uint32_t optionalTotal = 0;
+    uint32_t optionalSucceeded = 0;
+    char reason[64]{};
+};
+
+bool InitializeModulesWithReport(ModuleInitReport* outReport) noexcept;
+bool InitializeCompanionCoreWithReport(HMODULE selfModule, CompanionInitReport* outReport);
+bool CommitCompanionCoreWithReport(CompanionCommitReport* outReport);
 bool InitializeCompanionCore(HMODULE selfModule);
 bool AbortCompanionCore();
 void CommitCompanionCore();
+
+// Optional internal lifecycle seam used exclusively by R01 unit tests (all null in production).
+struct CoreLifecycleTestSeam {
+    bool (*initCompanion)(HMODULE selfModule, CompanionInitReport* outReport) = nullptr;
+    bool (*commitCompanion)(CompanionCommitReport* outReport) = nullptr;
+    bool (*abortCompanion)() = nullptr;
+    bool (*hooksCommit)() = nullptr;
+    bool (*hooksSeal)() = nullptr;
+    bool (*hooksPatchHealthy)() = nullptr;
+};
+void SetCoreLifecycleTestSeamForTests(const CoreLifecycleTestSeam* seam) noexcept;
+void ResetCoreLifecycleStateForTests() noexcept;
 
 // Filter live-preview state query implemented by CspPlusMenu.cpp.
 int QueryFilterPreviewEnabled() noexcept;

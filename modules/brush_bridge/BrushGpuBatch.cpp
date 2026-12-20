@@ -37,12 +37,13 @@ std::atomic<bool> available{false},started{false},stopped{false},ready{false},fa
 std::atomic<BrushOwnedWorker::Worker*> worker{nullptr};
 std::atomic<uint64_t> regions{0},rows{0},pixels{0},refusals{0},flushes{0},gpuBatches{0},gpuPixels{0},cpuBatches{0},smallBatches{0},timeouts{0},
     verifiedBatches{0},verifiedPixels{0},mismatches{0},snapshotMicros{0},waitMicros{0},commitMicros{0},slowRegions{0};
-std::atomic<unsigned> consecutiveTimeouts{0};
+std::atomic<unsigned> consecutiveTimeouts{0},backoffLevel{0};
 std::atomic<ULONGLONG> cooldown{0};
 enum class RegionRefusal { NotPermitted, Inactive, Disabled, Cooldown, Caller, Format, Geometry, WorkSize, Paper, WorkerBusy, LeaseBusy, Exception, Count };
 constexpr const char* regionRefusalNames[]={"not_permitted","inactive","disabled","cooldown","caller","format","geometry","work_size","paper","worker_busy","lease_busy","exception"};
 std::atomic<uint64_t> regionRefusals[static_cast<unsigned>(RegionRefusal::Count)]{};
 std::atomic<uint64_t> batchSizes[7]{},cpuPixels{0},busyBatches{0},unavailableBatches{0},dispatchFailures{0};
+std::atomic<uint64_t> overBudgetBatches{0},copyBudgetExceededBatches{0},backoffBatches{0},workerCopiedBytes{0};
 std::atomic<uint64_t> rebasedBatches{0},scalarFallbackBatches{0},referenceFailures{0};
 std::atomic<uint64_t> flushReasons[static_cast<unsigned>(BrushNativeBatch::FlushReason::Count)]{};
 std::atomic<uint64_t> rowRefusalReasons[static_cast<unsigned>(BrushNativeBatch::RefusalReason::Count)]{};
@@ -55,7 +56,7 @@ uint64_t Micros(uint64_t ticks){return ticks*1000000/frequency;}
 struct Frame {
     std::unique_ptr<BrushNativeBatch::Region> region;
     uint64_t start=Ticks(),copyTicks=0,computeTicks=0;
-    uint64_t gpu=0,gpuPixels=0,cpu=0,cpuPixels=0,smallCount=0,timeouts=0,busy=0,unavailable=0,failures=0,sizes[7]{};
+    uint64_t gpu=0,gpuPixels=0,cpu=0,cpuPixels=0,smallCount=0,timeouts=0,busy=0,unavailable=0,failures=0,overBudget=0,copyExceeded=0,backoff=0,copiedBytes=0,sizes[7]{};
     bool validate=false;
 };
 thread_local Frame* local=nullptr;
@@ -157,6 +158,7 @@ void FinishRegionDestruction(void* regionHandle) noexcept {
         snapshotMicros+=Micros(f->copyTicks);if(Micros(Ticks()-f->start)>5000)++slowRegions;
         gpuBatches+=f->gpu;gpuPixels+=f->gpuPixels;cpuBatches+=f->cpu;cpuPixels+=f->cpuPixels;smallBatches+=f->smallCount;
         timeouts+=f->timeouts;busyBatches+=f->busy;unavailableBatches+=f->unavailable;dispatchFailures+=f->failures;
+        overBudgetBatches+=f->overBudget;copyBudgetExceededBatches+=f->copyExceeded;backoffBatches+=f->backoff;workerCopiedBytes+=f->copiedBytes;
         waitMicros+=Micros(f->computeTicks);for(unsigned i=0;i<7;++i)batchSizes[i]+=f->sizes[i];
         for(unsigned i=0;i<static_cast<unsigned>(BrushNativeBatch::FlushReason::Count);++i)flushReasons[i]+=f->region->flushReasons[i];
         for(unsigned i=0;i<static_cast<unsigned>(BrushNativeBatch::RefusalReason::Count);++i)rowRefusalReasons[i]+=f->region->refusalReasons[i];
@@ -268,7 +270,9 @@ Region::Region(void* c,const void* points,int mode,uintptr_t caller,bool permitt
     try {
         if(!Eligible(c,points,mode,caller))return;
         const bool delegated=bridgeDelegated.load(std::memory_order_acquire)&&CspModBrushBridgeImpl::GetWorkerTryHook()!=nullptr;
-        auto service=worker.load(std::memory_order_acquire);if(!delegated&&(!service||!service->Idle())){Refuse(RegionRefusal::WorkerBusy);return;}
+        auto service=worker.load(std::memory_order_acquire);
+        if(!delegated&&service&&service->InBackoff()){Refuse(RegionRefusal::Cooldown);return;}
+        if(!delegated&&(!service||!service->Idle())){Refuse(RegionRefusal::WorkerBusy);return;}
         bool free=false;if(!lease.compare_exchange_strong(free,true)){Refuse(RegionRefusal::LeaseBusy);return;}
         std::unique_ptr<Frame> frame;
         try{
@@ -281,16 +285,51 @@ Region::Region(void* c,const void* points,int mode,uintptr_t caller,bool permitt
                     // Publish their counters once at the region boundary.
                     if(size<4096){++f->smallCount;}
                     else if(!failed.load()&&!stopped.load()&&(workerHook!=nullptr||(service&&service->Idle()))){
-                        const auto beforeTimeouts=service?service->timeouts.load(std::memory_order_relaxed):0ULL;
-                        const auto begin=Ticks();
                         constexpr unsigned kLiveGpuBudgetUs=2000;
+                        const bool useDirectWorker=(workerHook==nullptr&&service!=nullptr);
+                        const auto beforeTimeouts=service?service->timeouts.load(std::memory_order_relaxed):0ULL;
+                        const auto beforeOverBudget=service?service->overBudgetRefusals.load(std::memory_order_relaxed):0ULL;
+                        const auto beforeCopyExceeded=service?service->copyBudgetExceeded.load(std::memory_order_relaxed):0ULL;
+                        const auto beforeBackoff=service?service->backoffRefusals.load(std::memory_order_relaxed):0ULL;
+                        const auto beforeCopied=service?service->copiedBytes.load(std::memory_order_relaxed):0ULL;
+                        const auto begin=Ticks();
+                        // P06: Worker::Try starts total-budget timing at entry before
+                        // job copy, pre-rejects over-budget large jobs to CPU fallback,
+                        // and applies adaptive timeout-rate backoff without changing
+                        // pixel output or undo semantics.
                         ok=workerHook
                             ? workerHook(&DefaultWorkerTryAdapter,service,&job,&result,kLiveGpuBudgetUs)
                             : service->Try(job,result,kLiveGpuBudgetUs);
                         f->computeTicks+=Ticks()-begin;
-                        if(ok){++f->gpu;f->gpuPixels+=size;consecutiveTimeouts.store(0);}
-                        else {if(service&&service->timeouts.load(std::memory_order_relaxed)>beforeTimeouts)++f->timeouts;else ++f->failures;
-                            if(consecutiveTimeouts.fetch_add(1)+1>=8){consecutiveTimeouts.store(0);cooldown.store(GetTickCount64()+150);}}
+                        if(service){
+                            const auto afterCopied=service->copiedBytes.load(std::memory_order_relaxed);
+                            if(afterCopied>=beforeCopied)f->copiedBytes+=(afterCopied-beforeCopied);
+                        }
+                        if(ok){
+                            ++f->gpu;f->gpuPixels+=size;
+                            consecutiveTimeouts.store(0,std::memory_order_relaxed);
+                            backoffLevel.store(0,std::memory_order_relaxed);
+                        }else{
+                            const bool wasOverBudget=service&&service->overBudgetRefusals.load(std::memory_order_relaxed)>beforeOverBudget;
+                            const bool wasCopyExceeded=service&&service->copyBudgetExceeded.load(std::memory_order_relaxed)>beforeCopyExceeded;
+                            const bool wasBackoff=service&&service->backoffRefusals.load(std::memory_order_relaxed)>beforeBackoff;
+                            const bool wasTimeout=service&&service->timeouts.load(std::memory_order_relaxed)>beforeTimeouts;
+                            if(wasOverBudget)++f->overBudget;
+                            else if(wasBackoff)++f->backoff;
+                            else if(wasCopyExceeded){++f->copyExceeded;++f->timeouts;}
+                            else if(wasTimeout)++f->timeouts;
+                            else ++f->failures;
+                            // Coordinate outer cooldown for delegated hook paths; direct
+                            // Worker paths already enforce adaptive backoff internally.
+                            if(!useDirectWorker&&!wasOverBudget&&!wasBackoff){
+                                if(consecutiveTimeouts.fetch_add(1,std::memory_order_relaxed)+1>=4u){
+                                    consecutiveTimeouts.store(0,std::memory_order_relaxed);
+                                    const unsigned lvl=(std::min)(backoffLevel.fetch_add(1,std::memory_order_relaxed),3u);
+                                    const ULONGLONG delayMs=(std::min<ULONGLONG>)(200ULL,25ULL<<lvl);
+                                    cooldown.store(GetTickCount64()+delayMs,std::memory_order_relaxed);
+                                }
+                            }
+                        }
                     }
                     else if(failed.load()||stopped.load())++f->unavailable;
                     else ++f->busy;
@@ -327,8 +366,8 @@ void Report(){LastError error;static std::mutex lock;std::lock_guard<std::mutex>
     auto count=regions.load(),stamp=count+flushes.load();for(auto& value:regionRefusals)stamp+=value.load();if(previous==stamp)return;previous=stamp;
     CspPlus::CspPlusHost::Logf("BrushGpuBatch","Brush GPU batch totals: ready=%d failed=%d regions=%llu rows=%llu pixels=%llu gpu_batches=%llu gpu_pixels=%llu cpu_batches=%llu small=%llu timeouts=%llu refused=%llu flushes=%llu verified_batches=%llu verified_pixels=%llu mismatch=%llu copy_us=%llu wait_us=%llu finish_us=%llu regions_over_5ms=%llu; no input replay",
         int(ready.load()),int(failed.load()),count,rows.load(),pixels.load(),gpuBatches.load(),gpuPixels.load(),cpuBatches.load(),smallBatches.load(),timeouts.load(),refusals.load(),flushes.load(),verifiedBatches.load(),verifiedPixels.load(),mismatches.load(),snapshotMicros.load(),waitMicros.load(),commitMicros.load(),slowRegions.load());
-    CspPlus::CspPlusHost::Logf("BrushGpuBatch","Brush GPU batch distribution/fallback: batches_0_127=%llu batches_128_511=%llu batches_512_1023=%llu batches_1024_4095=%llu batches_4096_8191=%llu batches_8192_16383=%llu batches_ge16384=%llu cpu_pixels=%llu worker_busy=%llu unavailable=%llu dispatch_failure=%llu rebased_batches=%llu scalar_fallback_batches=%llu reference_failures=%llu",
-        batchSizes[0].load(),batchSizes[1].load(),batchSizes[2].load(),batchSizes[3].load(),batchSizes[4].load(),batchSizes[5].load(),batchSizes[6].load(),cpuPixels.load(),busyBatches.load(),unavailableBatches.load(),dispatchFailures.load(),rebasedBatches.load(),scalarFallbackBatches.load(),referenceFailures.load());
+    CspPlus::CspPlusHost::Logf("BrushGpuBatch","Brush GPU batch distribution/fallback: batches_0_127=%llu batches_128_511=%llu batches_512_1023=%llu batches_1024_4095=%llu batches_4096_8191=%llu batches_8192_16383=%llu batches_ge16384=%llu cpu_pixels=%llu worker_busy=%llu unavailable=%llu dispatch_failure=%llu over_budget=%llu copy_budget_exceeded=%llu backoff=%llu copied_bytes=%llu rebased_batches=%llu scalar_fallback_batches=%llu reference_failures=%llu",
+        batchSizes[0].load(),batchSizes[1].load(),batchSizes[2].load(),batchSizes[3].load(),batchSizes[4].load(),batchSizes[5].load(),batchSizes[6].load(),cpuPixels.load(),busyBatches.load(),unavailableBatches.load(),dispatchFailures.load(),overBudgetBatches.load(),copyBudgetExceededBatches.load(),backoffBatches.load(),workerCopiedBytes.load(),rebasedBatches.load(),scalarFallbackBatches.load(),referenceFailures.load());
     std::string reasons;
     auto appendReason=[&](const char* prefix,const char* name,uint64_t value){
         if(!value)return;

@@ -7,8 +7,8 @@
     {
       "sha256": "7bc7853a7d059cf523db43dafbf533db8b2c8904f79eec1a4096093a3552dab7",
       "file": "7bc7853a7d059cf523db43dafbf533db8b2c8904f79eec1a4096093a3552dab7.json",
-      "fileSize": 156937,
-      "fileSha256": "484bbd3b4e259938604f0f2791c20bca9429d2b3a15e177aaf1f6cf9b99d3cf1",
+      "fileSize": 152033,
+      "fileSha256": "4545b4d2b168eb9235dacdb9da0dc458f6712d563fa6a972e3fe0ba8a1f378b5",
       "profileRevision": 5,
       "minPluginAbi": 2,
       "maxPluginAbi": 2,
@@ -28,8 +28,8 @@
     {
       "sha256": "4363ae9de259378fd1618da93ac90a7da4fcdbf6867b2dc52ded73c321ca33c0",
       "file": "4363ae9de259378fd1618da93ac90a7da4fcdbf6867b2dc52ded73c321ca33c0.json",
-      "fileSize": 156664,
-      "fileSha256": "e8e99c267ed3da1bad5dc00898fae3241a66005e4cd5976157f3ea1278bd8033",
+      "fileSize": 151768,
+      "fileSha256": "4a6e916d97db1e25c74b29e34fb57276f818554b2c653fa9e80042fa52564481",
       "profileRevision": 21,
       "minPluginAbi": 2,
       "maxPluginAbi": 2,
@@ -49,8 +49,8 @@
     {
       "sha256": "6a80a8ff77f1b58cfbab73af6b7b3319706e0a6cbbbc44e87f09845ff5a31946",
       "file": "6a80a8ff77f1b58cfbab73af6b7b3319706e0a6cbbbc44e87f09845ff5a31946.json",
-      "fileSize": 162311,
-      "fileSha256": "d80b7d6b3b5dc606edc97f50b1fb367718fb111055b081225e44df3ee0e00140",
+      "fileSize": 157231,
+      "fileSha256": "1fe7bbce21919e6375d3e12626a12f8368ffc3bf8088ef89f2092693bad08f2b",
       "profileRevision": 19,
       "minPluginAbi": 2,
       "maxPluginAbi": 2,
@@ -91,8 +91,8 @@
     {
       "sha256": "818f40a8ac56e0cb21ce4c1a58baa9c217f6ee4494ae15813ca61be23b5185ab",
       "file": "818f40a8ac56e0cb21ce4c1a58baa9c217f6ee4494ae15813ca61be23b5185ab.json",
-      "fileSize": 152360,
-      "fileSha256": "cfe44f48a9d27489409b24da760dec0e468f34609739a0e19cc2c0c6d81df411",
+      "fileSize": 147539,
+      "fileSha256": "6ec7436f45944bc37c43568803b5d8e1e86f3097d03eccd02183d157e9790d45",
       "profileRevision": 20,
       "minPluginAbi": 2,
       "maxPluginAbi": 2,

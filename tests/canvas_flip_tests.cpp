@@ -1,6 +1,6 @@
 #include "CanvasFlipMath.h"
 #include <algorithm>
-#include <cassert>
+#include "TestAssert.h"
 #include <cmath>
 #include <cstdio>
 #include <limits>
@@ -137,15 +137,15 @@ void TestWholeCanvasOffCenterZeroShift() {
     const auto cBefore = v.CanvasToWin({500, 700});
     const auto r1 = v.ApplySmartFlip(CanvasFlip::Axis::Horz, &cache, 1);
     const auto cAfterH = v.CanvasToWin({500, 700});
-    assert(r1.usedCanvasCenter);
-    assert(std::fabs(cAfterH.x - cBefore.x) < 1e-6 && std::fabs(cAfterH.y - cBefore.y) < 1e-6);
-    assert(v.offX == -260 && v.offY == 140);
+    CSPPLUS_REQUIRE(r1.usedCanvasCenter);
+    CSPPLUS_REQUIRE(std::fabs(cAfterH.x - cBefore.x) < 1e-6 && std::fabs(cAfterH.y - cBefore.y) < 1e-6);
+    CSPPLUS_REQUIRE(v.offX == -260 && v.offY == 140);
 
     const auto r2 = v.ApplySmartFlip(CanvasFlip::Axis::Vert, &cache, 2);
     const auto cAfterV = v.CanvasToWin({500, 700});
-    assert(r2.usedCanvasCenter);
-    assert(std::fabs(cAfterV.x - cBefore.x) < 1e-6 && std::fabs(cAfterV.y - cBefore.y) < 1e-6);
-    assert(v.offX == -260 && v.offY == 140);
+    CSPPLUS_REQUIRE(r2.usedCanvasCenter);
+    CSPPLUS_REQUIRE(std::fabs(cAfterV.x - cBefore.x) < 1e-6 && std::fabs(cAfterV.y - cBefore.y) < 1e-6);
+    CSPPLUS_REQUIRE(v.offX == -260 && v.offY == 140);
 }
 
 void TestLargerCanvasWithVisibleCenterStaysInPlace() {
@@ -153,11 +153,11 @@ void TestLargerCanvasWithVisibleCenterStaysInPlace() {
     SimView v{2000, 1500, 1600, 1000, 1.0, 1.0, 0.0, false, false, 400, 0};
     CanvasFlip::FlipCacheEntry cache{};
     const auto cBefore = v.CanvasToWin({1000, 750});
-    assert(cBefore.x > 1000.0 && cBefore.x < 1600.0);
+    CSPPLUS_REQUIRE(cBefore.x > 1000.0 && cBefore.x < 1600.0);
     const auto r1 = v.ApplySmartFlip(CanvasFlip::Axis::Horz, &cache, 1);
     const auto cAfter = v.CanvasToWin({1000, 750});
-    assert(r1.usedCanvasCenter);
-    assert(std::fabs(cAfter.x - cBefore.x) < 1e-6 && std::fabs(cAfter.y - cBefore.y) < 1e-6);
+    CSPPLUS_REQUIRE(r1.usedCanvasCenter);
+    CSPPLUS_REQUIRE(std::fabs(cAfter.x - cBefore.x) < 1e-6 && std::fabs(cAfter.y - cBefore.y) < 1e-6);
 }
 
 void TestZoomedInCornerKeepsDetailCentered() {
@@ -169,13 +169,13 @@ void TestZoomedInCornerKeepsDetailCentered() {
     const auto eyeBefore = v.CanvasToWin(eyeCanvas);
     const auto r1 = v.ApplySmartFlip(CanvasFlip::Axis::Horz, &cache, 1);
     const auto eyeAfter = v.CanvasToWin(eyeCanvas);
-    assert(!r1.usedCanvasCenter);
+    CSPPLUS_REQUIRE(!r1.usedCanvasCenter);
     // The eye stays right at the viewport center instead of flying off-screen!
-    assert(std::fabs(eyeAfter.x - eyeBefore.x) <= 1.0 && std::fabs(eyeAfter.y - eyeBefore.y) <= 1.0);
+    CSPPLUS_REQUIRE(std::fabs(eyeAfter.x - eyeBefore.x) <= 1.0 && std::fabs(eyeAfter.y - eyeBefore.y) <= 1.0);
     // Double-flip returns to exact original scroll offset!
     const auto r2 = v.ApplySmartFlip(CanvasFlip::Axis::Horz, &cache, 2);
-    assert(!r2.usedCanvasCenter && r2.reusedFromCache);
-    assert(v.offX == 3000 && v.offY == 4800);
+    CSPPLUS_REQUIRE(!r2.usedCanvasCenter && r2.reusedFromCache);
+    CSPPLUS_REQUIRE(v.offX == 3000 && v.offY == 4800);
 }
 
 void TestWebtoonPerAxisIndependence() {
@@ -184,25 +184,25 @@ void TestWebtoonPerAxisIndependence() {
     CanvasFlip::FlipCacheEntry cache{};
     // Horz flip: width 800 <= 1600 -> uses canvas center X (0px shift!).
     const auto rh = v.ApplySmartFlip(CanvasFlip::Axis::Horz, &cache, 1);
-    assert(rh.usedCanvasCenter);
-    assert(v.offX == -200 && v.offY == -8000);
+    CSPPLUS_REQUIRE(rh.usedCanvasCenter);
+    CSPPLUS_REQUIRE(v.offX == -200 && v.offY == -8000);
     // Vert flip: height 20000 > 1000 and center is 8000px off-screen -> uses viewport center Y (keeps current panel!).
     const auto panelBefore = v.WinToCanvas({800.5, 500.5});
     const auto rv = v.ApplySmartFlip(CanvasFlip::Axis::Vert, &cache, 2);
     const auto panelAfter = v.CanvasToWin(panelBefore);
-    assert(!rv.usedCanvasCenter);
-    assert(std::fabs(panelAfter.y - 500.5) <= 1.0);
+    CSPPLUS_REQUIRE(!rv.usedCanvasCenter);
+    CSPPLUS_REQUIRE(std::fabs(panelAfter.y - 500.5) <= 1.0);
 }
 
 void TestCacheInvalidatesAfterUserPan() {
     SimView v{4000, 6000, 1600, 1000, 1.0, 2.0, 0.0, false, false, 3000, 4800};
     CanvasFlip::FlipCacheEntry cache{};
     const auto r1 = v.ApplySmartFlip(CanvasFlip::Axis::Horz, &cache, 1);
-    assert(!r1.usedCanvasCenter && !r1.reusedFromCache);
+    CSPPLUS_REQUIRE(!r1.usedCanvasCenter && !r1.reusedFromCache);
     // User pans 100px horizontally; next flip must NOT reuse stale cache!
     v.offX += 100;
     const auto r2 = v.ApplySmartFlip(CanvasFlip::Axis::Horz, &cache, 2);
-    assert(!r2.reusedFromCache);
+    CSPPLUS_REQUIRE(!r2.reusedFromCache);
 }
 
 void TestDegenerateInputsSafeFallback() {
@@ -210,28 +210,28 @@ void TestDegenerateInputsSafeFallback() {
     const auto r1 = CanvasFlip::ComputeSmartPivot(
         CanvasFlip::Axis::None, 1, 1000, 1000, {0, 0, 1600, 1000},
         {0, 0}, {1000, 0}, {0, 1000}, fallback, nullptr, 1);
-    assert(r1.pivotCanvas.x == fallback.x && r1.pivotCanvas.y == fallback.y);
+    CSPPLUS_REQUIRE(r1.pivotCanvas.x == fallback.x && r1.pivotCanvas.y == fallback.y);
 
     const auto r2 = CanvasFlip::ComputeSmartPivot(
         CanvasFlip::Axis::Horz, 1, 0, 1000, {0, 0, 1600, 1000},
         {0, 0}, {1000, 0}, {0, 1000}, fallback, nullptr, 2);
-    assert(r2.pivotCanvas.x == fallback.x && r2.pivotCanvas.y == fallback.y);
+    CSPPLUS_REQUIRE(r2.pivotCanvas.x == fallback.x && r2.pivotCanvas.y == fallback.y);
 
     const auto r3 = CanvasFlip::ComputeSmartPivot(
         CanvasFlip::Axis::Horz, 1, 1000, 1000, {0, 0, 0, 1000},
         {0, 0}, {1000, 0}, {0, 1000}, fallback, nullptr, 3);
-    assert(r3.pivotCanvas.x == fallback.x && r3.pivotCanvas.y == fallback.y);
+    CSPPLUS_REQUIRE(r3.pivotCanvas.x == fallback.x && r3.pivotCanvas.y == fallback.y);
 
     const auto r4 = CanvasFlip::ComputeSmartPivot(
         CanvasFlip::Axis::Horz, 1, 1000, 1000, {0, 0, 1600, 1000},
         {0, 0}, {0, 0}, {0, 0}, fallback, nullptr, 4);
-    assert(r4.pivotCanvas.x == fallback.x && r4.pivotCanvas.y == fallback.y);
+    CSPPLUS_REQUIRE(r4.pivotCanvas.x == fallback.x && r4.pivotCanvas.y == fallback.y);
 
     const double qnan = std::numeric_limits<double>::quiet_NaN();
     const auto r5 = CanvasFlip::ComputeSmartPivot(
         CanvasFlip::Axis::Vert, 1, 1000, 1000, {0, 0, 1600, 1000},
         {qnan, 0}, {1000, 0}, {0, 1000}, fallback, nullptr, 5);
-    assert(r5.pivotCanvas.x == fallback.x && r5.pivotCanvas.y == fallback.y);
+    CSPPLUS_REQUIRE(r5.pivotCanvas.x == fallback.x && r5.pivotCanvas.y == fallback.y);
 }
 
 void TestRandomizedAndBoundaryInvolution() {
@@ -277,13 +277,13 @@ void TestRandomizedAndBoundaryInvolution() {
         if (r1.usedCanvasCenter) {
             const double shift = std::hypot(cAfter.x - cBefore.x, cAfter.y - cBefore.y);
             maxCenterShift = (std::max)(maxCenterShift, shift);
-            assert(shift < 1e-6);
+            CSPPLUS_REQUIRE(shift < 1e-6);
         }
         const auto r2 = v.ApplySmartFlip(axis, &cache, ++stamp);
-        assert(r1.usedCanvasCenter == r2.usedCanvasCenter);
+        CSPPLUS_REQUIRE(r1.usedCanvasCenter == r2.usedCanvasCenter);
         const int rtErr = (std::max)(std::abs(v.offX - origOffX), std::abs(v.offY - origOffY));
         maxRoundtripErr = (std::max)(maxRoundtripErr, rtErr);
-        assert(rtErr == 0);
+        CSPPLUS_REQUIRE(rtErr == 0);
     }
     printf("PASS canvas_flip_tests: 6000 randomized+boundary involution cases, max_center_shift=%.6fpx, max_roundtrip_err=%dpx\n",
            maxCenterShift, maxRoundtripErr);
@@ -295,32 +295,32 @@ void TestScrollOffsetPackAndSnapshot() {
         for (int32_t y : vals) {
             const uint64_t packed = CanvasFlip::PackScrollOffset(x, y);
             const auto unpacked = CanvasFlip::UnpackScrollOffset(packed);
-            assert(unpacked.x == x && unpacked.y == y);
+            CSPPLUS_REQUIRE(unpacked.x == x && unpacked.y == y);
         }
     }
 
     CanvasFlip::WholeCanvasSnapshot snap{};
-    assert(!snap.active && snap.count == 0);
-    assert(!snap.Record(0, CanvasFlip::PackScrollOffset(10, 20)));
-    assert(!snap.active);
+    CSPPLUS_REQUIRE(!snap.active && snap.count == 0);
+    { const bool _csp_ok = static_cast<bool>(!snap.Record(0, CanvasFlip::PackScrollOffset(10, 20))); CSPPLUS_REQUIRE_MSG(_csp_ok, "!snap.Record(0, CanvasFlip::PackScrollOffset(10, 20))"); }
+    CSPPLUS_REQUIRE(!snap.active);
 
-    assert(snap.Record(0x1001, CanvasFlip::PackScrollOffset(-183, -76)));
-    assert(snap.Record(0x2002, CanvasFlip::PackScrollOffset(320, -145)));
+    { const bool _csp_ok = static_cast<bool>(snap.Record(0x1001, CanvasFlip::PackScrollOffset(-183, -76))); CSPPLUS_REQUIRE_MSG(_csp_ok, "snap.Record(0x1001, CanvasFlip::PackScrollOffset(-183, -76))"); }
+    { const bool _csp_ok = static_cast<bool>(snap.Record(0x2002, CanvasFlip::PackScrollOffset(320, -145))); CSPPLUS_REQUIRE_MSG(_csp_ok, "snap.Record(0x2002, CanvasFlip::PackScrollOffset(320, -145))"); }
     // Duplicate viewKey overwrites instead of consuming a new slot.
-    assert(snap.Record(0x1001, CanvasFlip::PackScrollOffset(-200, -80)));
-    assert(snap.active && snap.count == 2);
+    { const bool _csp_ok = static_cast<bool>(snap.Record(0x1001, CanvasFlip::PackScrollOffset(-200, -80))); CSPPLUS_REQUIRE_MSG(_csp_ok, "snap.Record(0x1001, CanvasFlip::PackScrollOffset(-200, -80))"); }
+    CSPPLUS_REQUIRE(snap.active && snap.count == 2);
 
     const auto* mainView = snap.Find(0x1001);
     const auto* secView = snap.Find(0x2002);
-    assert(mainView != nullptr && secView != nullptr);
-    assert(snap.Find(0x9999) == nullptr);
+    CSPPLUS_REQUIRE(mainView != nullptr && secView != nullptr);
+    CSPPLUS_REQUIRE(snap.Find(0x9999) == nullptr);
     const auto mainOff = CanvasFlip::UnpackScrollOffset(mainView->savedPackedOffset);
     const auto secOff = CanvasFlip::UnpackScrollOffset(secView->savedPackedOffset);
-    assert(mainOff.x == -200 && mainOff.y == -80);
-    assert(secOff.x == 320 && secOff.y == -145);
+    CSPPLUS_REQUIRE(mainOff.x == -200 && mainOff.y == -80);
+    CSPPLUS_REQUIRE(secOff.x == 320 && secOff.y == -145);
 
     snap.Clear();
-    assert(!snap.active && snap.count == 0 && snap.Find(0x1001) == nullptr);
+    CSPPLUS_REQUIRE(!snap.active && snap.count == 0 && snap.Find(0x1001) == nullptr);
 }
 
 void TestWholeCanvasPipelineAndLiveToggle() {
@@ -393,26 +393,26 @@ void TestWholeCanvasPipelineAndLiveToggle() {
 
     // Enabled: Flip Horz / Vert preserves exact scrollOffset on both views even with stale flag40.
     runWholeCanvasOp(mainV, secV, false, true);
-    assert(mainV.offX == -183 && mainV.offY == -76 && mainV.propResetScroll == 0);
-    assert(secV.offX == 240 && secV.offY == 115 && secV.propResetScroll == 0);
+    CSPPLUS_REQUIRE(mainV.offX == -183 && mainV.offY == -76 && mainV.propResetScroll == 0);
+    CSPPLUS_REQUIRE(secV.offX == 240 && secV.offY == 115 && secV.propResetScroll == 0);
 
     // Enabled: Rotate 90 (W/H swap) preserves exact scrollOffset with zero drift.
     runWholeCanvasOp(mainV, secV, true, true);
-    assert(mainV.W == 1200 && mainV.H == 1600);
-    assert(mainV.offX == -183 && mainV.offY == -76);
-    assert(secV.offX == 240 && secV.offY == 115);
+    CSPPLUS_REQUIRE(mainV.W == 1200 && mainV.H == 1600);
+    CSPPLUS_REQUIRE(mainV.offX == -183 && mainV.offY == -76);
+    CSPPLUS_REQUIRE(secV.offX == 240 && secV.offY == 115);
 
     // Live toggle OFF (no restart): vanilla CSP snaps both views to (0, 0) immediately!
     runWholeCanvasOp(mainV, secV, false, false);
-    assert(mainV.offX == 0 && mainV.offY == 0 && mainV.propResetScroll == 1);
-    assert(secV.offX == 0 && secV.offY == 0 && secV.propResetScroll == 1);
+    CSPPLUS_REQUIRE(mainV.offX == 0 && mainV.offY == 0 && mainV.propResetScroll == 1);
+    CSPPLUS_REQUIRE(secV.offX == 0 && secV.offY == 0 && secV.propResetScroll == 1);
 
     // Live toggle back ON (no restart): after panning again, stays strictly in place!
     mainV.offX = -310; mainV.offY = 95;
     secV.offX = 88; secV.offY = -120;
     runWholeCanvasOp(mainV, secV, false, true);
-    assert(mainV.offX == -310 && mainV.offY == 95);
-    assert(secV.offX == 88 && secV.offY == -120);
+    CSPPLUS_REQUIRE(mainV.offX == -310 && mainV.offY == 95);
+    CSPPLUS_REQUIRE(secV.offX == 88 && secV.offY == -120);
 
     printf("PASS canvas_flip_tests: WholeCanvas scroll preservation, Rotate90 W/H swap, stale flag40 & live ON/OFF toggle verified\n");
 }
@@ -422,14 +422,14 @@ void TestBrushCenterCursorMappingAndTransforms() {
     {
         CanvasFlip::Point2d local{};
         // 1:1 physical pixels on secondary left monitor [-1920..0)
-        assert(CanvasFlip::MapScreenCursorToViewLocal({0, 0, 1000, 800}, {-1500, 100, -500, 900}, -1400, 200, local));
-        assert(std::fabs(local.x - 100.5) < 1e-6 && std::fabs(local.y - 100.5) < 1e-6);
+        CSPPLUS_REQUIRE(CanvasFlip::MapScreenCursorToViewLocal({0, 0, 1000, 800}, {-1500, 100, -500, 900}, -1400, 200, local));
+        CSPPLUS_REQUIRE(std::fabs(local.x - 100.5) < 1e-6 && std::fabs(local.y - 100.5) < 1e-6);
         // Outside screen rect (e.g. clicking menu bar above canvas) -> false!
-        assert(!CanvasFlip::MapScreenCursorToViewLocal({0, 0, 1000, 800}, {100, 100, 1100, 900}, 200, 50, local));
-        assert(!CanvasFlip::MapScreenCursorToViewLocal({0, 0, 1000, 800}, {100, 100, 1100, 900}, 1100, 200, local));
+        CSPPLUS_REQUIRE(!CanvasFlip::MapScreenCursorToViewLocal({0, 0, 1000, 800}, {100, 100, 1100, 900}, 200, 50, local));
+        CSPPLUS_REQUIRE(!CanvasFlip::MapScreenCursorToViewLocal({0, 0, 1000, 800}, {100, 100, 1100, 900}, 1100, 200, local));
         // Scaled ratio (e.g. 800x600 local over 1000x750 screen = 125% DPI)
-        assert(CanvasFlip::MapScreenCursorToViewLocal({0, 0, 800, 600}, {200, 100, 1200, 850}, 700, 475, local));
-        assert(std::fabs(local.x - 400.4) < 1e-6 && std::fabs(local.y - 300.4) < 1e-6);
+        CSPPLUS_REQUIRE(CanvasFlip::MapScreenCursorToViewLocal({0, 0, 800, 600}, {200, 100, 1200, 850}, 700, 475, local));
+        CSPPLUS_REQUIRE(std::fabs(local.x - 400.4) < 1e-6 && std::fabs(local.y - 300.4) < 1e-6);
     }
 
     // 2. TransformCanvasPoint algebraic identities across all 5 Edit -> Rotate/Flip Canvas modes.
@@ -438,27 +438,27 @@ void TestBrushCenterCursorMappingAndTransforms() {
         const CanvasFlip::Point2d p{235.5, 612.25};
         CanvasFlip::Point2d q{}, r{};
         // Flip H twice == identity
-        assert(CanvasFlip::TransformCanvasPoint(p, W, H, 3, q) && CanvasFlip::TransformCanvasPoint(q, W, H, 3, r));
-        assert(std::fabs(r.x - p.x) < 1e-9 && std::fabs(r.y - p.y) < 1e-9);
+        CSPPLUS_REQUIRE(CanvasFlip::TransformCanvasPoint(p, W, H, 3, q) && CanvasFlip::TransformCanvasPoint(q, W, H, 3, r));
+        CSPPLUS_REQUIRE(std::fabs(r.x - p.x) < 1e-9 && std::fabs(r.y - p.y) < 1e-9);
         // Flip V twice == identity
-        assert(CanvasFlip::TransformCanvasPoint(p, W, H, 4, q) && CanvasFlip::TransformCanvasPoint(q, W, H, 4, r));
-        assert(std::fabs(r.x - p.x) < 1e-9 && std::fabs(r.y - p.y) < 1e-9);
+        CSPPLUS_REQUIRE(CanvasFlip::TransformCanvasPoint(p, W, H, 4, q) && CanvasFlip::TransformCanvasPoint(q, W, H, 4, r));
+        CSPPLUS_REQUIRE(std::fabs(r.x - p.x) < 1e-9 && std::fabs(r.y - p.y) < 1e-9);
         // Rot 180 twice == identity
-        assert(CanvasFlip::TransformCanvasPoint(p, W, H, 1, q) && CanvasFlip::TransformCanvasPoint(q, W, H, 1, r));
-        assert(std::fabs(r.x - p.x) < 1e-9 && std::fabs(r.y - p.y) < 1e-9);
+        CSPPLUS_REQUIRE(CanvasFlip::TransformCanvasPoint(p, W, H, 1, q) && CanvasFlip::TransformCanvasPoint(q, W, H, 1, r));
+        CSPPLUS_REQUIRE(std::fabs(r.x - p.x) < 1e-9 && std::fabs(r.y - p.y) < 1e-9);
         // CW 90 (W,H -> H,W) followed by CCW 90 (H,W -> W,H) == identity
-        assert(CanvasFlip::TransformCanvasPoint(p, W, H, 0, q) && CanvasFlip::TransformCanvasPoint(q, H, W, 2, r));
-        assert(std::fabs(r.x - p.x) < 1e-9 && std::fabs(r.y - p.y) < 1e-9);
+        CSPPLUS_REQUIRE(CanvasFlip::TransformCanvasPoint(p, W, H, 0, q) && CanvasFlip::TransformCanvasPoint(q, H, W, 2, r));
+        CSPPLUS_REQUIRE(std::fabs(r.x - p.x) < 1e-9 && std::fabs(r.y - p.y) < 1e-9);
         // 4x CW 90 == identity
         CanvasFlip::Point2d cur = p;
         double cw = W, ch = H;
         for (int k = 0; k < 4; ++k) {
-            assert(CanvasFlip::TransformCanvasPoint(cur, cw, ch, 0, q));
+            CSPPLUS_REQUIRE(CanvasFlip::TransformCanvasPoint(cur, cw, ch, 0, q));
             cur = q;
             std::swap(cw, ch);
         }
-        assert(std::fabs(cur.x - p.x) < 1e-9 && std::fabs(cur.y - p.y) < 1e-9);
-        assert(!CanvasFlip::TransformCanvasPoint(p, W, H, 99, q));
+        CSPPLUS_REQUIRE(std::fabs(cur.x - p.x) < 1e-9 && std::fabs(cur.y - p.y) < 1e-9);
+        CSPPLUS_REQUIRE(!CanvasFlip::TransformCanvasPoint(p, W, H, 99, q));
     }
 
     // 3. 3000-case randomized Brush-Center View Flip (including stale flag40 & exact double-flip involution!)
@@ -508,7 +508,7 @@ void TestBrushCenterCursorMappingAndTransforms() {
                     axis, 0x5678, v.W, v.H, rc, p00, pW0, p0H,
                     cursorWin, brushCanvas, nativePivot, &cache, ++stamp);
                 if (res.nextState.valid) cache = res.nextState;
-                assert(res.usedBrushCursor && !res.usedCanvasCenter);
+                CSPPLUS_REQUIRE(res.usedBrushCursor && !res.usedCanvasCenter);
 
                 const auto oldWin = v.CanvasToWin(res.pivotCanvas);
                 const int oldScrX = simulateStaleFlag40 ? CspFloor(v.vw * v.dpi * 0.5) : CspFloor(oldWin.x * v.dpi);
@@ -540,21 +540,21 @@ void TestBrushCenterCursorMappingAndTransforms() {
             const double pinErr = std::hypot(brushAfterWin.x - cursorWin.x, brushAfterWin.y - cursorWin.y);
             maxPinErr = (std::max)(maxPinErr, pinErr);
             // At 1px physical scroll resolution, error is strictly <= 1.0 / dpi (<= 1.0 logical px)!
-            assert(pinErr <= 1.01);
+            CSPPLUS_REQUIRE(pinErr <= 1.01);
             // Verify canvas center reflected across the brush-tip axis (canvas position shifts freely!).
             const double expectedCenterX = (axis == CanvasFlip::Axis::Horz)
                 ? (2.0 * cursorWin.x - centerBefore.x) : centerBefore.x;
             const double expectedCenterY = (axis == CanvasFlip::Axis::Vert)
                 ? (2.0 * cursorWin.y - centerBefore.y) : centerBefore.y;
-            assert(std::fabs(centerAfter.x - expectedCenterX) <= 1.5);
-            assert(std::fabs(centerAfter.y - expectedCenterY) <= 1.5);
+            CSPPLUS_REQUIRE(std::fabs(centerAfter.x - expectedCenterX) <= 1.5);
+            CSPPLUS_REQUIRE(std::fabs(centerAfter.y - expectedCenterY) <= 1.5);
 
             // Second flip without moving brush -> cache hit & exact 0px round-trip!
             const auto r2 = doBrushFlip(staleFlag40);
-            assert(r2.usedBrushCursor && r2.reusedFromCache);
+            CSPPLUS_REQUIRE(r2.usedBrushCursor && r2.reusedFromCache);
             const int rtErr = (std::max)(std::abs(v.offX - origOffX), std::abs(v.offY - origOffY));
             maxRtErr = (std::max)(maxRtErr, rtErr);
-            assert(rtErr <= 1);
+            CSPPLUS_REQUIRE(rtErr <= 1);
             (void)r1;
         }
         printf("PASS brush-center view flip: 3000 randomized cases (incl. stale flag40), max_pin_err=%.4fpx, max_roundtrip_err=%dpx\n",
@@ -571,10 +571,10 @@ void TestBrushCenterCursorMappingAndTransforms() {
             const double postW = (mode == 0 || mode == 2) ? v.H : v.W;
             const double postH = (mode == 0 || mode == 2) ? v.W : v.H;
             double preW = 0.0, preH = 0.0;
-            assert(CanvasFlip::PreTransformCanvasDimensions(postW, postH, mode, preW, preH));
-            assert(std::fabs(preW - v.W) < 1e-9 && std::fabs(preH - v.H) < 1e-9);
+            CSPPLUS_REQUIRE(CanvasFlip::PreTransformCanvasDimensions(postW, postH, mode, preW, preH));
+            CSPPLUS_REQUIRE(std::fabs(preW - v.W) < 1e-9 && std::fabs(preH - v.H) < 1e-9);
             CanvasFlip::Point2d afterCanvas{};
-            assert(CanvasFlip::TransformCanvasPoint(beforeCanvas, preW, preH, mode, afterCanvas));
+            CSPPLUS_REQUIRE(CanvasFlip::TransformCanvasPoint(beforeCanvas, preW, preH, mode, afterCanvas));
             if (mode == 0 || mode == 2) std::swap(v.W, v.H);
             const auto actualWin = v.CanvasToWin(afterCanvas);
             const auto fixedOff = CanvasFlip::ComputeScrollAdjustment({v.offX, v.offY}, actualWin, cursorWin, v.dpi);
@@ -582,7 +582,7 @@ void TestBrushCenterCursorMappingAndTransforms() {
             v.offY = fixedOff.y;
             const auto pinnedWin = v.CanvasToWin(afterCanvas);
             const double err = std::hypot(pinnedWin.x - cursorWin.x, pinnedWin.y - cursorWin.y);
-            assert(err <= 1.0);
+            CSPPLUS_REQUIRE(err <= 1.0);
         }
 
         // Small canvas fitting inside viewport: flipping H/V around off-center brush MUST move the canvas
@@ -593,27 +593,27 @@ void TestBrushCenterCursorMappingAndTransforms() {
             const auto center0 = v.CanvasToWin({300, 200});
             const auto pBefore = v.WinToCanvas(cursorWin);
             CanvasFlip::Point2d pAfter{};
-            assert(CanvasFlip::TransformCanvasPoint(pBefore, v.W, v.H, 3, pAfter));
+            CSPPLUS_REQUIRE(CanvasFlip::TransformCanvasPoint(pBefore, v.W, v.H, 3, pAfter));
             const auto actual1 = v.CanvasToWin(pAfter);
             const auto adj1 = CanvasFlip::ComputeScrollAdjustment({v.offX, v.offY}, actual1, cursorWin, v.dpi);
             v.offX = adj1.x;
             v.offY = adj1.y;
             const auto center1 = v.CanvasToWin({300, 200});
             const auto pinned1 = v.CanvasToWin(pAfter);
-            assert(std::fabs(pinned1.x - cursorWin.x) <= 0.6 && std::fabs(pinned1.y - cursorWin.y) <= 0.6);
+            CSPPLUS_REQUIRE(std::fabs(pinned1.x - cursorWin.x) <= 0.6 && std::fabs(pinned1.y - cursorWin.y) <= 0.6);
             // Canvas center must have shifted right by ~441px (mirrored across x = 1020.5)!
-            assert(std::fabs(center1.x - (2.0 * cursorWin.x - center0.x)) <= 1.0);
-            assert(std::abs(v.offX) >= 440);
+            CSPPLUS_REQUIRE(std::fabs(center1.x - (2.0 * cursorWin.x - center0.x)) <= 1.0);
+            CSPPLUS_REQUIRE(std::abs(v.offX) >= 440);
 
             // Second Flip H at the same brush position returns canvas to exact original position (0, 0)!
             const auto pBefore2 = v.WinToCanvas(cursorWin);
             CanvasFlip::Point2d pAfter2{};
-            assert(CanvasFlip::TransformCanvasPoint(pBefore2, v.W, v.H, 3, pAfter2));
+            CSPPLUS_REQUIRE(CanvasFlip::TransformCanvasPoint(pBefore2, v.W, v.H, 3, pAfter2));
             const auto actual2 = v.CanvasToWin(pAfter2);
             const auto adj2 = CanvasFlip::ComputeScrollAdjustment({v.offX, v.offY}, actual2, cursorWin, v.dpi);
             v.offX = adj2.x;
             v.offY = adj2.y;
-            assert(v.offX == 0 && v.offY == 0);
+            CSPPLUS_REQUIRE(v.offX == 0 && v.offY == 0);
         }
 
         // 5. PendingEditFlipTracker: deferred async WholeCanvasTransformed, multi-window, cancel on Undo, expiry.
@@ -622,33 +622,33 @@ void TestBrushCenterCursorMappingAndTransforms() {
             int m = -1;
             bool hc = false;
             int32_t sx = 0, sy = 0;
-            assert(!tr.TryConsumeForContainer(0xA001, 1000, m, hc, sx, sy));
+            { const bool _csp_ok = static_cast<bool>(!tr.TryConsumeForContainer(0xA001, 1000, m, hc, sx, sy)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!tr.TryConsumeForContainer(0xA001, 1000, m, hc, sx, sy)"); }
 
             // EditRotateFlipCanvas starts (captures cursor at trigger time), finishes with ret==0,
             // then deferred notification fires 12ms later for Window 1 and Window 2 of same document!
             tr.Begin(3, true, 912, 478);
             tr.End(true, 5000);
-            assert(tr.TryConsumeForContainer(0xA001, 5012, m, hc, sx, sy));
-            assert(m == 3 && hc && sx == 912 && sy == 478);
+            { const bool _csp_ok = static_cast<bool>(tr.TryConsumeForContainer(0xA001, 5012, m, hc, sx, sy)); CSPPLUS_REQUIRE_MSG(_csp_ok, "tr.TryConsumeForContainer(0xA001, 5012, m, hc, sx, sy)"); }
+            CSPPLUS_REQUIRE(m == 3 && hc && sx == 912 && sy == 478);
             // Duplicate notification on same container is ignored:
-            assert(!tr.TryConsumeForContainer(0xA001, 5015, m, hc, sx, sy));
+            { const bool _csp_ok = static_cast<bool>(!tr.TryConsumeForContainer(0xA001, 5015, m, hc, sx, sy)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!tr.TryConsumeForContainer(0xA001, 5015, m, hc, sx, sy)"); }
             // Second window of same document still claims the pending edit flip:
-            assert(tr.TryConsumeForContainer(0xA002, 5016, m, hc, sx, sy));
-            assert(m == 3 && hc && sx == 912 && sy == 478);
+            { const bool _csp_ok = static_cast<bool>(tr.TryConsumeForContainer(0xA002, 5016, m, hc, sx, sy)); CSPPLUS_REQUIRE_MSG(_csp_ok, "tr.TryConsumeForContainer(0xA002, 5016, m, hc, sx, sy)"); }
+            CSPPLUS_REQUIRE(m == 3 && hc && sx == 912 && sy == 478);
 
             // Undo right after Edit Flip cancels pending state immediately!
             tr.Cancel();
-            assert(!tr.TryConsumeForContainer(0xA003, 5020, m, hc, sx, sy));
+            { const bool _csp_ok = static_cast<bool>(!tr.TryConsumeForContainer(0xA003, 5020, m, hc, sx, sy)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!tr.TryConsumeForContainer(0xA003, 5020, m, hc, sx, sy)"); }
 
             // Failed/cancelled EditRotateFlipCanvas (ret != 0) clears immediately!
             tr.Begin(4, true, 500, 300);
             tr.End(false, 6000);
-            assert(!tr.TryConsumeForContainer(0xA001, 6005, m, hc, sx, sy));
+            { const bool _csp_ok = static_cast<bool>(!tr.TryConsumeForContainer(0xA001, 6005, m, hc, sx, sy)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!tr.TryConsumeForContainer(0xA001, 6005, m, hc, sx, sy)"); }
 
             // Post-completion expiry (> 2000ms) rejects stale pending state!
             tr.Begin(3, true, 640, 360);
             tr.End(true, 10000);
-            assert(!tr.TryConsumeForContainer(0xA001, 12500, m, hc, sx, sy));
+            { const bool _csp_ok = static_cast<bool>(!tr.TryConsumeForContainer(0xA001, 12500, m, hc, sx, sy)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!tr.TryConsumeForContainer(0xA001, 12500, m, hc, sx, sy)"); }
         }
 
         printf("PASS brush-center Edit->Rotate/Flip Canvas: all 5 modes, off-center canvas shift, double-flip round-trip & deferred PendingEditFlipTracker verified\n");
@@ -662,30 +662,30 @@ void TestShortcutHoldThrottle() {
         std::vector<uint64_t> flips;
         // Initial press at t=1000ms
         bool rep0 = th.OnKeyDown(0x48, 0, false, 1);
-        assert(!rep0);
-        assert(th.ShouldAllowShortcutFlip(0x48, 0, rep0, 1000));
+        CSPPLUS_REQUIRE(!rep0);
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowShortcutFlip(0x48, 0, rep0, 1000)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowShortcutFlip(0x48, 0, rep0, 1000)"); }
         flips.push_back(1000);
 
         // OS key-repeat after 450ms delay, then every 33ms up to t=5500ms
         for (uint64_t t = 1450; t <= 5500; t += 33) {
             bool rep = th.OnKeyDown(0x48, 0, true, 2);
-            assert(rep);
+            CSPPLUS_REQUIRE(rep);
             if (th.ShouldAllowShortcutFlip(0x48, 0, rep, t)) {
                 flips.push_back(t);
             }
         }
         // Must have fired at ~1000, ~2011, ~3034, ~4024, ~5047 -> exactly 5 flips in 4.5s!
-        assert(flips.size() == 5);
+        CSPPLUS_REQUIRE(flips.size() == 5);
         for (size_t i = 1; i < flips.size(); ++i) {
-            assert(flips[i] - flips[i - 1] >= 1000);
-            assert(flips[i] - flips[i - 1] < 1034);
+            CSPPLUS_REQUIRE(flips[i] - flips[i - 1] >= 1000);
+            CSPPLUS_REQUIRE(flips[i] - flips[i - 1] < 1034);
         }
         // Release key -> immediately resets hold state!
         th.OnKeyUp(0x48, 0);
         // Deliberate fresh press 120ms later -> allowed immediately!
         bool repAfterUp = th.OnKeyDown(0x48, 0, false, 1);
-        assert(!repAfterUp);
-        assert(th.ShouldAllowShortcutFlip(0x48, 0, repAfterUp, 5620));
+        CSPPLUS_REQUIRE(!repAfterUp);
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowShortcutFlip(0x48, 0, repAfterUp, 5620)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowShortcutFlip(0x48, 0, repAfterUp, 5620)"); }
     }
 
     // 2. Rapid deliberate taps (press + release every 150ms) -> 100% allowed, zero drops!
@@ -694,8 +694,8 @@ void TestShortcutHoldThrottle() {
         for (uint64_t i = 0; i < 10; ++i) {
             const uint64_t tDown = 1000 + i * 150;
             bool rep = th.OnKeyDown(0x48, 0, false, 1);
-            assert(!rep);
-            assert(th.ShouldAllowShortcutFlip(0x48, 0, rep, tDown));
+            CSPPLUS_REQUIRE(!rep);
+            { const bool _csp_ok = static_cast<bool>(th.ShouldAllowShortcutFlip(0x48, 0, rep, tDown)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowShortcutFlip(0x48, 0, rep, tDown)"); }
             th.OnKeyUp(0x48, 0);
         }
     }
@@ -705,15 +705,15 @@ void TestShortcutHoldThrottle() {
     {
         CanvasFlip::ShortcutHoldThrottle th{};
         bool r0 = th.OnKeyDown(0x50, 0, false, 1);
-        assert(!r0);
-        assert(th.ShouldAllowShortcutFlip(0x50, 0, r0, 2000));
+        CSPPLUS_REQUIRE(!r0);
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowShortcutFlip(0x50, 0, r0, 2000)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowShortcutFlip(0x50, 0, r0, 2000)"); }
         int allowed = 1;
         for (uint64_t t = 2050; t <= 4500; t += 50) {
             bool r = th.OnKeyDown(0x50, 0, false, 1);
-            assert(r); // Detected via held[] table even without KF_REPEAT!
+            CSPPLUS_REQUIRE(r); // Detected via held[] table even without KF_REPEAT!
             if (th.ShouldAllowShortcutFlip(0x50, 0, r, t)) ++allowed;
         }
-        assert(allowed == 3); // t=2000, 3000, 4000
+        CSPPLUS_REQUIRE(allowed == 3); // t=2000, 3000, 4000
     }
 
     // 4. Combo shortcut (Ctrl+H): releasing Ctrl (modifier change) resets hold immediately;
@@ -721,18 +721,18 @@ void TestShortcutHoldThrottle() {
     {
         CanvasFlip::ShortcutHoldThrottle th{};
         bool r0 = th.OnKeyDown(0x48, 4, false, 1); // Ctrl+H
-        assert(!r0 && th.ShouldAllowShortcutFlip(0x48, 4, r0, 10000));
+        { const bool _csp_ok = static_cast<bool>(!r0 && th.ShouldAllowShortcutFlip(0x48, 4, r0, 10000)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!r0 && th.ShouldAllowShortcutFlip(0x48, 4, r0, 10000)"); }
         bool r1 = th.OnKeyDown(0x48, 4, true, 2);
-        assert(r1 && !th.ShouldAllowShortcutFlip(0x48, 4, r1, 10300));
+        { const bool _csp_ok = static_cast<bool>(r1 && !th.ShouldAllowShortcutFlip(0x48, 4, r1, 10300)); CSPPLUS_REQUIRE_MSG(_csp_ok, "r1 && !th.ShouldAllowShortcutFlip(0x48, 4, r1, 10300)"); }
         // Release Ctrl while H hasn't sent KEYUP yet -> modifier mismatch resets hold!
         th.OnKeyUp(0x11, 0);
-        assert(!th.hasActiveHold);
+        CSPPLUS_REQUIRE(!th.hasActiveHold);
         // Switching to V immediately flips without waiting 1s!
         bool rv = th.OnKeyDown(0x56, 0, false, 1);
-        assert(!rv && th.ShouldAllowShortcutFlip(0x56, 0, rv, 10350));
+        { const bool _csp_ok = static_cast<bool>(!rv && th.ShouldAllowShortcutFlip(0x56, 0, rv, 10350)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!rv && th.ShouldAllowShortcutFlip(0x56, 0, rv, 10350)"); }
         // Lost KEYUP on H: returning 2 seconds later flips immediately!
         bool rLost = th.OnKeyDown(0x48, 0, false, 1);
-        assert(th.ShouldAllowShortcutFlip(0x48, 0, rLost, 12500));
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowShortcutFlip(0x48, 0, rLost, 12500)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowShortcutFlip(0x48, 0, rLost, 12500)"); }
     }
 
     // 5. 5,000-step randomized fuzz test verifying strict >=1000ms spacing on repeats & 0 drops on fresh presses.
@@ -749,10 +749,10 @@ void TestShortcutHoldThrottle() {
             if (!heldKey) {
                 heldKey = true;
                 bool rep = th.OnKeyDown(0x48, 0, false, 1);
-                assert(!rep);
+                CSPPLUS_REQUIRE(!rep);
                 ++freshPresses;
                 const bool ok = th.ShouldAllowShortcutFlip(0x48, 0, rep, now);
-                assert(ok);
+                CSPPLUS_REQUIRE(ok);
                 ++freshAllowed;
                 lastAllowed = now;
                 hasLastAllowed = true;
@@ -763,20 +763,20 @@ void TestShortcutHoldThrottle() {
             } else {
                 const bool osFlag = (rng() & 1) != 0;
                 bool rep = th.OnKeyDown(0x48, 0, osFlag, osFlag ? 2u : 1u);
-                assert(rep);
+                CSPPLUS_REQUIRE(rep);
                 const bool ok = th.ShouldAllowShortcutFlip(0x48, 0, rep, now);
                 if (ok) {
-                    if (hasLastAllowed) assert(now - lastAllowed >= 1000);
+                    if (hasLastAllowed) CSPPLUS_REQUIRE(now - lastAllowed >= 1000);
                     lastAllowed = now;
                     hasLastAllowed = true;
                     ++repeatAllowed;
                 } else {
-                    assert(hasLastAllowed && (now - lastAllowed) < 1000);
+                    CSPPLUS_REQUIRE(hasLastAllowed && (now - lastAllowed) < 1000);
                     ++repeatBlocked;
                 }
             }
         }
-        assert(freshPresses == freshAllowed && repeatAllowed > 50 && repeatBlocked > 500);
+        CSPPLUS_REQUIRE(freshPresses == freshAllowed && repeatAllowed > 50 && repeatBlocked > 500);
         printf("PASS shortcut hold throttle: 1000ms rate limit (30Hz hold, rapid taps, ExpressKey without KF_REPEAT, Ctrl combo, lost keyup, 5000-step fuzz: fresh=%d/%d repeatAllow=%d repeatBlock=%d)\n",
                freshAllowed, freshPresses, repeatAllowed, repeatBlocked);
     }
@@ -797,46 +797,46 @@ void TestAsyncShortcutThrottle() {
         }
 
         bool rep0 = th.OnKeyDown(0x48, 0, false, 1, 1000);
-        assert(!rep0);
-        assert(!th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, false, 1000, kViewInt));
+        CSPPLUS_REQUIRE(!rep0);
+        { const bool _csp_ok = static_cast<bool>(!th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, false, 1000, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, false, 1000, kViewInt)"); }
         // Command dequeues asynchronously 8ms later (outside OnKeyCallback scope):
-        assert(th.ShouldAllowAsyncShortcutFlip(1008, kViewInt));
-        assert(th.hasActiveHold && th.activeKeyCode == 0x48);
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowAsyncShortcutFlip(1008, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowAsyncShortcutFlip(1008, kViewInt)"); }
+        CSPPLUS_REQUIRE(th.hasActiveHold && th.activeKeyCode == 0x48);
 
         // Non-flip key ('B' = 0x42) repeating while 'H' hold was active is NOT dropped:
-        assert(!th.ShouldSuppressRepeatAtKeyCallback(0x42, 0, true, 1050, kViewInt));
+        { const bool _csp_ok = static_cast<bool>(!th.ShouldSuppressRepeatAtKeyCallback(0x42, 0, true, 1050, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.ShouldSuppressRepeatAtKeyCallback(0x42, 0, true, 1050, kViewInt)"); }
         // Missed WM_KEYUP (osRepeatFlag == false) is NEVER dropped at KeyCallback:
-        assert(!th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, false, 1050, kViewInt));
+        { const bool _csp_ok = static_cast<bool>(!th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, false, 1050, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, false, 1050, kViewInt)"); }
 
         // 30Hz OS repeats on 'H' between t=1040..1304 (< 300ms since 1008) are dropped at KeyCallback:
         int keyDrops = 0;
         for (uint64_t t = 1040; t < 1305; t += 33) {
             bool rep = th.OnKeyDown(0x48, 0, true, 2, t);
-            assert(rep);
+            CSPPLUS_REQUIRE(rep);
             if (th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, true, t, kViewInt)) {
                 ++keyDrops;
             }
         }
-        assert(keyDrops == 9);
+        CSPPLUS_REQUIRE(keyDrops == 9);
 
         // Even if a queued repeat somehow reached async handler at t=1250, it is suppressed:
-        assert(!th.ShouldAllowAsyncShortcutFlip(1250, kViewInt));
+        { const bool _csp_ok = static_cast<bool>(!th.ShouldAllowAsyncShortcutFlip(1250, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.ShouldAllowAsyncShortcutFlip(1250, kViewInt)"); }
 
         // At t=1320 (>= 300ms since lastFlipMs=1008), periodic hold flip is allowed!
         bool rep300 = th.OnKeyDown(0x48, 0, true, 2, 1320);
-        assert(rep300);
-        assert(!th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, true, 1320, kViewInt));
-        assert(th.ShouldAllowAsyncShortcutFlip(1325, kViewInt));
+        CSPPLUS_REQUIRE(rep300);
+        { const bool _csp_ok = static_cast<bool>(!th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, true, 1320, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, true, 1320, kViewInt)"); }
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowAsyncShortcutFlip(1325, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowAsyncShortcutFlip(1325, kViewInt)"); }
 
         // Release key at t=1400 -> leftover queued repeat draining at t=1450 is dropped!
         th.OnKeyUp(0x48, 0, 1400);
-        assert(!th.ShouldAllowAsyncShortcutFlip(1450, kViewInt));
+        { const bool _csp_ok = static_cast<bool>(!th.ShouldAllowAsyncShortcutFlip(1450, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.ShouldAllowAsyncShortcutFlip(1450, kViewInt)"); }
 
         // Fresh deliberate tap 15ms later (t=1465) -> allowed immediately!
         bool repFresh = th.OnKeyDown(0x48, 0, false, 1, 1465);
-        assert(!repFresh);
-        assert(!th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, false, 1465, kViewInt));
-        assert(th.ShouldAllowAsyncShortcutFlip(1470, kViewInt));
+        CSPPLUS_REQUIRE(!repFresh);
+        { const bool _csp_ok = static_cast<bool>(!th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, false, 1465, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.ShouldSuppressRepeatAtKeyCallback(0x48, 0, false, 1465, kViewInt)"); }
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowAsyncShortcutFlip(1470, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowAsyncShortcutFlip(1470, kViewInt)"); }
         th.OnKeyUp(0x48, 0, 1500);
     }
 
@@ -844,20 +844,20 @@ void TestAsyncShortcutThrottle() {
     {
         CanvasFlip::ShortcutHoldThrottle th{};
         // 3 rapid taps in 120ms all queued before Flip #1 executes:
-        assert(!th.OnKeyDown(0x48, 0, false, 1, 5000));
+        { const bool _csp_ok = static_cast<bool>(!th.OnKeyDown(0x48, 0, false, 1, 5000)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.OnKeyDown(0x48, 0, false, 1, 5000)"); }
         th.OnKeyUp(0x48, 0, 5025);
-        assert(!th.OnKeyDown(0x48, 0, false, 1, 5055));
+        { const bool _csp_ok = static_cast<bool>(!th.OnKeyDown(0x48, 0, false, 1, 5055)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.OnKeyDown(0x48, 0, false, 1, 5055)"); }
         th.OnKeyUp(0x48, 0, 5080);
-        assert(!th.OnKeyDown(0x48, 0, false, 1, 5110));
+        { const bool _csp_ok = static_cast<bool>(!th.OnKeyDown(0x48, 0, false, 1, 5110)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.OnKeyDown(0x48, 0, false, 1, 5110)"); }
         th.OnKeyUp(0x48, 0, 5135);
         // All 3 async flips MUST pass!
-        assert(th.ShouldAllowAsyncShortcutFlip(5140, kViewInt));
-        assert(th.ShouldAllowAsyncShortcutFlip(5145, kViewInt));
-        assert(th.ShouldAllowAsyncShortcutFlip(5150, kViewInt));
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowAsyncShortcutFlip(5140, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowAsyncShortcutFlip(5140, kViewInt)"); }
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowAsyncShortcutFlip(5145, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowAsyncShortcutFlip(5145, kViewInt)"); }
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowAsyncShortcutFlip(5150, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowAsyncShortcutFlip(5150, kViewInt)"); }
 
         // Immediate toolbar / mouse click 30ms later -> MUST pass (0 drops)!
-        assert(th.ShouldAllowAsyncShortcutFlip(5180, kViewInt));
-        assert(th.ShouldAllowAsyncShortcutFlip(5210, kViewInt));
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowAsyncShortcutFlip(5180, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowAsyncShortcutFlip(5180, kViewInt)"); }
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowAsyncShortcutFlip(5210, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowAsyncShortcutFlip(5210, kViewInt)"); }
     }
 
     // 3. Corner case: OS repeat arrives BEFORE first async flip dequeues -> Flip #1 runs
@@ -866,20 +866,20 @@ void TestAsyncShortcutThrottle() {
         CanvasFlip::ShortcutHoldThrottle th{};
         th.OnKeyDown(0x48, 0, false, 1, 10000);
         th.OnKeyDown(0x48, 0, true, 2, 10035);
-        assert(th.ShouldAllowAsyncShortcutFlip(10040, kViewInt));
-        assert(th.hasActiveHold);
-        assert(!th.ShouldAllowAsyncShortcutFlip(10045, kViewInt));
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowAsyncShortcutFlip(10040, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowAsyncShortcutFlip(10040, kViewInt)"); }
+        CSPPLUS_REQUIRE(th.hasActiveHold);
+        { const bool _csp_ok = static_cast<bool>(!th.ShouldAllowAsyncShortcutFlip(10045, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.ShouldAllowAsyncShortcutFlip(10045, kViewInt)"); }
     }
 
     // 4. Stale held[] entry after lost WM_KEYUP (Alt-Tab) auto-heals after 600ms!
     {
         CanvasFlip::ShortcutHoldThrottle th{};
-        assert(!th.OnKeyDown(0x48, 0, false, 1, 20000));
-        assert(th.ShouldAllowShortcutFlip(0x48, 0, false, 20000, kViewInt));
+        { const bool _csp_ok = static_cast<bool>(!th.OnKeyDown(0x48, 0, false, 1, 20000)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.OnKeyDown(0x48, 0, false, 1, 20000)"); }
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowShortcutFlip(0x48, 0, false, 20000, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowShortcutFlip(0x48, 0, false, 20000, kViewInt)"); }
         // No WM_KEYUP ever arrives; user returns 800ms later and taps H cleanly (osRepeat=false):
         bool rep = th.OnKeyDown(0x48, 0, false, 1, 20800);
-        assert(!rep); // Auto-healed!
-        assert(th.ShouldAllowShortcutFlip(0x48, 0, rep, 20800, kViewInt));
+        CSPPLUS_REQUIRE(!rep); // Auto-healed!
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowShortcutFlip(0x48, 0, rep, 20800, kViewInt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowShortcutFlip(0x48, 0, rep, 20800, kViewInt)"); }
     }
 
     // 5. 5.0s (5000ms) custom interval + slow async first flip (200ms <= kAsyncArmHoldWindowMs=300ms):
@@ -888,32 +888,32 @@ void TestAsyncShortcutThrottle() {
     {
         CanvasFlip::ShortcutHoldThrottle th{};
         constexpr uint64_t kFiveSec = 5000;
-        assert(!th.OnKeyDown(0x10023, 0, false, 1, 1000));
+        { const bool _csp_ok = static_cast<bool>(!th.OnKeyDown(0x10023, 0, false, 1, 1000)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.OnKeyDown(0x10023, 0, false, 1, 1000)"); }
         // Slow async Flip #1 dequeues 200ms later on a heavy canvas -> MUST still arm active hold!
-        assert(th.ShouldAllowAsyncShortcutFlip(1200, kFiveSec));
-        assert(th.hasActiveHold && th.activeKeyCode == 0x10023 && th.lastFlipMs == 1200);
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowAsyncShortcutFlip(1200, kFiveSec)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowAsyncShortcutFlip(1200, kFiveSec)"); }
+        CSPPLUS_REQUIRE(th.hasActiveHold && th.activeKeyCode == 0x10023 && th.lastFlipMs == 1200);
 
         int dropped = 0;
         for (uint64_t t = 1450; t < 6190; t += 33) {
             bool rep = th.OnKeyDown(0x10023, 0, true, 1, t);
-            assert(rep);
-            assert(th.ShouldSuppressRepeatAtKeyCallback(0x10023, 0, true, t, kFiveSec));
+            CSPPLUS_REQUIRE(rep);
+            { const bool _csp_ok = static_cast<bool>(th.ShouldSuppressRepeatAtKeyCallback(0x10023, 0, true, t, kFiveSec)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldSuppressRepeatAtKeyCallback(0x10023, 0, true, t, kFiveSec)"); }
             ++dropped;
         }
-        assert(dropped > 140);
+        CSPPLUS_REQUIRE(dropped > 140);
         // At t=6210 (>= 5000ms since 1200), periodic repeat flip is allowed!
-        assert(th.OnKeyDown(0x10023, 0, true, 1, 6210));
-        assert(!th.ShouldSuppressRepeatAtKeyCallback(0x10023, 0, true, 6210, kFiveSec));
-        assert(th.ShouldAllowAsyncShortcutFlip(6215, kFiveSec));
-        assert(th.lastFlipMs == 6215);
+        { const bool _csp_ok = static_cast<bool>(th.OnKeyDown(0x10023, 0, true, 1, 6210)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.OnKeyDown(0x10023, 0, true, 1, 6210)"); }
+        { const bool _csp_ok = static_cast<bool>(!th.ShouldSuppressRepeatAtKeyCallback(0x10023, 0, true, 6210, kFiveSec)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.ShouldSuppressRepeatAtKeyCallback(0x10023, 0, true, 6210, kFiveSec)"); }
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowAsyncShortcutFlip(6215, kFiveSec)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowAsyncShortcutFlip(6215, kFiveSec)"); }
+        CSPPLUS_REQUIRE(th.lastFlipMs == 6215);
         // Next repeat 33ms later is dropped again for another 5 seconds:
-        assert(th.OnKeyDown(0x10023, 0, true, 1, 6248));
-        assert(th.ShouldSuppressRepeatAtKeyCallback(0x10023, 0, true, 6248, kFiveSec));
+        { const bool _csp_ok = static_cast<bool>(th.OnKeyDown(0x10023, 0, true, 1, 6248)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.OnKeyDown(0x10023, 0, true, 1, 6248)"); }
+        { const bool _csp_ok = static_cast<bool>(th.ShouldSuppressRepeatAtKeyCallback(0x10023, 0, true, 6248, kFiveSec)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldSuppressRepeatAtKeyCallback(0x10023, 0, true, 6248, kFiveSec)"); }
         // Key release resets hold immediately:
         th.OnKeyUp(0x10023, 0, 6280);
-        assert(!th.hasActiveHold);
-        assert(!th.OnKeyDown(0x10023, 0, false, 1, 6320));
-        assert(th.ShouldAllowAsyncShortcutFlip(6325, kFiveSec));
+        CSPPLUS_REQUIRE(!th.hasActiveHold);
+        { const bool _csp_ok = static_cast<bool>(!th.OnKeyDown(0x10023, 0, false, 1, 6320)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!th.OnKeyDown(0x10023, 0, false, 1, 6320)"); }
+        { const bool _csp_ok = static_cast<bool>(th.ShouldAllowAsyncShortcutFlip(6325, kFiveSec)); CSPPLUS_REQUIRE_MSG(_csp_ok, "th.ShouldAllowAsyncShortcutFlip(6325, kFiveSec)"); }
     }
 
     printf("PASS async shortcut hold throttle: 200ms/5000ms hold limits, strict OS KF_REPEAT drop, slow-async arming, multi-tap burst, unrelated key isolation, toolbar passthrough & lost-keyup heal\n");
@@ -940,7 +940,7 @@ void TestFlipSurfaceCache() {
     };
     auto releaseHandle = [&](FakeCacheHandle& h) {
         if (h.refCount) {
-            assert(*h.refCount > 0);
+            CSPPLUS_REQUIRE(*h.refCount > 0);
             --(*h.refCount);
             if (*h.refCount == 0) {
                 delete h.refCount;
@@ -961,13 +961,13 @@ void TestFlipSurfaceCache() {
         const int64_t qa = CanvasFlip::QuantizeRotateDeg(a);
         const int64_t qb = CanvasFlip::QuantizeRotateDeg(b);
         const int64_t qa2 = CanvasFlip::QuantizeRotateDeg(aRoundTrip);
-        assert(qa == qa2);
-        assert(CanvasFlip::OppositeQuantizedRotate(qb) == qa);
-        assert(CanvasFlip::OppositeQuantizedRotate(qa) == qb);
-        assert(CanvasFlip::CanonicalFlipRotateKey(qa) == CanvasFlip::CanonicalFlipRotateKey(qb));
-        assert(CanvasFlip::CanonicalFlipRotateKey(0.0) == 0);
-        assert(CanvasFlip::OppositeQuantizedRotate(0) == 0);
-        assert(CanvasFlip::OppositeQuantizedRotate(1800000) == 1800000);
+        CSPPLUS_REQUIRE(qa == qa2);
+        CSPPLUS_REQUIRE(CanvasFlip::OppositeQuantizedRotate(qb) == qa);
+        CSPPLUS_REQUIRE(CanvasFlip::OppositeQuantizedRotate(qa) == qb);
+        CSPPLUS_REQUIRE(CanvasFlip::CanonicalFlipRotateKey(qa) == CanvasFlip::CanonicalFlipRotateKey(qb));
+        CSPPLUS_REQUIRE(CanvasFlip::CanonicalFlipRotateKey(0.0) == 0);
+        CSPPLUS_REQUIRE(CanvasFlip::OppositeQuantizedRotate(0) == 0);
+        CSPPLUS_REQUIRE(CanvasFlip::OppositeQuantizedRotate(1800000) == 1800000);
     }
 
     // 1. Deterministic dual-slot lifecycle on a ROTATED canvas (+15.3 deg <-> 344.7 deg):
@@ -1022,51 +1022,51 @@ void TestFlipSurfaceCache() {
         };
 
         // Flip #1 (F0 @ 15.3 -> F1 @ 344.7): miss on F1, saves F0 with inferred OppositeQuantizedRotate!
-        assert(!doFlip(CanvasFlip::Axis::Horz, 1920, 1080));
-        assert(cache.OccupiedCount() == 1 && cache.CleanCount() == 1 && liveHandles == 2);
+        { const bool _csp_ok = static_cast<bool>(!doFlip(CanvasFlip::Axis::Horz, 1920, 1080)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!doFlip(CanvasFlip::Axis::Horz, 1920, 1080)"); }
+        CSPPLUS_REQUIRE(cache.OccupiedCount() == 1 && cache.CleanCount() == 1 && liveHandles == 2);
         const uintptr_t h1Ptr = live.ptr;
-        assert(h1Ptr != h0Ptr);
+        CSPPLUS_REQUIRE(h1Ptr != h0Ptr);
 
         // Flip #2 (F1 @ 344.7 -> F0 @ 15.300000000000011): HIT! Exact h0Ptr returned!
-        assert(doFlip(CanvasFlip::Axis::Horz, 1920, 1080));
-        assert(live.ptr == h0Ptr && cache.OccupiedCount() == 1 && cache.CleanCount() == 1 && liveHandles == 2);
+        { const bool _csp_ok = static_cast<bool>(doFlip(CanvasFlip::Axis::Horz, 1920, 1080)); CSPPLUS_REQUIRE_MSG(_csp_ok, "doFlip(CanvasFlip::Axis::Horz, 1920, 1080)"); }
+        CSPPLUS_REQUIRE(live.ptr == h0Ptr && cache.OccupiedCount() == 1 && cache.CleanCount() == 1 && liveHandles == 2);
 
         // Flip #3 (F0 -> F1): HIT! Exact h1Ptr returned!
-        assert(doFlip(CanvasFlip::Axis::Horz, 1920, 1080));
-        assert(live.ptr == h1Ptr && cache.OccupiedCount() == 1 && liveHandles == 2);
+        { const bool _csp_ok = static_cast<bool>(doFlip(CanvasFlip::Axis::Horz, 1920, 1080)); CSPPLUS_REQUIRE_MSG(_csp_ok, "doFlip(CanvasFlip::Axis::Horz, 1920, 1080)"); }
+        CSPPLUS_REQUIRE(live.ptr == h1Ptr && cache.OccupiedCount() == 1 && liveHandles == 2);
 
         // Flip #4..#11: 100% hits on rotated canvas!
         for (int i = 0; i < 8; ++i) {
-            assert(doFlip(CanvasFlip::Axis::Horz, 1920, 1080));
+            { const bool _csp_ok = static_cast<bool>(doFlip(CanvasFlip::Axis::Horz, 1920, 1080)); CSPPLUS_REQUIRE_MSG(_csp_ok, "doFlip(CanvasFlip::Axis::Horz, 1920, 1080)"); }
         }
-        assert(cache.hits == 10 && cache.misses == 1 && cache.recycles == 0);
+        CSPPLUS_REQUIRE(cache.hits == 10 && cache.misses == 1 && cache.recycles == 0);
 
         // Canvas edit (Mipmap::InvalidateRect) marks slot dirty with ZERO frees during painting!
-        assert(cache.MarkDirtyByMipmap(mip28) == 1);
-        assert(cache.OccupiedCount() == 1 && cache.CleanCount() == 0 && liveHandles == 2);
+        { const bool _csp_ok = static_cast<bool>(cache.MarkDirtyByMipmap(mip28) == 1); CSPPLUS_REQUIRE_MSG(_csp_ok, "cache.MarkDirtyByMipmap(mip28) == 1"); }
+        CSPPLUS_REQUIRE(cache.OccupiedCount() == 1 && cache.CleanCount() == 0 && liveHandles == 2);
         // Subsequent MarkDirtyByLiveCache is a no-op (already dirty, 0 frees):
-        assert(cache.MarkDirtyByLiveCache(live.ptr) == 0);
-        assert(liveHandles == 2);
+        { const bool _csp_ok = static_cast<bool>(cache.MarkDirtyByLiveCache(live.ptr) == 0); CSPPLUS_REQUIRE_MSG(_csp_ok, "cache.MarkDirtyByLiveCache(live.ptr) == 0"); }
+        CSPPLUS_REQUIRE(liveHandles == 2);
 
         // Next flip after stroke MUST MISS (0 stale pixels) AND RECYCLE the parked dirty slot (0 new allocs)!
         const uintptr_t expectedRecycledPtr = (live.ptr == h0Ptr) ? h1Ptr : h0Ptr;
-        assert(!doFlip(CanvasFlip::Axis::Horz, 1920, 1080));
-        assert(cache.recycles == 1);
-        assert(live.ptr == expectedRecycledPtr); // Reused the parked object with 0 allocs!
-        assert(cache.OccupiedCount() == 1 && cache.CleanCount() == 1 && liveHandles == 2);
+        { const bool _csp_ok = static_cast<bool>(!doFlip(CanvasFlip::Axis::Horz, 1920, 1080)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!doFlip(CanvasFlip::Axis::Horz, 1920, 1080)"); }
+        CSPPLUS_REQUIRE(cache.recycles == 1);
+        CSPPLUS_REQUIRE(live.ptr == expectedRecycledPtr); // Reused the parked object with 0 allocs!
+        CSPPLUS_REQUIRE(cache.OccupiedCount() == 1 && cache.CleanCount() == 1 && liveHandles == 2);
 
         // Zoom (non-flip SetTransform) marks slot dirty (0 frees) so next flip recycles it!
         const int64_t rq = CanvasFlip::QuantizeRotateDeg(curDeg);
         cache.OnNonFlipTransform(cv, s100 + 1, rq, CanvasFlip::CanonicalFlipRotateKey(rq),
                                  curMask, mip28, mip38, 1, 2, live.ptr);
-        assert(cache.OccupiedCount() == 1 && cache.CleanCount() == 0 && liveHandles == 2);
+        CSPPLUS_REQUIRE(cache.OccupiedCount() == 1 && cache.CleanCount() == 0 && liveHandles == 2);
 
         // Destroy view cleans everything up with 0 leaks:
         FakeCacheHandle rel[Cache::kMaxSlots]{};
         size_t rn = cache.OnCanvasViewDestroyed(cv, rel, Cache::kMaxSlots);
         releaseBatch(rel, rn);
         releaseHandle(live);
-        assert(rn == 1 && liveHandles == 0);
+        CSPPLUS_REQUIRE(rn == 1 && liveHandles == 0);
     }
 
     // 1b. Async SetTransform detection (hintAxis == None after SetReverseHorz returned)
@@ -1087,7 +1087,7 @@ void TestFlipSurfaceCache() {
             const int64_t cq = CanvasFlip::CanonicalFlipRotateKey(rq);
             // Notice: once prev exists, pass hintAxis = Axis::None (simulating async SetTransform!).
             const auto detected = cache.DetectViewFlipAxis(cv, s100, cq, nextMask, mip28, mip38, 1, 2, firstHint);
-            assert(detected == expectedAxis);
+            CSPPLUS_REQUIRE(detected == expectedAxis);
 
             FakeCacheHandle rel[Cache::kMaxSlots]{};
             const auto br = cache.BeginViewFlip(
@@ -1114,29 +1114,29 @@ void TestFlipSurfaceCache() {
         };
 
         // Flip #1 on both Main and Navigator (uses pending hint because prev == nullptr):
-        assert(!asyncFlip(mainCv, mainLive, mainMask, CanvasFlip::Axis::Horz, CanvasFlip::Axis::Horz));
-        assert(!asyncFlip(navCv, navLive, navMask, CanvasFlip::Axis::Horz, CanvasFlip::Axis::Horz));
+        { const bool _csp_ok = static_cast<bool>(!asyncFlip(mainCv, mainLive, mainMask, CanvasFlip::Axis::Horz, CanvasFlip::Axis::Horz)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!asyncFlip(mainCv, mainLive, mainMask, CanvasFlip::Axis::Horz, CanvasFlip::Axis::Horz)"); }
+        { const bool _csp_ok = static_cast<bool>(!asyncFlip(navCv, navLive, navMask, CanvasFlip::Axis::Horz, CanvasFlip::Axis::Horz)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!asyncFlip(navCv, navLive, navMask, CanvasFlip::Axis::Horz, CanvasFlip::Axis::Horz)"); }
 
         // Zoom/rotate with hintAxis=None MUST return Axis::None (never misclassified as flip!):
-        assert(cache.DetectViewFlipAxis(mainCv, s100 + 1, CanvasFlip::CanonicalFlipRotateKey(22.5), mainMask ^ 1, mip28, mip38, 1, 2, CanvasFlip::Axis::None) == CanvasFlip::Axis::None);
-        assert(cache.DetectViewFlipAxis(mainCv, s100, CanvasFlip::CanonicalFlipRotateKey(45.0), mainMask ^ 1, mip28, mip38, 1, 2, CanvasFlip::Axis::None) == CanvasFlip::Axis::None);
-        assert(cache.DetectViewFlipAxis(mainCv, s100, CanvasFlip::CanonicalFlipRotateKey(22.5), mainMask, mip28, mip38, 1, 2, CanvasFlip::Axis::Horz) == CanvasFlip::Axis::None);
+        CSPPLUS_REQUIRE(cache.DetectViewFlipAxis(mainCv, s100 + 1, CanvasFlip::CanonicalFlipRotateKey(22.5), mainMask ^ 1, mip28, mip38, 1, 2, CanvasFlip::Axis::None) == CanvasFlip::Axis::None);
+        CSPPLUS_REQUIRE(cache.DetectViewFlipAxis(mainCv, s100, CanvasFlip::CanonicalFlipRotateKey(45.0), mainMask ^ 1, mip28, mip38, 1, 2, CanvasFlip::Axis::None) == CanvasFlip::Axis::None);
+        CSPPLUS_REQUIRE(cache.DetectViewFlipAxis(mainCv, s100, CanvasFlip::CanonicalFlipRotateKey(22.5), mainMask, mip28, mip38, 1, 2, CanvasFlip::Axis::Horz) == CanvasFlip::Axis::None);
 
         // Flip #2..#7 with hintAxis == Axis::None (pure async!) -> 100% HITS on BOTH Main & Navigator!
         for (int i = 0; i < 6; ++i) {
-            assert(asyncFlip(mainCv, mainLive, mainMask, CanvasFlip::Axis::Horz, CanvasFlip::Axis::None));
-            assert(asyncFlip(navCv, navLive, navMask, CanvasFlip::Axis::Horz, CanvasFlip::Axis::None));
+            { const bool _csp_ok = static_cast<bool>(asyncFlip(mainCv, mainLive, mainMask, CanvasFlip::Axis::Horz, CanvasFlip::Axis::None)); CSPPLUS_REQUIRE_MSG(_csp_ok, "asyncFlip(mainCv, mainLive, mainMask, CanvasFlip::Axis::Horz, CanvasFlip::Axis::None)"); }
+            { const bool _csp_ok = static_cast<bool>(asyncFlip(navCv, navLive, navMask, CanvasFlip::Axis::Horz, CanvasFlip::Axis::None)); CSPPLUS_REQUIRE_MSG(_csp_ok, "asyncFlip(navCv, navLive, navMask, CanvasFlip::Axis::Horz, CanvasFlip::Axis::None)"); }
             if ((i & 1) == 0) {
-                assert(mainLive.ptr == mainH0 && navLive.ptr == navH0);
+                CSPPLUS_REQUIRE(mainLive.ptr == mainH0 && navLive.ptr == navH0);
             }
         }
-        assert(cache.hits == 12 && cache.misses == 2);
+        CSPPLUS_REQUIRE(cache.hits == 12 && cache.misses == 2);
 
         FakeCacheHandle rel[Cache::kMaxSlots]{};
         releaseBatch(rel, cache.ClearAll(rel, Cache::kMaxSlots));
         releaseHandle(mainLive);
         releaseHandle(navLive);
-        assert(liveHandles == 0);
+        CSPPLUS_REQUIRE(liveHandles == 0);
     }
 
     // 1c. PendingViewFlipPostApply: carries scroll/pin intent across deferred 0x2a70010 -> ApplyViewInfo
@@ -1145,23 +1145,23 @@ void TestFlipSurfaceCache() {
         const uint64_t off = CanvasFlip::PackScrollOffset(-240, 115);
         post.ArmPreserveScroll(0xBEEF0001, off, 1000);
         // Wrong viewKey is NOT consumed:
-        assert(!post.TryConsume(0xBEEF0002, 1010, out));
-        assert(post.valid);
+        { const bool _csp_ok = static_cast<bool>(!post.TryConsume(0xBEEF0002, 1010, out)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!post.TryConsume(0xBEEF0002, 1010, out)"); }
+        CSPPLUS_REQUIRE(post.valid);
         // Matching viewKey within 500ms consumes once and clears:
-        assert(post.TryConsume(0xBEEF0001, 1012, out));
-        assert(out.preserveScroll && !out.pinToTarget && out.savedOffset == off);
-        assert(!post.valid);
-        assert(!post.TryConsume(0xBEEF0001, 1015, out));
+        { const bool _csp_ok = static_cast<bool>(post.TryConsume(0xBEEF0001, 1012, out)); CSPPLUS_REQUIRE_MSG(_csp_ok, "post.TryConsume(0xBEEF0001, 1012, out)"); }
+        CSPPLUS_REQUIRE(out.preserveScroll && !out.pinToTarget && out.savedOffset == off);
+        CSPPLUS_REQUIRE(!post.valid);
+        { const bool _csp_ok = static_cast<bool>(!post.TryConsume(0xBEEF0001, 1015, out)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!post.TryConsume(0xBEEF0001, 1015, out)"); }
 
         // PinToTarget arm + expiry (> 500ms) auto-clears:
         post.ArmPinToTarget(0xBEEF0001, {320.5, 410.25}, {800.5, 500.5}, 1.25, 2000);
-        assert(!post.TryConsume(0xBEEF0001, 2600, out));
-        assert(!post.valid);
+        { const bool _csp_ok = static_cast<bool>(!post.TryConsume(0xBEEF0001, 2600, out)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!post.TryConsume(0xBEEF0001, 2600, out)"); }
+        CSPPLUS_REQUIRE(!post.valid);
 
         post.ArmPinToTarget(0xBEEF0001, {320.5, 410.25}, {800.5, 500.5}, 1.25, 3000);
-        assert(post.TryConsume(0xBEEF0001, 3020, out));
-        assert(out.pinToTarget && !out.preserveScroll && out.pinDpiScale == 1.25);
-        assert(std::fabs(out.pinCanvasPt.x - 320.5) < 1e-9 && std::fabs(out.pinTargetWin.y - 500.5) < 1e-9);
+        { const bool _csp_ok = static_cast<bool>(post.TryConsume(0xBEEF0001, 3020, out)); CSPPLUS_REQUIRE_MSG(_csp_ok, "post.TryConsume(0xBEEF0001, 3020, out)"); }
+        CSPPLUS_REQUIRE(out.pinToTarget && !out.preserveScroll && out.pinDpiScale == 1.25);
+        CSPPLUS_REQUIRE(std::fabs(out.pinCanvasPt.x - 320.5) < 1e-9 && std::fabs(out.pinTargetWin.y - 500.5) < 1e-9);
     }
 
     // 2. 10,000-step randomized multi-view fuzz test (with rotated canvases & dirty recycling):
@@ -1194,7 +1194,7 @@ void TestFlipSurfaceCache() {
         };
         auto getGen = [&](uintptr_t p) -> uint64_t {
             for (const auto& kv : handleGen) if (kv.first == p) return kv.second;
-            assert(false);
+            CSPPLUS_REQUIRE(false);
             return 0;
         };
         for (size_t i = 0; i < docs.size(); ++i) {
@@ -1238,7 +1238,7 @@ void TestFlipSurfaceCache() {
                     d.w, d.h, d.secondary, nativeActive.ptr, &ExtractFakePtr, matched);
                 if (hit) {
                     // CRITICAL INVARIANT: a cache hit MUST NEVER return a stale canvas generation!
-                    assert(getGen(matched.ptr) == d.contentGen);
+                    CSPPLUS_REQUIRE(getGen(matched.ptr) == d.contentGen);
                     d.live = matched;
                     d.liveGen = getGen(matched.ptr);
                     releaseHandle(nativeActive);
@@ -1282,19 +1282,19 @@ void TestFlipSurfaceCache() {
                 size_t rn = cache.ClearAll(rel, Cache::kMaxSlots);
                 releaseBatch(rel, rn);
             }
-            assert(cache.OccupiedCount() <= Cache::kMaxSlots);
-            assert(cache.CleanCount() <= cache.OccupiedCount());
-            assert(liveHandles == static_cast<int>(docs.size() + cache.OccupiedCount()));
+            CSPPLUS_REQUIRE(cache.OccupiedCount() <= Cache::kMaxSlots);
+            CSPPLUS_REQUIRE(cache.CleanCount() <= cache.OccupiedCount());
+            CSPPLUS_REQUIRE(liveHandles == static_cast<int>(docs.size() + cache.OccupiedCount()));
         }
 
         FakeCacheHandle rel[Cache::kMaxSlots]{};
         size_t rn = cache.ClearAll(rel, Cache::kMaxSlots);
         releaseBatch(rel, rn);
         for (auto& d : docs) releaseHandle(d.live);
-        assert(liveHandles == 0);
-        assert(cache.hits > 300);
-        assert(cache.recycles > 100);
-        assert(cache.dirtyInvalidations > 100);
+        CSPPLUS_REQUIRE(liveHandles == 0);
+        CSPPLUS_REQUIRE(cache.hits > 300);
+        CSPPLUS_REQUIRE(cache.recycles > 100);
+        CSPPLUS_REQUIRE(cache.dirtyInvalidations > 100);
 
         // Display-option hash mismatch (0x24726c0) MUST invalidate cached flip surfaces cleanly (0 stale pixels).
         {
@@ -1311,23 +1311,23 @@ void TestFlipSurfaceCache() {
             releaseBatch(dRel, b1.releasedCount);
             live = allocHandle();
             FakeCacheHandle hitH{};
-            assert(!dCache.EndViewFlipAndTakeMatch(cv, s100, 0, 0, 1, m28, m38, 1, 2, 800, 600, false, live.ptr, &ExtractFakePtr, hitH, optA));
+            { const bool _csp_ok = static_cast<bool>(!dCache.EndViewFlipAndTakeMatch(cv, s100, 0, 0, 1, m28, m38, 1, 2, 800, 600, false, live.ptr, &ExtractFakePtr, hitH, optA)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!dCache.EndViewFlipAndTakeMatch(cv, s100, 0, 0, 1, m28, m38, 1, 2, 800, 600, false, live.ptr, &ExtractFakePtr, hitH, optA)"); }
             // Same optA -> flips back 1 -> 0 with HIT!
-            assert(dCache.DetectViewFlipAxis(cv, s100, 0, 0, m28, m38, 1, 2, CanvasFlip::Axis::None, optA) == CanvasFlip::Axis::Horz);
+            CSPPLUS_REQUIRE(dCache.DetectViewFlipAxis(cv, s100, 0, 0, m28, m38, 1, 2, CanvasFlip::Axis::None, optA) == CanvasFlip::Axis::Horz);
             auto b2 = dCache.BeginViewFlip(cv, CanvasFlip::Axis::Horz, s100, 0, 0, 0, m28, m38, 1, 2, true, 800, 600, live, false, dRel, Cache::kMaxSlots, optA);
             releaseBatch(dRel, b2.releasedCount);
             FakeCacheHandle tmp = allocHandle();
-            assert(dCache.EndViewFlipAndTakeMatch(cv, s100, 0, 0, 0, m28, m38, 1, 2, 800, 600, false, tmp.ptr, &ExtractFakePtr, hitH, optA));
+            { const bool _csp_ok = static_cast<bool>(dCache.EndViewFlipAndTakeMatch(cv, s100, 0, 0, 0, m28, m38, 1, 2, 800, 600, false, tmp.ptr, &ExtractFakePtr, hitH, optA)); CSPPLUS_REQUIRE_MSG(_csp_ok, "dCache.EndViewFlipAndTakeMatch(cv, s100, 0, 0, 0, m28, m38, 1, 2, 800, 600, false, tmp.ptr, &ExtractFakePtr, hitH, optA)"); }
             releaseHandle(tmp);
             live = hitH;
             // Now display option changes optA -> optB -> DetectViewFlipAxis rejects stale flip reuse!
-            assert(dCache.DetectViewFlipAxis(cv, s100, 0, 1, m28, m38, 1, 2, CanvasFlip::Axis::None, optB) == CanvasFlip::Axis::None);
+            CSPPLUS_REQUIRE(dCache.DetectViewFlipAxis(cv, s100, 0, 1, m28, m38, 1, 2, CanvasFlip::Axis::None, optB) == CanvasFlip::Axis::None);
             dCache.OnNonFlipTransform(cv, s100, 0, 0, 0, m28, m38, 1, 2, live.ptr, optB);
-            assert(dCache.CleanCount() == 0);
+            CSPPLUS_REQUIRE(dCache.CleanCount() == 0);
             size_t dn = dCache.ClearAll(dRel, Cache::kMaxSlots);
             releaseBatch(dRel, dn);
             releaseHandle(live);
-            assert(liveHandles == 0);
+            CSPPLUS_REQUIRE(liveHandles == 0);
         }
 
         printf("PASS flip surface cache: rotated +-deg hits, displayHash invalidation, dirty slot recycling, 10000-step 0-leak 0-stale fuzz (hits=%llu misses=%llu stores=%llu recycles=%llu dirtyInv=%llu)\n",
@@ -1340,14 +1340,14 @@ void TestFlipSurfaceCache() {
 }
 
 void TestWindowCenterNativePivotMode() {
-    assert(CanvasFlip::SanitizePivotMode(0) == CanvasFlip::PivotMode::SmartCenter);
-    assert(CanvasFlip::SanitizePivotMode(1) == CanvasFlip::PivotMode::BrushCursor);
-    assert(CanvasFlip::SanitizePivotMode(2) == CanvasFlip::PivotMode::WindowCenter);
-    assert(CanvasFlip::SanitizePivotMode(-1) == CanvasFlip::PivotMode::SmartCenter);
-    assert(CanvasFlip::SanitizePivotMode(99) == CanvasFlip::PivotMode::SmartCenter);
-    assert(!CanvasFlip::UsesNativeWindowCenterPivot(CanvasFlip::PivotMode::SmartCenter));
-    assert(!CanvasFlip::UsesNativeWindowCenterPivot(CanvasFlip::PivotMode::BrushCursor));
-    assert(CanvasFlip::UsesNativeWindowCenterPivot(CanvasFlip::PivotMode::WindowCenter));
+    CSPPLUS_REQUIRE(CanvasFlip::SanitizePivotMode(0) == CanvasFlip::PivotMode::SmartCenter);
+    CSPPLUS_REQUIRE(CanvasFlip::SanitizePivotMode(1) == CanvasFlip::PivotMode::BrushCursor);
+    CSPPLUS_REQUIRE(CanvasFlip::SanitizePivotMode(2) == CanvasFlip::PivotMode::WindowCenter);
+    CSPPLUS_REQUIRE(CanvasFlip::SanitizePivotMode(-1) == CanvasFlip::PivotMode::SmartCenter);
+    CSPPLUS_REQUIRE(CanvasFlip::SanitizePivotMode(99) == CanvasFlip::PivotMode::SmartCenter);
+    CSPPLUS_REQUIRE(!CanvasFlip::UsesNativeWindowCenterPivot(CanvasFlip::PivotMode::SmartCenter));
+    CSPPLUS_REQUIRE(!CanvasFlip::UsesNativeWindowCenterPivot(CanvasFlip::PivotMode::BrushCursor));
+    CSPPLUS_REQUIRE(CanvasFlip::UsesNativeWindowCenterPivot(CanvasFlip::PivotMode::WindowCenter));
     puts("PASS window-center pivot mode: sanitization and native-bypass predicate verified");
 }
 

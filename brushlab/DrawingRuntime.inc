@@ -2,7 +2,7 @@
 namespace Drawing {
 BrushLabDrawing::Function original=nullptr;
 CspModDefaultRowTryFn bridgeDefaultRowTry=nullptr;
-bool (*bridgeIsOwned)(uint32_t,const void*) noexcept = nullptr;
+bool (*bridgeIsOwned)(uint32_t,const void*) = nullptr;
 bool bridgeMode=false;
 std::atomic<bool> mode{false};
 uintptr_t base=0;

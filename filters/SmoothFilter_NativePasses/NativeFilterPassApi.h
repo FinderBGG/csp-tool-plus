@@ -71,6 +71,25 @@ struct NativeColorFilterVtables {
     const void* vtChromaticAdaptation;
 };
 
+// R03 / P04: Explicit 3-state failure & cancellation return codes for NativePasses_Execute.
+// Callers MUST distinguish untouched/restored clean fallbacks from unrecoverable dirty aborts
+// and stale-generation cancellations:
+//  - SUCCESS (1): GPU completed & verified written.
+//  - FALLBACK_UNTOUCHED (0) / FALLBACK_RESTORED (-1): safe to fall back to native CPU path.
+//  - DIRTY_ABORT (-2) / CANCELLED_DIRTY (-4): undo restore failed — target is DIRTY!
+//    Caller MUST NOT fall back to native CPU on the dirty target.
+//  - CANCELLED (-3): superseded/cancelled epoch (untouched or fully restored); do NOT retry CPU.
+enum NativePassExecResult : int32_t {
+    NATIVE_PASS_RC_SUCCESS            =  1,
+    NATIVE_PASS_RC_FALLBACK_UNTOUCHED =  0,
+    NATIVE_PASS_RC_FALLBACK_RESTORED  = -1,
+    NATIVE_PASS_RC_DIRTY_ABORT        = -2,
+    NATIVE_PASS_RC_CANCELLED          = -3,
+    NATIVE_PASS_RC_CANCELLED_DIRTY    = -4,
+};
+
+typedef int (*PFN_NativePassIsEpochCurrent)(void* userCtx, void* passObj, uint64_t prepareEpoch);
+
 struct NativePassRequest {
     uint32_t structSize;
     uint32_t passKind; // NativePassKind
@@ -79,6 +98,10 @@ struct NativePassRequest {
     void*    ctx;      // Planeswalker::FilterCtx*
     const NativeOffscreenHostApi*   hostApi;
     const NativeColorFilterVtables* colorFilterVts;
+    // Optional v2 fields (active when structSize >= sizeof(NativePassRequest)):
+    uint64_t                     prepareEpoch;
+    PFN_NativePassIsEpochCurrent isEpochCurrent;
+    void*                        epochUserCtx;
 };
 
 // ---------------------------------------------------------------------------
@@ -104,9 +127,42 @@ struct NativeColorOpDesc {
     uint8_t  lutGray[256];
 };
 
+// Telemetry & diagnostic snapshot for R03 / R05 / R09 / P03 / P04 verification
+struct NativePassPerfStats {
+    uint32_t structSize;
+    uint32_t initState;             // 0=Uninitialized, 1=Available, 2=TransientFailure, 3=Unsupported
+    uint32_t createThreadId;
+    uint32_t lastExecThreadId;
+    uint32_t crossThreadCallCount;
+    uint32_t debugLayerActive;
+    uint32_t deviceRemovedResets;
+    uint32_t backoffSkips;
+    uint32_t supersededAborts;
+    uint32_t tiledExecutions;
+    uint64_t totalExecCalls;
+    uint64_t totalLockWaitUs;
+    uint64_t totalGpuSubmitUs;
+    uint64_t totalMapReadbackUs;
+    uint64_t peakCpuScratchBytes;
+    uint64_t peakVramPoolBytes;
+    // Extended R03 / P03 / P04 telemetry (v2):
+    uint64_t activeCpuScratchBytes;
+    uint64_t totalCancelUs;
+    uint32_t budgetRejections;
+    uint32_t rollbackRestores;
+    uint32_t dirtyAborts;
+    uint32_t generationMapSize;
+    // Extended R09 D3D11 debug layer diagnostics (v3):
+    uint32_t debugCorruptionCount;
+    uint32_t debugErrorCount;
+    uint32_t debugWarningCount;
+    uint32_t debugLiveObjectLeaks;
+};
+
 // Exported DLL entrypoints
 typedef int  (*PFN_NativePasses_Execute)(const NativePassRequest* req);
 typedef void (*PFN_NativePasses_Shutdown)(void);
+typedef void (*PFN_NativePasses_NotifyPassReset)(void* passObj, uint64_t prepareEpoch);
 
 #ifdef NATIVE_PASSES_EXPORTS
 #define NATIVE_PASSES_API __declspec(dllexport)
@@ -116,6 +172,23 @@ typedef void (*PFN_NativePasses_Shutdown)(void);
 
 NATIVE_PASSES_API int  NativePasses_Execute(const NativePassRequest* req);
 NATIVE_PASSES_API void NativePasses_Shutdown(void);
+NATIVE_PASSES_API void NativePasses_NotifyPassReset(void* passObj, uint64_t prepareEpoch);
+NATIVE_PASSES_API int  NativePasses_GetPerfStats(NativePassPerfStats* outStats);
+NATIVE_PASSES_API void NativePasses_ResetPerfStats(void);
+NATIVE_PASSES_API int  NativePasses_EstimateMemoryBudget(
+    int width, int height, int haloPx, int hasSel, uint32_t passKind,
+    int isGray, int writeAlpha,
+    uint64_t* outCpuBytes, uint64_t* outVramBytes, int* outTileCount);
+NATIVE_PASSES_API size_t NativePasses_TestGetGenerationMapSize(void);
+
+// Test-only controls for deterministic R05 (device failure/removed) and P03 (budget/tiling) verification
+NATIVE_PASSES_API void NativePasses_TestSetMemoryBudgets(uint64_t maxCpuBytes, uint64_t maxVramBytes, int maxTileDim);
+NATIVE_PASSES_API void NativePasses_TestInjectDeviceFault(int mode, uint64_t backoffMs);
+NATIVE_PASSES_API void NativePasses_TestAdvanceClockMs(uint64_t deltaMs);
+NATIVE_PASSES_API int  NativePasses_TestProbeDeviceInit(void);
+NATIVE_PASSES_API int  NativePasses_TestGaussianBlurTiled(
+    const uint8_t* srcRgba, uint8_t* dstRgba, const uint8_t* selMaskA,
+    int width, int height, double radius, int alphaLocked, int* outTileCount);
 
 // Direct RGBA8 test harnesses (pixels are tightly packed R,G,B,A bytes, straight alpha)
 NATIVE_PASSES_API int NativePasses_TestColorFilter(

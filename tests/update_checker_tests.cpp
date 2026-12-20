@@ -1,0 +1,221 @@
+// Unit tests for core/UpdateChecker (version comparison, URL security allowlist,
+// strict latest.json parsing, endpoint fallback, host hash matching, cancellation).
+#include "UpdateChecker.h"
+#include "CspPlusVersion.h"
+#include "TestAssert.h"
+
+#include <cstdio>
+#include <map>
+#include <string>
+#include <vector>
+
+void CspIdleLog(const char*) {}
+
+namespace {
+
+const char* kValidManifestJson = R"json({
+  "schemaVersion": 1,
+  "channel": "stable",
+  "version": "26w52a",
+  "publishedAt": "2026-12-25T10:00:00Z",
+  "releasePageUrl": "https://github.com/FinderBGG/csp-tool-plus/releases/tag/v26w52a",
+  "asset": {
+    "fileName": "CSP Tool PLUS-26w52a-Setup.exe",
+    "size": 4684288,
+    "sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "urls": [
+      "https://github.com/FinderBGG/csp-tool-plus/releases/download/v26w52a/CSP%20Tool%20PLUS-26w52a-Setup.exe"
+    ]
+  },
+  "notes": {
+    "zh-CN": "常规兼容性与性能优化。",
+    "en-US": "Compatibility and performance improvements."
+  },
+  "supportedHostSha256": [
+    "7bc7853a7d059cf523db43dafbf533db8b2c8904f79eec1a4096093a3552dab7",
+    "818f40a8ac56e0cb21ce4c1a58baa9c217f6ee4494ae15813ca61be23b5185ab"
+  ]
+})json";
+
+struct MockHttpCtx {
+    std::map<std::wstring, std::string> responses;
+    std::map<std::wstring, std::wstring> errors;
+    std::vector<std::wstring> calls;
+};
+
+bool MockFetch(const std::wstring& url, std::string& outBody, std::wstring& outErr, void* userCtx) {
+    auto* ctx = static_cast<MockHttpCtx*>(userCtx);
+    ctx->calls.push_back(url);
+    auto it = ctx->responses.find(url);
+    if (it != ctx->responses.end()) {
+        outBody = it->second;
+        return true;
+    }
+    auto eit = ctx->errors.find(url);
+    outErr = (eit != ctx->errors.end()) ? eit->second : L"HTTP 404";
+    return false;
+}
+
+} // namespace
+
+int main() {
+    using namespace UpdateChecker;
+
+    // 1. Version tag parsing & comparison
+    {
+        VersionTag a{}, b{}, c{}, d{};
+        CSPPLUS_REQUIRE(ParseVersionTag("26w51c", a));
+        CSPPLUS_REQUIRE(a.year == 26 && a.week == 51 && a.suffix == 'c');
+        CSPPLUS_REQUIRE(ParseVersionTag("26w52a", b));
+        CSPPLUS_REQUIRE(ParseVersionTag("27w01a", c));
+        CSPPLUS_REQUIRE(ParseVersionTag("26w51b", d));
+
+        CSPPLUS_REQUIRE(CompareVersionTags(d, a) < 0);
+        CSPPLUS_REQUIRE(CompareVersionTags(a, a) == 0);
+        CSPPLUS_REQUIRE(CompareVersionTags(a, b) < 0);
+        CSPPLUS_REQUIRE(CompareVersionTags(b, c) < 0);
+        CSPPLUS_REQUIRE(CompareVersionTags(c, a) > 0);
+
+        VersionTag bad{};
+        CSPPLUS_REQUIRE(!ParseVersionTag("", bad));
+        CSPPLUS_REQUIRE(!ParseVersionTag("v26w51c", bad));
+        CSPPLUS_REQUIRE(!ParseVersionTag("26w00a", bad));
+        CSPPLUS_REQUIRE(!ParseVersionTag("26w54a", bad));
+        CSPPLUS_REQUIRE(!ParseVersionTag("26w51A", bad));
+        CSPPLUS_REQUIRE(!ParseVersionTag("26w51aa", bad));
+        CSPPLUS_REQUIRE(!ParseVersionTag("26W51c", bad));
+        CSPPLUS_REQUIRE(!ParseVersionTag("26w5a", bad));
+    }
+
+    // 2. Feed URL & Release Page URL allowlist security checks
+    {
+        CSPPLUS_REQUIRE(IsAllowedFeedUrl(CSPPLUS_UPDATE_FEED_PRIMARY_W));
+        CSPPLUS_REQUIRE(IsAllowedFeedUrl(CSPPLUS_UPDATE_FEED_FALLBACK_W));
+        CSPPLUS_REQUIRE(IsAllowedFeedUrl(L"https://objects.githubusercontent.com/github-production-release-asset-2e65be/123?X-Amz-Signature=abc"));
+        CSPPLUS_REQUIRE(IsAllowedFeedUrl(L"https://release-assets.githubusercontent.com/github-production-release-asset/123?sig=ok"));
+
+        // Reject HTTP downgrade, untrusted domains, spoofed subdomains, wrong repo, credentials, telemetry queries
+        CSPPLUS_REQUIRE(!IsAllowedFeedUrl(L"http://github.com/FinderBGG/csp-tool-plus/releases/latest/download/latest.json"));
+        CSPPLUS_REQUIRE(!IsAllowedFeedUrl(L"http://finderbgg.github.io/csp-tool-plus/latest.json"));
+        CSPPLUS_REQUIRE(!IsAllowedFeedUrl(L"https://evil.example/csp-tool-plus/latest.json"));
+        CSPPLUS_REQUIRE(!IsAllowedFeedUrl(L"https://github.com.evil.example/FinderBGG/csp-tool-plus/releases/latest/download/latest.json"));
+        CSPPLUS_REQUIRE(!IsAllowedFeedUrl(L"https://github.com/OtherUser/other-repo/releases/latest/download/latest.json"));
+        CSPPLUS_REQUIRE(!IsAllowedFeedUrl(L"https://user@github.com/FinderBGG/csp-tool-plus/releases/latest/download/latest.json"));
+        CSPPLUS_REQUIRE(!IsAllowedFeedUrl(L"https://finderbgg.github.io/csp-tool-plus/latest.json?uid=123"));
+        CSPPLUS_REQUIRE(!IsAllowedFeedUrl(L"http://127.0.0.1:8080/latest.json", false));
+        CSPPLUS_REQUIRE(IsAllowedFeedUrl(L"http://127.0.0.1:8080/latest.json", true));
+
+        // Release page URL validation (protects ShellExecuteW)
+        CSPPLUS_REQUIRE(IsAllowedReleasePageUrl(CSPPLUS_RELEASES_URL_W));
+        CSPPLUS_REQUIRE(IsAllowedReleasePageUrl(L"https://github.com/FinderBGG/csp-tool-plus/releases/tag/v26w52a"));
+        CSPPLUS_REQUIRE(!IsAllowedReleasePageUrl(L"http://github.com/FinderBGG/csp-tool-plus/releases"));
+        CSPPLUS_REQUIRE(!IsAllowedReleasePageUrl(L"file:///C:/Windows/System32/cmd.exe"));
+        CSPPLUS_REQUIRE(!IsAllowedReleasePageUrl(L"https://evil.example/releases"));
+        CSPPLUS_REQUIRE(!IsAllowedReleasePageUrl(L"https://github.com/FinderBGG/csp-tool-plus/releases?q=1"));
+        CSPPLUS_REQUIRE(!IsAllowedReleasePageUrl(L"https://github.com/FinderBGG/csp-tool-plus/releases \"--arg\""));
+    }
+
+    // 3. Strict manifest JSON parsing & rejection of malformed/malicious payloads
+    {
+        UpdateManifest mf{};
+        std::string err;
+        CSPPLUS_REQUIRE(ParseUpdateManifestJson(kValidManifestJson, mf, &err));
+        CSPPLUS_REQUIRE(mf.version == "26w52a");
+        CSPPLUS_REQUIRE(mf.publishedAt == "2026-12-25T10:00:00Z");
+        CSPPLUS_REQUIRE(mf.assetFileName == "CSP Tool PLUS-26w52a-Setup.exe");
+        CSPPLUS_REQUIRE(mf.assetSize == 4684288);
+        CSPPLUS_REQUIRE(mf.assetSha256 == "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa");
+        CSPPLUS_REQUIRE(mf.assetUrls.size() == 1);
+        CSPPLUS_REQUIRE(mf.notesZh == L"常规兼容性与性能优化。");
+        CSPPLUS_REQUIRE(mf.notesEn == L"Compatibility and performance improvements.");
+        CSPPLUS_REQUIRE(mf.supportedHostSha256.size() == 2);
+
+        // Reject oversized body
+        std::string huge(kMaxFeedBytes + 16, ' ');
+        CSPPLUS_REQUIRE(!ParseUpdateManifestJson(huge, mf, &err));
+
+        // Reject untrusted releasePageUrl
+        std::string badReleasePage = kValidManifestJson;
+        const size_t p1 = badReleasePage.find("https://github.com/FinderBGG/csp-tool-plus/releases/tag/v26w52a");
+        CSPPLUS_REQUIRE(p1 != std::string::npos);
+        badReleasePage.replace(p1, 63, "https://evil.example/phish");
+        CSPPLUS_REQUIRE(!ParseUpdateManifestJson(badReleasePage, mf, &err));
+
+        // Reject path traversal in asset.fileName
+        std::string badFile = kValidManifestJson;
+        const size_t p2 = badFile.find("CSP Tool PLUS-26w52a-Setup.exe");
+        CSPPLUS_REQUIRE(p2 != std::string::npos);
+        badFile.replace(p2, 30, "../evil-Setup.exe");
+        CSPPLUS_REQUIRE(!ParseUpdateManifestJson(badFile, mf, &err));
+
+        // Reject wrong schemaVersion
+        std::string badSchema = kValidManifestJson;
+        const size_t p3 = badSchema.find("\"schemaVersion\": 1");
+        CSPPLUS_REQUIRE(p3 != std::string::npos);
+        badSchema.replace(p3, 18, "\"schemaVersion\": 9");
+        CSPPLUS_REQUIRE(!ParseUpdateManifestJson(badSchema, mf, &err));
+
+        // Reject non-HTTPS asset URL
+        std::string httpAsset = kValidManifestJson;
+        const size_t p4 = httpAsset.find("https://github.com/FinderBGG/csp-tool-plus/releases/download/");
+        CSPPLUS_REQUIRE(p4 != std::string::npos);
+        httpAsset.replace(p4, 5, "http:");
+        CSPPLUS_REQUIRE(!ParseUpdateManifestJson(httpAsset, mf, &err));
+    }
+
+    // 4. Endpoint evaluation: UpdateAvailable, UpToDate, LocalNewer, Fallback, Blocked, Canceled
+    {
+        const auto feeds = DefaultFeedUrls();
+        CSPPLUS_REQUIRE(feeds.size() == 2);
+
+        // Primary fails -> falls back to secondary GitHub Pages endpoint & succeeds!
+        MockHttpCtx ctx{};
+        ctx.errors[feeds[0]] = L"WinHTTP error 12002";
+        ctx.responses[feeds[1]] = kValidManifestJson;
+
+        CheckResult r = EvaluateEndpoints(
+            feeds,
+            "26w51c",
+            "7bc7853a7d059cf523db43dafbf533db8b2c8904f79eec1a4096093a3552dab7",
+            &MockFetch,
+            &ctx);
+        CSPPLUS_REQUIRE(r.status == CheckStatus::UpdateAvailable);
+        CSPPLUS_REQUIRE(r.latestVersion == "26w52a");
+        CSPPLUS_REQUIRE(r.sourceFeedUrl == feeds[1]);
+        CSPPLUS_REQUIRE(r.currentHostKnown && r.currentHostSupportedInLatest);
+        CSPPLUS_REQUIRE(ctx.calls.size() == 2);
+
+        // UpToDate when current == 26w52a, and unknown host SHA reports supported=false
+        ctx.calls.clear();
+        r = EvaluateEndpoints(
+            feeds,
+            "26w52a",
+            "0000000000000000000000000000000000000000000000000000000000000000",
+            &MockFetch,
+            &ctx);
+        CSPPLUS_REQUIRE(r.status == CheckStatus::UpToDate);
+        CSPPLUS_REQUIRE(r.currentHostKnown && !r.currentHostSupportedInLatest);
+
+        // LocalNewer when current == 27w01a > 26w52a
+        r = EvaluateEndpoints(feeds, "27w01a", "", &MockFetch, &ctx);
+        CSPPLUS_REQUIRE(r.status == CheckStatus::LocalNewer);
+        CSPPLUS_REQUIRE(!r.currentHostKnown);
+
+        // Untrusted feed is blocked BEFORE calling fetcher
+        ctx.calls.clear();
+        r = EvaluateEndpoints({L"https://evil.example/latest.json"}, "26w51c", "", &MockFetch, &ctx);
+        CSPPLUS_REQUIRE(r.status == CheckStatus::Failed);
+        CSPPLUS_REQUIRE(ctx.calls.empty());
+        CSPPLUS_REQUIRE(r.releasePageUrl == CSPPLUS_RELEASES_URL_W);
+
+        // Canceled stops immediately without trying fallback
+        ctx.calls.clear();
+        ctx.errors[feeds[0]] = L"Canceled";
+        r = EvaluateEndpoints(feeds, "26w51c", "", &MockFetch, &ctx);
+        CSPPLUS_REQUIRE(r.status == CheckStatus::Canceled);
+        CSPPLUS_REQUIRE(ctx.calls.size() == 1);
+    }
+
+    std::printf("update_checker_tests: PASS\n");
+    return 0;
+}

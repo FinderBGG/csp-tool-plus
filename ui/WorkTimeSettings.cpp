@@ -13,7 +13,7 @@
 #include "BrushSizeHudModule.h"
 #include "NavigatorPreviewModule.h"
 #include "SearchBoxPopupModule.h"
-#include "Sai2BlendModule.h"
+#include "ColorMixModule.h"
 #include "TonalSmoothModule.h"
 #include "NativeFilterPassModule.h"
 #include "CspPlusCoreApi.h"
@@ -545,7 +545,7 @@ static constexpr FunctionControl cspFunctionControls[]={
     {SearchBoxPopupModule::Feature,FEATURE_FIRST+14,L"窄搜索框浮窗展开",163,260,186},
     {CanvasFlipModule::Feature,FEATURE_FIRST+9,L"智能翻转",184,38,88},
     {NavigatorPreviewModule::Feature,FEATURE_FIRST+13,L"导航器增强",205,38,212},
-    {Sai2BlendModule::Feature,FEATURE_FIRST+15,L"混合模式增强",205,260,186}
+    {ColorMixModule::Feature,FEATURE_FIRST+15,L"混合模式增强",205,260,186}
 };
 static constexpr FunctionGroup cspFunctionGroups[]={
     {L"视觉优化",10,63},{L"自动动作",77,42},{L"更好的...",123,105},{L"性能优化",232,42}
@@ -661,7 +661,7 @@ static void ApplyFunctionControlState(HWND h,HWND item,const FunctionControl& fe
     EnableWindow(item,(state.available&feature.bit)!=0);
 }
 static constexpr uint32_t kCompanionFunctionMask=
-    VhsvModule::Feature|CanvasFlipModule::Feature|ScrollbarHideModule::Feature|MixPaletteModule::Feature|BlendModePreviewModule::Feature|NavigatorPreviewModule::Feature|SearchBoxPopupModule::Feature|Sai2BlendModule::Feature|TonalSmoothModule::Feature;
+    VhsvModule::Feature|CanvasFlipModule::Feature|ScrollbarHideModule::Feature|MixPaletteModule::Feature|BlendModePreviewModule::Feature|NavigatorPreviewModule::Feature|SearchBoxPopupModule::Feature|ColorMixModule::Feature|TonalSmoothModule::Feature;
 static std::atomic<uint64_t>& companionSmoothFiltersMask=CspPlusInternal::SmoothFiltersMaskAtom();
 static bool ReadCoreFunctionSettings(CspFeatures::State& state){
     CspPlus::FeatureState coreState{};
@@ -691,8 +691,8 @@ static bool ReadFunctionSettings(CspFeatures::State& state,bool* coreLoadedOut=n
     if(NavigatorPreviewModule::Requested())state.enabled|=NavigatorPreviewModule::Feature;
     if(SearchBoxPopupModule::Available())state.available|=SearchBoxPopupModule::Feature;
     if(SearchBoxPopupModule::Requested())state.enabled|=SearchBoxPopupModule::Feature;
-    if(Sai2BlendModule::Available())state.available|=Sai2BlendModule::Feature;
-    if(Sai2BlendModule::Requested())state.enabled|=Sai2BlendModule::Feature;
+    if(ColorMixModule::Available())state.available|=ColorMixModule::Feature;
+    if(ColorMixModule::Requested())state.enabled|=ColorMixModule::Feature;
     if(TonalSmoothModule::Available())state.available|=TonalSmoothModule::Feature;
     if(TonalSmoothModule::Requested())state.enabled|=TonalSmoothModule::Feature;
     return coreOk||(state.available!=0);
@@ -743,10 +743,10 @@ static bool SaveFunctionSettings(uint32_t enabled,bool coreLoaded=true){
     const bool desiredSearchPopup=(enabled&SearchBoxPopupModule::Feature)!=0;
     const bool wasSearchPopupRequested=SearchBoxPopupModule::Requested();
     const bool priorSearchPopup=SearchBoxPopupModule::Active()||wasSearchPopupRequested;
-    const bool sai2BlendAvailable=Sai2BlendModule::Available();
-    const bool desiredSai2Blend=(enabled&Sai2BlendModule::Feature)!=0;
-    const bool wasSai2BlendRequested=Sai2BlendModule::Requested();
-    const bool priorSai2Blend=Sai2BlendModule::Active()||wasSai2BlendRequested;
+    const bool colorMixAvailable=ColorMixModule::Available();
+    const bool desiredColorMix=(enabled&ColorMixModule::Feature)!=0;
+    const bool wasColorMixRequested=ColorMixModule::Requested();
+    const bool priorColorMix=ColorMixModule::Active()||wasColorMixRequested;
     const bool tonalSmoothAvailable=TonalSmoothModule::Available();
     const bool desiredTonalSmooth=(enabled&TonalSmoothModule::Feature)!=0;
     const bool wasTonalSmoothRequested=TonalSmoothModule::Requested();
@@ -760,13 +760,13 @@ static bool SaveFunctionSettings(uint32_t enabled,bool coreLoaded=true){
         (blendPreviewAvailable&&desiredBlendPreview!=wasBlendPreviewRequested)||
         (navPreviewAvailable&&desiredNavPreview!=wasNavPreviewRequested)||
         (searchPopupAvailable&&desiredSearchPopup!=wasSearchPopupRequested)||
-        (sai2BlendAvailable&&desiredSai2Blend!=wasSai2BlendRequested)||
+        (colorMixAvailable&&desiredColorMix!=wasColorMixRequested)||
         (tonalSmoothAvailable&&desiredTonalSmooth!=wasTonalSmoothRequested);
     if(!coreChanged&&!anyCompanionChanged)return true;
 
     auto rollbackAll=[&](){
         if(tonalSmoothAvailable){TonalSmoothModule::SetEnabled(priorTonalSmooth);TonalSmoothModule::CommitPreference(wasTonalSmoothRequested);}
-        if(sai2BlendAvailable){Sai2BlendModule::SetEnabled(priorSai2Blend);Sai2BlendModule::CommitPreference(wasSai2BlendRequested);}
+        if(colorMixAvailable){ColorMixModule::SetEnabled(priorColorMix);ColorMixModule::CommitPreference(wasColorMixRequested);}
         if(searchPopupAvailable){SearchBoxPopupModule::SetEnabled(priorSearchPopup);SearchBoxPopupModule::CommitPreference(wasSearchPopupRequested);}
         if(navPreviewAvailable){NavigatorPreviewModule::SetEnabled(priorNavPreview);NavigatorPreviewModule::CommitPreference(wasNavPreviewRequested);}
         if(blendPreviewAvailable){BlendModePreviewModule::SetEnabled(priorBlendPreview);BlendModePreviewModule::CommitPreference(wasBlendPreviewRequested);}
@@ -786,7 +786,7 @@ static bool SaveFunctionSettings(uint32_t enabled,bool coreLoaded=true){
     if(blendPreviewAvailable&&!BlendModePreviewModule::SetEnabled(desiredBlendPreview)){rollbackAll();return false;}
     if(navPreviewAvailable&&!NavigatorPreviewModule::SetEnabled(desiredNavPreview)){rollbackAll();return false;}
     if(searchPopupAvailable&&!SearchBoxPopupModule::SetEnabled(desiredSearchPopup)){rollbackAll();return false;}
-    if(sai2BlendAvailable&&!Sai2BlendModule::SetEnabled(desiredSai2Blend)){rollbackAll();return false;}
+    if(colorMixAvailable&&!ColorMixModule::SetEnabled(desiredColorMix)){rollbackAll();return false;}
     if(tonalSmoothAvailable&&!TonalSmoothModule::SetEnabled(desiredTonalSmooth)){rollbackAll();return false;}
     if(coreChanged&&!saveCore(coreEnabled)){rollbackAll();return false;}
     // Only write INI entries for modules that are actually available on this host;
@@ -799,7 +799,7 @@ static bool SaveFunctionSettings(uint32_t enabled,bool coreLoaded=true){
         if(ok&&blendPreviewAvailable)ok=WritePrivateProfileStringW(L"BlendModePreview",L"Enabled",desiredBlendPreview?L"1":L"0",path)!=FALSE;
         if(ok&&navPreviewAvailable)ok=WritePrivateProfileStringW(L"NavigatorPreview",L"Enabled",desiredNavPreview?L"1":L"0",path)!=FALSE;
         if(ok&&searchPopupAvailable)ok=WritePrivateProfileStringW(L"SearchBoxPopup",L"Enabled",desiredSearchPopup?L"1":L"0",path)!=FALSE;
-        if(ok&&sai2BlendAvailable)ok=WritePrivateProfileStringW(L"Sai2Blend",L"Enabled",desiredSai2Blend?L"1":L"0",path)!=FALSE;
+        if(ok&&colorMixAvailable)ok=WritePrivateProfileStringW(L"ColorMix",L"Enabled",desiredColorMix?L"1":L"0",path)!=FALSE;
         if(ok&&tonalSmoothAvailable)ok=WritePrivateProfileStringW(L"TonalSmooth",L"Enabled",desiredTonalSmooth?L"1":L"0",path)!=FALSE;
         return ok;
     })){
@@ -815,7 +815,7 @@ static bool SaveFunctionSettings(uint32_t enabled,bool coreLoaded=true){
     if(blendPreviewAvailable)BlendModePreviewModule::CommitPreference(desiredBlendPreview);
     if(navPreviewAvailable)NavigatorPreviewModule::CommitPreference(desiredNavPreview);
     if(searchPopupAvailable)SearchBoxPopupModule::CommitPreference(desiredSearchPopup);
-    if(sai2BlendAvailable)Sai2BlendModule::CommitPreference(desiredSai2Blend);
+    if(colorMixAvailable)ColorMixModule::CommitPreference(desiredColorMix);
     if(tonalSmoothAvailable)TonalSmoothModule::CommitPreference(desiredTonalSmooth);
     return true;
 }
@@ -1773,7 +1773,7 @@ static bool ComputePageControlRect(const DialogState* s,int id,RECT& out){
     if(id==ID_BRUSH_TIP)return set(pm.innerX+38,326+bY,pm.innerW-38,82);
     if(id==ID_BRUSH_STATUS)return set(pm.groupX,416+bY,pm.groupW,24);
 
-    // Page 5: 画笔浮窗（SAI2 风格快捷参数浮窗：支持修饰键、笔尖着色预览与菜单快捷键触发）
+    // Page 5: 画笔浮窗（快捷参数浮窗：支持修饰键、笔尖着色预览与菜单快捷键触发）
     const int hudY=s->nativeHosted?-4:0;
     if(id==ID_HUD_ENABLE)return setTightCheck(pm.groupX,8+hudY,pm.groupW-88,20);
     if(id==ID_HUD_RESET)return set(pm.groupX+pm.groupW-78,6+hudY,78,22);
@@ -2072,7 +2072,7 @@ static std::wstring FormatToolsOptionTip(int id,const DialogState* s){
     case FEATURE_FIRST+12: modKey="blendpreview"; bit=BlendModePreviewModule::Feature; break;
     case FEATURE_FIRST+13: modKey="navpreview";   bit=NavigatorPreviewModule::Feature; break;
     case FEATURE_FIRST+14: modKey="searchpopup";  bit=SearchBoxPopupModule::Feature; break;
-    case FEATURE_FIRST+15: modKey="sai2blend";    bit=Sai2BlendModule::Feature; break;
+    case FEATURE_FIRST+15: modKey="colormix";    bit=ColorMixModule::Feature; break;
     default: break;
     }
     if(modKey&&(s->features.available&bit)==0){
@@ -5151,30 +5151,32 @@ static bool Show(DialogState& state){
 } // namespace NativePrefHost
 
 // ============================================================================
-// CSP 5.1.5 Real Native About Window Host (0xc0001) — Channel B owned content
+// Native About Window Host (0xc0001) — Channel B owned content (B08/D03)
 // ============================================================================
+#include "CspPlusVersion.h"
+#include "HostProfileSession.h"
 namespace AboutContent {
 inline constexpr wchar_t Name[]=L"清漆层/CSP Tool PLUS";
 inline constexpr wchar_t Title[]=L"关于清漆层";
-inline constexpr wchar_t Version[]=L"Version 26w50 (Clean Core)";
+inline constexpr wchar_t Version[]=L"Version " CSPPLUS_PRODUCT_VERSION_W L" (Clean Core)";
 inline constexpr wchar_t Credit[]=L"清漆层（CSP Tool PLUS）— 独立洁净核心架构";
-inline constexpr wchar_t ProjectUrl[]=L"";
+inline constexpr wchar_t ProjectUrl[]=CSPPLUS_PROJECT_URL_W;
 inline constexpr wchar_t Text[]=
     L"免责声明\r\n"
     L"清漆层是面向 CLIP STUDIO PAINT 与优动漫 PAINT 的免费性能与体验增强插件。\r\n"
-    L"清漆层会增加宿主程序的不稳定性，尤其是在未测试的版本中使用清漆层涉及的功能时，可能发生程序崩溃。\r\n"
-    L"清漆层不提供任何保证。使用者必须在用于实际项目之前，自行验证相关功能的稳定性。\r\n"
-    L"任何因使用清漆层造成的后果，包括程序崩溃导致的进度丢失或其他潜在法律风险，均由使用者承担。\r\n"
+    L"清漆层会增加宿主程序的不稳定性，尤其是在未测试的环境中使用清漆层涉及的功能时，可能发生程序崩溃。\r\n"
+    L"清漆层不提供任何保证。使用者必须在用于实际项目之前，自行验证相关功能的稳定性并备份工程。\r\n"
+    L"任何因使用清漆层造成的后果，包括程序崩溃导致的进度丢失或其他潜在风险，均由使用者承担。\r\n"
     L"\r\n功能介绍\r\n"
-    L"1. 流畅调色与 Lab 调整图层：优化色相／饱和度／明度、色彩平衡、色调曲线等调色和调整图层预览，并支持创建 Lab 曲线与 Lab 色相/饱和度/明度调整图层。\r\n"
-    L"2. 流畅滤镜与流畅变形：全量 31 项 GPU 加速流畅滤镜与流畅变形实时拖动预览；结束后恢复原生渲染显示。\r\n"
+    L"1. 流畅调色与 OKLab 调整图层：优化色相／饱和度／明度、色彩平衡、色调曲线等调色和调整图层预览，并支持创建 OKLab 曲线与 OKLab 色相/饱和度/明度调整图层。\r\n"
+    L"2. 流畅滤镜与流畅变形：31 项 GPU 加速流畅滤镜与流畅变形实时拖动预览（大半径或高分辨率交互预览时可按帧预算自适应采样，确认后恢复完整质量或原生渲染；实际帧率与视觉偏差因硬件、画布尺寸与参数而异）。\r\n"
     L"3. 应用后期组：将后期效果应用于同一父组内、后期组下方的可处理图层；一次操作合并为一条历史记录。逐层处理与整体合成的结果可能存在差异。\r\n"
     L"4. 智能翻转与视图缓存：翻转视图或整张画布时保持画面原位不跳回居中，可在「清漆层」菜单切换“以画布中心翻转”、“以笔尖位置翻转”或“以窗口中心翻转”；内置视图翻转缓存与可调长按间隔（默认 0.3 s，上限 1 s，0 为不限频）。\r\n"
     L"5. V-HSV 色彩空间（模块 0.1.25）：在原生方形色环与 HSV 滑块上提供感官更均匀的 V-HSV 选色模式，可通过色环上的 V/H 按钮随时切回原生 HSV，支持三位小数输入并保留 PaintPalette 兼容通信。\r\n"
     L"6. 界面与效率增强：支持自定义图层描述排列、自定义工作时间格式（手机助手连接时以电脑输入判断空闲）、隐藏指定面板滚动条、统一混色面板操作、缩时摄影自定义导出，以及导航器增强（实时显示默认 15 FPS 与互斥黑白/颜色配置预览）。\r\n"
     L"7. 笔刷优化（实验性）：在工具设置中独立分页管理，默认关闭，可按需开启路径补画、笔尖跟随、CPU 并行加速 / GPU 显存加速、高品质绘制加速、行尾批次优化与悬停/预览优化。\r\n"
     L"8. 设置与快捷键：在「清漆层 → 工具设置」中按需配置各分页并查看悬浮说明，可在宿主快捷键设置中为清漆层命令分配快捷键。\r\n"
-    L"\r\n各功能是否可用，以当前宿主版本和已加载组件为准。\r\n";
+    L"\r\n各功能是否可用，以当前宿主环境和已加载组件为准。\r\n";
 } // namespace AboutContent
 
 namespace NativeAboutHost {
@@ -5409,6 +5411,9 @@ static bool Show(){
 
         std::wstring headline=AboutContent::Name;
         headline+=L"\r\n";headline+=AboutContent::Version;
+        if(CspProfileV2::HostProfileSession::Instance().DevOverrideActive()){
+            headline+=L" [DEV PROFILE OVERRIDE]";
+        }
         headline+=L"\r\n";headline+=gHostDisplayName;
         if(!SetText(header,headline,gApi.staticText))return false;
         if(!SetText(credit,L"版本说明：",gApi.staticText))return false;

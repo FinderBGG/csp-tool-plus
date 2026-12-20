@@ -1,6 +1,10 @@
-"""Assemble unified CSPPlusCore.dll from in-repo core/, ui/, modules/, include/, and third_party/minhook/."""
+"""Assemble unified CSPPlusCore.dll from in-repo core/, ui/, modules/, include/, and third_party/minhook/.
+
+Hardened for B04 (no Python assert), B08 (single version source), and R01 (22 frozen C exports).
+"""
 from __future__ import annotations
 
+import argparse
 import hashlib
 import pathlib
 import subprocess
@@ -26,28 +30,7 @@ OUT_DIR = cfg.OUT_ROOT / "core"
 OBJ_DIR = OUT_DIR / "obj"
 DLL_OUT = OUT_DIR / "CSPPlusCore.dll"
 
-FROZEN_EXPORTS_20 = {
-    "CSPPlus_Initialize",
-    "CSPPlus_AbortInitialization",
-    "CSPPlus_CommitInitialization",
-    "CSPPlus_GetHostProfileV2",
-    "CSPPlus_IsStageBlockedBySafeMode",
-    "CSPPlus_NotifyStageEnter",
-    "CSPPlus_MarkStartupHealthy",
-    "CSPPlus_GetBrushBridgeV1",
-    "CSPMOD_GetBrushBridgeV1",
-    "CSPPlus_NotifySmoothFilterLoaded",
-    "CSPPlus_IsFilterPreviewEnabled",
-    "CSPPlus_LogDiagnostic",
-    "CSPPlus_GetActiveSai2PaintMode",
-    "CSPPlus_QuerySai2BrushStateV2",
-    "CSPPlus_QuerySai2BrushStateV3",
-    "CSPPlus_QuerySai2DefocusStateV1",
-    "CSPPlus_SetBrushLabGpuActive",
-    "CSPPlus_TryCpuSai2StrokeToLayer",
-    "CSPPlus_PostApplyCpuNormTrans",
-    "CSPPlus_NotifySai2StrokeEnd",
-}
+FROZEN_EXPORTS = cfg.FROZEN_CORE_EXPORTS_22
 
 MINHOOK_C = [
     MINHOOK_DIR / "src" / "buffer.c",
@@ -84,6 +67,7 @@ CORE_UI_CPP = [
     CORE_DIR / "ColorPreviewDebounce.cpp",
     CORE_DIR / "NativeFilterPassModule.cpp",
     CORE_DIR / "TonalSmoothModule.cpp",
+    CORE_DIR / "UpdateChecker.cpp",
     CORE_DIR / "VhsvModule.cpp",
     VHSV_DIR / "color" / "vhsv.cpp",
     VHSV_DIR / "bridge" / "csp_snapshot.cpp",
@@ -92,8 +76,8 @@ CORE_UI_CPP = [
     UI_DIR / "CspPlusMenu.cpp",
 ]
 
-SAI2_CPP = [
-    MOD_DIR / "sai2_blend" / "Sai2BlendModule.cpp",
+COLOR_MIX_CPP = [
+    MOD_DIR / "color_mix" / "ColorMixModule.cpp",
 ]
 
 FEATURE_A_CPP = [
@@ -136,6 +120,11 @@ BOOTSTRAP_CPP = [
 ]
 
 
+def require(cond: bool, msg: str) -> None:
+    if not cond:
+        raise RuntimeError(msg)
+
+
 def run_batch(cmd_path: pathlib.Path, lines: list[str], cwd: pathlib.Path) -> None:
     cmd_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     proc = subprocess.run(
@@ -155,6 +144,7 @@ def compile_group(
     prefix: str,
     sources: list[pathlib.Path],
     inc_dirs: list[pathlib.Path],
+    ver_flag: str,
     is_c: bool = False,
 ) -> list[pathlib.Path]:
     inc_flags = " ".join(cfg.assert_clean_include_dirs(inc_dirs))
@@ -163,18 +153,18 @@ def compile_group(
     if is_c:
         flags = (
             "/nologo /utf-8 /MP /O2 /MD /W3 /DNDEBUG /DUNICODE /D_UNICODE /D_WINDOWS "
-            f"/DWIN32_LEAN_AND_MEAN /D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR=1 {inc_flags}"
+            f"/DWIN32_LEAN_AND_MEAN /D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR=1 {ver_flag} {inc_flags}"
         )
     else:
         flags = (
             "/nologo /utf-8 /MP /std:c++20 /fp:strict /O2 /MD /EHsc /W3 /permissive- "
             "/DNDEBUG /DUNICODE /D_UNICODE /D_WINDOWS /DWIN32_LEAN_AND_MEAN /DNOMINMAX "
-            f"/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR=1 /DCSPPLUS_CORE_EXPORTS {inc_flags}"
+            f"/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR=1 /DCSPPLUS_CORE_EXPORTS {ver_flag} {inc_flags}"
         )
     objs: list[pathlib.Path] = []
     src_args: list[str] = []
     for src in sources:
-        assert src.exists(), f"Missing source file: {src}"
+        require(src.exists(), f"Missing source file: {src}")
         objs.append(group_obj_dir / f"{src.stem}.obj")
         src_args.append(f'"{src}"')
     cmds += [
@@ -184,23 +174,26 @@ def compile_group(
     return objs
 
 
-def build() -> pathlib.Path:
+def build(version: str) -> pathlib.Path:
+    ver_flag = cfg.product_version_define_flag(version)
     OBJ_DIR.mkdir(parents=True, exist_ok=True)
     cmds = ["@echo off", f'call "{cfg.find_vcvars64()}" >nul']
     all_objs: list[pathlib.Path] = []
 
-    all_objs += compile_group(cmds, "mh", MINHOOK_C, [MINHOOK_DIR / "include"], is_c=True)
+    all_objs += compile_group(cmds, "mh", MINHOOK_C, [MINHOOK_DIR / "include"], ver_flag, is_c=True)
     all_objs += compile_group(
         cmds,
         "core_ui",
         CORE_UI_CPP,
         [INCLUDE_DIR, CORE_DIR, UI_DIR, VHSV_DIR, FILTERS_NP_DIR, MINHOOK_DIR / "include"],
+        ver_flag,
     )
     all_objs += compile_group(
         cmds,
-        "sai2",
-        SAI2_CPP,
-        [INCLUDE_DIR, CORE_DIR, UI_DIR, VHSV_DIR, MINHOOK_DIR / "include", MOD_DIR / "sai2_blend"],
+        "colorMix",
+        COLOR_MIX_CPP,
+        [INCLUDE_DIR, CORE_DIR, UI_DIR, VHSV_DIR, MINHOOK_DIR / "include", MOD_DIR / "color_mix"],
+        ver_flag,
     )
     all_objs += compile_group(
         cmds,
@@ -214,10 +207,11 @@ def build() -> pathlib.Path:
             MOD_DIR / "timelapse",
             MOD_DIR / "effects_batch",
         ],
+        ver_flag,
     )
-    all_objs += compile_group(cmds, "custom_adj", CUSTOM_ADJ_CPP, [INCLUDE_DIR, MOD_DIR / "custom_adj"])
-    all_objs += compile_group(cmds, "tonal", TONAL_CPP, [INCLUDE_DIR, MOD_DIR / "tonal_hooks"])
-    all_objs += compile_group(cmds, "boot", BOOTSTRAP_CPP, [INCLUDE_DIR])
+    all_objs += compile_group(cmds, "custom_adj", CUSTOM_ADJ_CPP, [INCLUDE_DIR, MOD_DIR / "custom_adj"], ver_flag)
+    all_objs += compile_group(cmds, "tonal", TONAL_CPP, [INCLUDE_DIR, MOD_DIR / "tonal_hooks"], ver_flag)
+    all_objs += compile_group(cmds, "boot", BOOTSTRAP_CPP, [INCLUDE_DIR], ver_flag)
 
     rsp = OBJ_DIR / "link_objs.rsp"
     rsp.write_text("\n".join(f'"{p}"' for p in all_objs) + "\n", encoding="utf-8")
@@ -235,9 +229,9 @@ def build() -> pathlib.Path:
     return DLL_OUT
 
 
-def quick_verify(dll_path: pathlib.Path) -> None:
+def quick_verify(dll_path: pathlib.Path, version: str) -> None:
     size = dll_path.stat().st_size
-    assert size < 4 * 1024 * 1024, f"CSPPlusCore.dll exceeds 4 MB budget: {size:,} B"
+    require(size < 4 * 1024 * 1024, f"CSPPlusCore.dll exceeds 4 MB budget: {size:,} B")
 
     pe = pefile.PE(str(dll_path))
     exports = {e.name.decode("ascii", errors="replace") for e in pe.DIRECTORY_ENTRY_EXPORT.symbols if e.name}
@@ -246,9 +240,10 @@ def quick_verify(dll_path: pathlib.Path) -> None:
         for e in pe.DIRECTORY_ENTRY_EXPORT.symbols
         if e.forwarder
     ]
-    assert not forwarders, f"Forbidden export forwarders: {forwarders[:10]}"
-    assert exports == FROZEN_EXPORTS_20, (
-        f"Export mismatch! missing={sorted(FROZEN_EXPORTS_20 - exports)} extra={sorted(exports - FROZEN_EXPORTS_20)}"
+    require(not forwarders, f"Forbidden export forwarders: {forwarders[:10]}")
+    require(
+        exports == FROZEN_EXPORTS,
+        f"Export mismatch! missing={sorted(FROZEN_EXPORTS - exports)} extra={sorted(exports - FROZEN_EXPORTS)}",
     )
 
     imports_by_dll: dict[str, set[str]] = {}
@@ -258,23 +253,32 @@ def quick_verify(dll_path: pathlib.Path) -> None:
     pe.close()
 
     for bad in ("cspmod.dll", "cspmodvp.dll", "sdl3.dll"):
-        assert bad not in imports_by_dll, f"Forbidden static import: {bad}"
+        require(bad not in imports_by_dll, f"Forbidden static import: {bad}")
 
     k32 = imports_by_dll.get("kernel32.dll", set())
-    assert "VirtualProtectEx" in k32 and "OpenProcess" in k32, "Missing VirtualProtectEx/OpenProcess"
+    require("VirtualProtectEx" in k32 and "OpenProcess" in k32, "Missing VirtualProtectEx/OpenProcess")
 
     msvcp = imports_by_dll.get("msvcp140.dll", set())
     if "_Mtx_lock" in msvcp:
-        assert "_Mtx_init_in_situ" in msvcp, "Missing _Mtx_init_in_situ (UDM CRT gate)"
+        require("_Mtx_init_in_situ" in msvcp, "Missing _Mtx_init_in_situ (UDM CRT gate)")
 
     sha256 = hashlib.sha256(dll_path.read_bytes()).hexdigest()
     print(
-        f"[FULL CORE ASSEMBLY OK] {dll_path} | {size:,} B ({size / (1024 * 1024):.2f} MB) | "
-        f"exports=20/20 exact | forwarders=0 | VirtualProtectEx+OpenProcess=YES | "
+        f"[FULL CORE ASSEMBLY OK] {dll_path} | version={version} | {size:,} B ({size / (1024 * 1024):.2f} MB) | "
+        f"exports={len(exports)}/{len(FROZEN_EXPORTS)} exact | forwarders=0 | VirtualProtectEx+OpenProcess=YES | "
         f"_Mtx_init_in_situ={'YES' if '_Mtx_init_in_situ' in msvcp else 'N/A'} | sha256={sha256}"
     )
 
 
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--version", default=None, help="Product version tag (defaults to repo VERSION)")
+    args = ap.parse_args()
+    version = cfg.read_repo_version() if args.version is None else args.version.strip()
+    cfg.validate_version_tag(version)
+    dll = build(version)
+    quick_verify(dll, version)
+
+
 if __name__ == "__main__":
-    dll = build()
-    quick_verify(dll)
+    main()

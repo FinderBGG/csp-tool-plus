@@ -76,7 +76,8 @@ static void TRIGLAV_PLUGIN_CALLBACK TriglavPlugInFilterPropertyCallBack(
 
     *result = info->live.HandlePropertyCallback(changed, [] { return GetTickCount64(); }, [info] {
         auto& filter = LensBlur::GetIns();
-        filter.OnParamChanged(info->shape, info->radius, info->roundness, info->angle, info->brightness);
+        // P01: Use adaptive frame-budget preview during live slider drag; full exact quality runs on final commit.
+        filter.OnParamChanged(info->shape, info->radius, info->roundness, info->angle, info->brightness, true);
         return filter.Succeeded();
     });
 }
@@ -206,12 +207,14 @@ extern "C" __declspec(dllexport) void TRIGLAV_PLUGIN_API TriglavPluginCall(
             auto renderFinal = [&] {
                 syncHostProperties();
                 return info->live.Frame(true, [] { return GetTickCount64(); }, [&] {
+                    // P01: Release / OK commit ALWAYS renders full exact quality (<= 1 LSB vs reference).
                     customFilter.OnParamChanged(
                         info->shape,
                         info->radius,
                         info->roundness,
                         info->angle,
-                        info->brightness);
+                        info->brightness,
+                        false);
                     return customFilter.Succeeded();
                 });
             };
@@ -226,7 +229,7 @@ extern "C" __declspec(dllexport) void TRIGLAV_PLUGIN_API TriglavPluginCall(
                 renderFinal);
             info->live.callbacksAllowed = false;
             info->live.CancelDeferred();
-            if (ok && info->live.hasPending) ok = renderFinal();
+            if (ok && (info->live.hasPending || customFilter.LastRenderWasPreview())) ok = renderFinal();
             ok = ok && !info->live.failed;
             CspPlusFilter::ReportPreviewSession("LensBlur", info->live.liveFrames, info->live.forcedFrames, ok);
             *result = ok ? kTriglavPlugInCallResultSuccess : kTriglavPlugInCallResultFailed;

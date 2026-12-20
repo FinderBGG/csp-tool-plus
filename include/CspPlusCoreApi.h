@@ -12,7 +12,7 @@
  *    - Channel B: cspplus-clean/core/ & cspplus-clean/ui/
  *    - Channel A: cspplus-clean/modules/{brush_bridge,transform,color_preview,
  *                 timelapse,effects_batch}/
- *    - Channel C: cspplus-clean/modules/{custom_adj,tonal_hooks}/ & Sai2Blend
+ *    - Channel C: cspplus-clean/modules/{custom_adj,tonal_hooks}/ & ColorMix
  */
 
 #ifndef WIN32_LEAN_AND_MEAN

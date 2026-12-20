@@ -189,6 +189,12 @@ struct SessionState {
     std::string runtimeCodeHash;
     bool hasProfile = false;
     bool stageBValid = true;
+    CodeHashState stageBCodeHashState = CodeHashState::NotConfigured;
+    bool allowDevOverride = false;
+    bool devOverrideActive = false;
+    ProfileTrustState trustState = ProfileTrustState::Untrusted;
+    ProfilePurpose purpose = ProfilePurpose::None;
+    std::string profileTrustNote;
     HostProfileV2 profile;
     CrashGuardSentinel crashGuard;
     std::map<std::string, ModuleStatus> moduleStatuses;
@@ -198,25 +204,19 @@ struct SessionState {
     HostProfileV2View view{};
 
     void RefreshViewLocked() noexcept {
-        view.structSize = sizeof(HostProfileV2View);
-        view.abiVersion = kPluginAbiVersion;
-        view.profileRevision = hasProfile ? profile.profileRevision : 0;
-        view.source = static_cast<uint32_t>(hasProfile ? profile.source : ProfileSource::None);
-        view.family = static_cast<uint32_t>(hasProfile ? profile.host.family : HostFamily::Unknown);
-        view.isPackedHost = (hasProfile && profile.host.isPackedHost) ? 1u : 0u;
-        view.safeModeActive = crashGuard.GlobalSafeMode() ? 1u : 0u;
-        view.hasProfile = hasProfile ? 1u : 0u;
-        view.exeSha256 = exeSha256.c_str();
-        view.codeSectionHash = !runtimeCodeHash.empty()
-                                   ? runtimeCodeHash.c_str()
-                                   : (hasProfile ? profile.host.codeSectionHash.c_str() : emptyStr.c_str());
-        view.productVersion = hasProfile ? profile.host.productVersion.c_str() : emptyStr.c_str();
-        view.displayName = hasProfile ? profile.host.displayName.c_str() : emptyStr.c_str();
-        view.profilePathUtf8 = hasProfile ? profile.profilePathUtf8.c_str() : emptyStr.c_str();
-        view.rawJsonUtf8 = (hasProfile && !profile.rawJsonUtf8.empty()) ? profile.rawJsonUtf8.c_str() : nullptr;
-        view.rawJsonLength = (hasProfile && !profile.rawJsonUtf8.empty())
-                                 ? static_cast<uint32_t>(profile.rawJsonUtf8.size())
-                                 : 0u;
+        PopulateHostProfileV2View(
+            view,
+            hasProfile,
+            profile,
+            allowDevOverride,
+            stageBCodeHashState,
+            crashGuard.GlobalSafeMode(),
+            exeSha256,
+            runtimeCodeHash,
+            emptyStr,
+            &trustState,
+            &purpose,
+            &devOverrideActive);
     }
 };
 
@@ -248,6 +248,21 @@ HMODULE ResolveSelfModule(HMODULE hint) noexcept {
     return mod;
 }
 
+bool IsDevProfileOverrideEnabled(const std::wstring& appDataBase) noexcept {
+    wchar_t envBuf[16]{};
+    const DWORD n = GetEnvironmentVariableW(L"CSPPLUS_ALLOW_DEV_PROFILE_OVERRIDE", envBuf, _countof(envBuf));
+    if (n > 0 && n < _countof(envBuf) && (envBuf[0] == L'1' || envBuf[0] == L'y' || envBuf[0] == L'Y' || envBuf[0] == L't' || envBuf[0] == L'T')) {
+        return true;
+    }
+    if (!appDataBase.empty()) {
+        const std::wstring sentinel = appDataBase + L"\\ENABLE_DEV_PROFILE_OVERRIDE";
+        if (GetFileAttributesW(sentinel.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            return true;
+        }
+    }
+    return false;
+}
+
 BOOL CALLBACK RunStageA(PINIT_ONCE, PVOID param, PVOID*) {
     auto& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
@@ -260,14 +275,20 @@ BOOL CALLBACK RunStageA(PINIT_ONCE, PVOID param, PVOID*) {
         ComputeFileSha256(std::wstring(exeBuf.data(), exeLen), s.exeSha256);
     }
 
-    // 2. Gather candidate profiles: AppData JSON, Install JSON, Built-in.
+    const std::wstring appDataBase = GetLocalAppDataCspPlusDir();
+    const bool allowDevOverride = IsDevProfileOverrideEnabled(appDataBase);
+    s.allowDevOverride = allowDevOverride;
+    s.devOverrideActive = false;
+    s.profileTrustNote = "none";
+
+    // 2. Gather candidate profiles: trusted Install JSON (verified against index.json),
+    //    compiled Builtin, and (ONLY when explicit dev override is enabled) AppData JSON (S02).
     std::vector<HostProfileV2> candidates;
     if (IsValidSha256Hex(s.exeSha256)) {
         const std::wstring wSha = Utf8ToWide(s.exeSha256);
 
-        // Candidate 1: %LOCALAPPDATA%\CSPPlus\profiles\<sha256>.json
-        const std::wstring appDataBase = GetLocalAppDataCspPlusDir();
-        if (!appDataBase.empty()) {
+        // Candidate 1 (Dev override only): %LOCALAPPDATA%\CSPPlus\profiles\<sha256>.json
+        if (allowDevOverride && !appDataBase.empty()) {
             const std::wstring p = appDataBase + L"\\profiles\\" + wSha + L".json";
             std::string json;
             if (ReadFileUtf8Bounded(p, json)) {
@@ -281,36 +302,68 @@ BOOL CALLBACK RunStageA(PINIT_ONCE, PVOID param, PVOID*) {
             }
         }
 
-        // Candidate 2: <installDir>\profiles\<sha256>.json
+        // Candidate 2 (Production trusted): <installDir>\profiles\<sha256>.json verified via index.json
         const std::wstring installDir = GetModuleDirectory(s.selfModule ? s.selfModule : nullptr);
         if (!installDir.empty()) {
-            const std::wstring p = installDir + L"profiles\\" + wSha + L".json";
+            const std::wstring profilesDir = installDir + L"profiles\\";
+            const std::wstring p = profilesDir + wSha + L".json";
             std::string json;
             if (ReadFileUtf8Bounded(p, json)) {
                 HostProfileV2 parsed{};
                 std::string err;
                 if (ParseHostProfileV2Json(json, parsed, &err)) {
-                    parsed.source = ProfileSource::InstallJson;
-                    parsed.profilePathUtf8 = WideToUtf8(p);
-                    candidates.push_back(std::move(parsed));
+                    bool trustedInstall = false;
+                    std::string indexReason = "index_missing";
+                    std::string indexText;
+                    std::vector<ProfileIndexEntry> idxEntries;
+                    if (ReadFileUtf8Bounded(profilesDir + L"index.json", indexText) &&
+                        ParseProfileIndexJson(indexText, idxEntries)) {
+                        std::string actualFileSha;
+                        WIN32_FILE_ATTRIBUTE_DATA fad{};
+                        uint64_t actualSize = 0;
+                        if (GetFileAttributesExW(p.c_str(), GetFileExInfoStandard, &fad)) {
+                            actualSize = (static_cast<uint64_t>(fad.nFileSizeHigh) << 32) | fad.nFileSizeLow;
+                        }
+                        if (ComputeFileSha256(p, actualFileSha)) {
+                            trustedInstall = VerifyProfileAgainstIndex(parsed, actualSize, actualFileSha, idxEntries, &indexReason);
+                        } else {
+                            indexReason = "profile_hash_read_failed";
+                        }
+                    }
+                    if (trustedInstall) {
+                        parsed.source = ProfileSource::InstallJson;
+                        parsed.profilePathUtf8 = WideToUtf8(p);
+                        candidates.push_back(std::move(parsed));
+                        s.profileTrustNote = indexReason;
+                    } else {
+                        s.profileTrustNote = "install_rejected:" + indexReason;
+                        char warn[256]{};
+                        sprintf_s(warn, "HostProfileS02: rejected install profile (%s); falling back to trusted source.", indexReason.c_str());
+                        CspIdleLog(warn);
+                    }
                 }
             }
         }
 
-        // Candidate 3: Compiled built-in profile (CSP 5.1.5 / 5.1.0 / 5.0.1 / UDM 4.0.5)
+        // Candidate 3 (Production trusted): Compiled built-in profile
         HostProfileV2 builtin{};
         if (TryBuildBuiltinProfileV2(s.exeSha256, builtin)) {
             candidates.push_back(std::move(builtin));
         }
 
-        if (const auto* winner = SelectBestProfileCandidate(candidates, s.exeSha256, kPluginAbiVersion)) {
+        if (const auto* winner = SelectBestProfileCandidate(candidates, s.exeSha256, kPluginAbiVersion, allowDevOverride)) {
             s.profile = *winner;
             s.hasProfile = true;
+            s.devOverrideActive = allowDevOverride && (winner->source == ProfileSource::AppDataJson || winner->forceOverride);
+            if (s.devOverrideActive) {
+                s.profileTrustNote = "dev_override";
+            } else if (winner->source == ProfileSource::Builtin) {
+                s.profileTrustNote = "builtin_compiled";
+            }
         }
     }
 
-    // 3. Evaluate Crash Guard Sentinel (init.lock + creationTime + per-stage circuit breaker).
-    const std::wstring appDataBase = GetLocalAppDataCspPlusDir();
+    // 3. Evaluate per-bucket, per-instance Crash Guard Sentinel (R02 + P07).
     if (!appDataBase.empty() && IsValidSha256Hex(s.exeSha256)) {
         const std::wstring lockPath = appDataBase + L"\\init.lock";
         const std::wstring statePath = appDataBase + L"\\crash-guard.ini";
@@ -321,11 +374,12 @@ BOOL CALLBACK RunStageA(PINIT_ONCE, PVOID param, PVOID*) {
                 GetTickCount64(),
                 s.exeSha256,
                 s.hasProfile ? s.profile.profileRevision : 0u)) {
-            ArmDetachLockPathLocked(lockPath);
+            ArmDetachLockPathLocked(s.crashGuard.OwnLockPath());
         }
 
         // 4. Phase 4 Scan Cache fast-path: ONLY when no official/built-in profile matched
-        //    and GlobalSafeMode is inactive.
+        //    and GlobalSafeMode is inactive. S02: Strictly sanitized to T1-only allowlist
+        //    (kProfileScopeChannelBT1) with zero non-T1 modules and no rawJsonUtf8 forwarding!
         if (!s.hasProfile && !s.crashGuard.GlobalSafeMode()) {
             const std::wstring cachePath = appDataBase + L"\\scan-cache\\" + Utf8ToWide(s.exeSha256) + L".json";
             std::string json;
@@ -336,10 +390,21 @@ BOOL CALLBACK RunStageA(PINIT_ONCE, PVOID param, PVOID*) {
                     ToLowerAscii(parsed.host.sha256) == ToLowerAscii(s.exeSha256) &&
                     parsed.minPluginAbi <= kPluginAbiVersion &&
                     parsed.maxPluginAbi >= kPluginAbiVersion) {
-                    parsed.source = ProfileSource::ScanCache;
-                    parsed.profilePathUtf8 = WideToUtf8(cachePath);
-                    s.profile = std::move(parsed);
-                    s.hasProfile = true;
+                    std::vector<std::string> rejectedMods;
+                    if (SanitizeScanCacheProfile(parsed, &rejectedMods)) {
+                        if (!rejectedMods.empty()) {
+                            char warn[256]{};
+                            sprintf_s(warn, "HostProfileS02: stripped %zu unauthorized non-T1 module(s) from scan-cache.", rejectedMods.size());
+                            CspIdleLog(warn);
+                        }
+                        parsed.profilePathUtf8 = WideToUtf8(cachePath);
+                        s.profile = std::move(parsed);
+                        s.hasProfile = true;
+                        s.profileTrustNote = "scan_cache_t1_only";
+                    } else {
+                        s.profileTrustNote = "scan_cache_rejected_no_t1";
+                        CspIdleLog("HostProfileS02: rejected scan-cache containing no authorized T1 fallback modules.");
+                    }
                 }
             }
         }
@@ -355,16 +420,19 @@ BOOL CALLBACK RunStageB(PINIT_ONCE, PVOID param, PVOID*) {
     std::lock_guard<std::mutex> lock(s.mutex);
     void* hostBase = param ? param : reinterpret_cast<void*>(GetModuleHandleW(nullptr));
     s.stageBValid = true;
-    if (s.hasProfile && !s.profile.host.codeSectionHash.empty() && IsValidSha256Hex(s.profile.host.codeSectionHash)) {
+    s.stageBCodeHashState = CodeHashState::NotConfigured;
+    if (s.hasProfile) {
         std::string computed;
-        if (ComputeRuntimeTextSectionSha256(hostBase, computed)) {
+        s.stageBCodeHashState = EvaluateCodeSectionHashState(
+            s.profile.host.codeSectionHash,
+            [hostBase](std::string& out) { return ComputeRuntimeTextSectionSha256(hostBase, out); },
+            &computed);
+        if (!computed.empty()) {
             s.runtimeCodeHash = std::move(computed);
-            if (ToLowerAscii(s.runtimeCodeHash) != ToLowerAscii(s.profile.host.codeSectionHash)) {
-                s.stageBValid = false;
-            }
-        } else {
-            s.stageBValid = false;
         }
+        // S02: Never confuse NotConfigured with Verified; Mismatch/ReadFailed invalidates Stage B.
+        s.stageBValid = (s.stageBCodeHashState == CodeHashState::Verified ||
+                         s.stageBCodeHashState == CodeHashState::NotConfigured);
     } else if (!s.hasProfile && !s.crashGuard.GlobalSafeMode() &&
                IsValidSha256Hex(s.exeSha256) && hostBase != nullptr) {
         // Phase 4: Strict-unique T1-only runtime fallback scan (<= 150 ms budget).
@@ -381,7 +449,7 @@ BOOL CALLBACK RunStageB(PINIT_ONCE, PVOID param, PVOID*) {
                   diag.foundIdleGate ? 1 : 0, diag.idleCompareHits, diag.resetTimerHits,
                   diag.foundColorPreview ? 1 : 0, diag.refreshPreviewHits, diag.nativeHwndHits);
         CspIdleLog(msg);
-        if (ok) {
+        if (ok && SanitizeScanCacheProfile(scanned)) {
             const std::wstring appDataBase = GetLocalAppDataCspPlusDir();
             if (!appDataBase.empty()) {
                 std::wstring savedPath;
@@ -392,6 +460,7 @@ BOOL CALLBACK RunStageB(PINIT_ONCE, PVOID param, PVOID*) {
             s.profile = std::move(scanned);
             s.hasProfile = true;
             s.stageBValid = true;
+            s.profileTrustNote = "scan_cache_t1_only";
         }
     }
     s.RefreshViewLocked();
@@ -435,6 +504,18 @@ bool HostProfileSession::HasProfile() const noexcept {
 
 bool HostProfileSession::IsStageBValid() const noexcept {
     return State().stageBValid;
+}
+
+uint8_t HostProfileSession::StageBCodeHashState() const noexcept {
+    return static_cast<uint8_t>(State().stageBCodeHashState);
+}
+
+bool HostProfileSession::DevOverrideActive() const noexcept {
+    return State().devOverrideActive;
+}
+
+const std::string& HostProfileSession::ProfileTrustNote() const noexcept {
+    return State().profileTrustNote;
 }
 
 const std::string& HostProfileSession::ExeSha256() const noexcept {
@@ -505,24 +586,42 @@ bool HostProfileSession::HasVerifiedModule(const char* moduleName) const noexcep
     auto& s = State();
     if (!s.hasProfile || !moduleName) return false;
     const auto* mod = s.profile.Module(moduleName);
-    return mod && mod->verified;
+    if (!mod || !mod->verified) return false;
+    // S02: Enforce unified HostProfileV2View scope & Stage B trust boundary for every module lookup!
+    const uint32_t requiredScope = IsAllowedScanCacheT1Module(moduleName, *mod)
+                                       ? kProfileScopeChannelBT1
+                                       : kProfileScopeChannelBAll;
+    return HostProfileViewAllowsScope(&s.view, requiredScope);
 }
 
 std::string HostProfileSession::FormatHostSummaryLine() const {
     auto& s = State();
     std::lock_guard<std::mutex> lock(s.mutex);
     const std::string shortSha = s.exeSha256.size() >= 12 ? (s.exeSha256.substr(0, 12) + "...") : s.exeSha256;
-    char buf[384]{};
+    char buf[512]{};
     if (s.hasProfile) {
         const char* name = !s.profile.host.displayName.empty() ? s.profile.host.displayName.c_str() : "Unknown";
-        sprintf_s(buf, "HostProfile: %s (sha256=%s, rev=%u, source=%s, family=%s, stageB=%s, safemode=%d)",
+        sprintf_s(buf, "HostProfile: %s (sha256=%s, rev=%u, source=%s, trustState=%s, purpose=%s, scope=0x%x, trust=%s, devOverride=%d, family=%s, stageB=%s, codeHash=%s, safemode=%d)",
                   name, shortSha.c_str(), s.profile.profileRevision,
-                  ProfileSourceName(s.profile.source), HostFamilyName(s.profile.host.family),
+                  ProfileSourceName(s.profile.source),
+                  ProfileTrustStateName(s.trustState),
+                  ProfilePurposeName(s.purpose),
+                  s.view.allowedModuleScopeMask,
+                  s.profileTrustNote.c_str(),
+                  s.devOverrideActive ? 1 : 0,
+                  HostFamilyName(s.profile.host.family),
                   s.stageBValid ? "OK" : "MISMATCH",
+                  CodeHashStateName(s.stageBCodeHashState),
                   s.crashGuard.GlobalSafeMode() ? 1 : 0);
     } else {
-        sprintf_s(buf, "HostProfile: unsupported (sha256=%s, rev=0, source=none, safemode=%d)",
-                  shortSha.c_str(), s.crashGuard.GlobalSafeMode() ? 1 : 0);
+        sprintf_s(buf, "HostProfile: unsupported (sha256=%s, rev=0, source=none, trustState=%s, purpose=%s, scope=0x%x, trust=%s, codeHash=%s, safemode=%d)",
+                  shortSha.c_str(),
+                  ProfileTrustStateName(s.trustState),
+                  ProfilePurposeName(s.purpose),
+                  s.view.allowedModuleScopeMask,
+                  s.profileTrustNote.c_str(),
+                  CodeHashStateName(s.stageBCodeHashState),
+                  s.crashGuard.GlobalSafeMode() ? 1 : 0);
     }
     return std::string(buf);
 }

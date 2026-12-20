@@ -281,44 +281,51 @@ void TestJsonSelectionAndValidation(const std::string& validJson, const std::str
         "\"maxPluginAbi\": 2,", "\"maxPluginAbi\": 2, \"forceOverride\": true,");
 
     {
+        // S02 Production mode (default allowDevOverride=false): AppDataJson is blocked; InstallJson wins
         std::vector<BrushLabProfileV2::CandidateJson> cands = {
             {CspProfileV2::ProfileSource::InstallJson, false, "inst_rev1", validJson},
             {CspProfileV2::ProfileSource::AppDataJson, false, "app_rev3", rev3},
             {CspProfileV2::ProfileSource::InstallJson, false, "bad_abi", badAbi},
         };
         Check(BrushLabProfileV2::SelectBestCandidate(cands, sha, parsed, &err) &&
+              parsed.source == CspProfileV2::ProfileSource::InstallJson && parsed.profilePathUtf8 == "inst_rev1",
+              "production mode blocks AppDataJson & bad ABI, selects InstallJson");
+        // Explicit dev override mode: highest profileRevision wins
+        Check(BrushLabProfileV2::SelectBestCandidate(cands, sha, parsed, &err, true) &&
               parsed.profileRevision == 3 && parsed.profilePathUtf8 == "app_rev3",
-              "highest profileRevision wins & bad ABI skipped");
+              "dev override: highest profileRevision wins & bad ABI skipped");
     }
     {
-        // Tie-break: AppDataJson beats InstallJson at same revision
+        // Tie-break under explicit dev override: AppDataJson beats InstallJson at same revision
         std::vector<BrushLabProfileV2::CandidateJson> cands = {
             {CspProfileV2::ProfileSource::InstallJson, false, "inst_rev1", validJson},
             {CspProfileV2::ProfileSource::AppDataJson, false, "app_rev1", validJson},
         };
-        Check(BrushLabProfileV2::SelectBestCandidate(cands, sha, parsed, &err) &&
+        Check(BrushLabProfileV2::SelectBestCandidate(cands, sha, parsed, &err, true) &&
               parsed.source == CspProfileV2::ProfileSource::AppDataJson,
-              "AppDataJson wins tie over InstallJson");
+              "dev override: AppDataJson wins tie over InstallJson");
     }
     {
-        // Tie-break: merged .json beats fragment .brushLab.json at same source + revision
+        // Tie-break under explicit dev override: merged .json beats fragment .brushLab.json
         std::vector<BrushLabProfileV2::CandidateJson> cands = {
             {CspProfileV2::ProfileSource::AppDataJson, true, "frag", validJson},
             {CspProfileV2::ProfileSource::AppDataJson, false, "merged", validJson},
         };
-        Check(BrushLabProfileV2::SelectBestCandidate(cands, sha, parsed, &err) &&
+        Check(!BrushLabProfileV2::SelectBestCandidate(cands, sha, parsed, &err, false),
+              "production mode rejects AppData-only candidates");
+        Check(BrushLabProfileV2::SelectBestCandidate(cands, sha, parsed, &err, true) &&
               parsed.profilePathUtf8 == "merged",
-              "merged .json wins tie over .brushLab.json");
+              "dev override: merged .json wins tie over .brushLab.json");
     }
     {
-        // forceOverride wins over higher revision
+        // forceOverride wins over higher revision ONLY under explicit dev override
         std::vector<BrushLabProfileV2::CandidateJson> cands = {
             {CspProfileV2::ProfileSource::AppDataJson, false, "app_rev3", rev3},
             {CspProfileV2::ProfileSource::AppDataJson, false, "app_rev2_force", rev2Force},
         };
-        Check(BrushLabProfileV2::SelectBestCandidate(cands, sha, parsed, &err) &&
+        Check(BrushLabProfileV2::SelectBestCandidate(cands, sha, parsed, &err, true) &&
               parsed.forceOverride && parsed.profileRevision == 2,
-              "forceOverride beats higher non-override revision");
+              "dev override: forceOverride beats higher non-override revision");
     }
 }
 
@@ -485,29 +492,39 @@ void RunRealPeReplayTest(
 } // namespace
 
 int main() {
-    static constexpr wchar_t kExe515[] =
-        L"D:\\Codex\\2026-09-28\\cs\\work\\backup-csp515-pre-update-20261202\\live-csp515\\CLIPStudioPaint.exe";
-    static constexpr wchar_t kExe520[] =
-        L"E:\\CELSYS\\CLIP STUDIO 1.5\\CLIP STUDIO PAINT\\CLIPStudioPaint.exe";
-    static constexpr char kFrag515[] =
-        "D:\\Codex\\2026-09-28\\cs\\work\\profiles\\fragments\\6a80a8ff77f1b58cfbab73af6b7b3319706e0a6cbbbc44e87f09845ff5a31946.brushLab.json";
-    static constexpr char kFrag520[] =
-        "D:\\Codex\\2026-09-28\\cs\\work\\profiles\\fragments\\4363ae9de259378fd1618da93ac90a7da4fcdbf6867b2dc52ded73c321ca33c0.brushLab.json";
-    static constexpr char kSha515[] =
-        "6a80a8ff77f1b58cfbab73af6b7b3319706e0a6cbbbc44e87f09845ff5a31946";
-    static constexpr char kSha520[] =
-        "4363ae9de259378fd1618da93ac90a7da4fcdbf6867b2dc52ded73c321ca33c0";
+    auto getEnvW = [](const wchar_t* name) -> std::wstring {
+        wchar_t buf[32768]{};
+        const DWORD n = GetEnvironmentVariableW(name, buf, static_cast<DWORD>(_countof(buf)));
+        return (n > 0 && n < _countof(buf)) ? std::wstring(buf, n) : std::wstring();
+    };
+    auto getEnvA = [](const char* name) -> std::string {
+        char buf[32768]{};
+        const DWORD n = GetEnvironmentVariableA(name, buf, static_cast<DWORD>(_countof(buf)));
+        return (n > 0 && n < _countof(buf)) ? std::string(buf, n) : std::string();
+    };
 
-    const std::string json515 = ReadWholeFile(kFrag515);
-    const std::string json520 = ReadWholeFile(kFrag520);
+    const std::wstring exeA = getEnvW(L"CSPPLUS_REPLAY_EXE_A");
+    const std::wstring exeB = getEnvW(L"CSPPLUS_REPLAY_EXE_B");
+    const std::string profA = getEnvA("CSPPLUS_REPLAY_PROFILE_A");
+    const std::string profB = getEnvA("CSPPLUS_REPLAY_PROFILE_B");
+    static constexpr char kShaA[] =
+        "6a80a8ff77f1b58cfbab73af6b7b3319706e0a6cbbbc44e87f09845ff5a31946";
+    static constexpr char kShaB[] =
+        "4363ae9de259378fd1618da93ac90a7da4fcdbf6867b2dc52ded73c321ca33c0";
 
     TestBuiltin515ProfileComplete();
     TestSyntheticGuardKinds();
     TestDynamicVpAbsentAndUnknownHostRefusal();
-    TestJsonSelectionAndValidation(json520, kSha520);
 
-    RunRealPeReplayTest("CSP 5.1.5.0", kExe515, kFrag515, kSha515, true, &json520);
-    RunRealPeReplayTest("CSP 5.2.0.0", kExe520, kFrag520, kSha520, false, &json515);
+    if (!exeA.empty() && !exeB.empty() && !profA.empty() && !profB.empty()) {
+        const std::string jsonA = ReadWholeFile(profA.c_str());
+        const std::string jsonB = ReadWholeFile(profB.c_str());
+        TestJsonSelectionAndValidation(jsonB, kShaB);
+        RunRealPeReplayTest("HostProfileA", exeA.c_str(), profA.c_str(), kShaA, true, &jsonB);
+        RunRealPeReplayTest("HostProfileB", exeB.c_str(), profB.c_str(), kShaB, false, &jsonA);
+    } else {
+        std::printf("[REPLAY] Skipped optional local-PE replay (set CSPPLUS_REPLAY_EXE_A/B and CSPPLUS_REPLAY_PROFILE_A/B to enable).\n");
+    }
 
     std::printf("\n=== SUMMARY: passed=%d failed=%d ===\n", gPassed, gFailed);
     return gFailed == 0 ? 0 : 1;

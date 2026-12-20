@@ -5,7 +5,7 @@ using ReferenceFunction=void(*)(void*,const BrushLabBridge::Job&,std::vector<Bru
 ReferenceFunction referenceOriginal=nullptr;
 CspModDefaultWorkerTryFn bridgeDefaultWorkerTry=nullptr;
 CspModScalarComputePixelFn bridgeScalarFn=nullptr;
-bool (*bridgeIsOwned)(uint32_t,const void*) noexcept = nullptr;
+bool (*bridgeIsOwned)(uint32_t,const void*) = nullptr;
 bool bridgeMode=false;
 std::atomic<BrushLabBridge::State*> state{nullptr};
 uintptr_t base=0;bool attempted=false;std::atomic<bool> installed{false};

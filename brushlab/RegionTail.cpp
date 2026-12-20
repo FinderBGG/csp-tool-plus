@@ -29,7 +29,7 @@ std::atomic<Function> original{nullptr};
 std::atomic<bool> installed{false},enabled{false};
 bool bridgeMode=false;
 CspModRegionFinishFn bridgeFinishFn=nullptr;
-bool (*bridgeIsOwnedFn)(uint32_t,const void*) noexcept = nullptr;
+bool (*bridgeIsOwnedFn)(uint32_t,const void*) = nullptr;
 uintptr_t base=0;bool attempted=false;
 SRWLOCK installLock=SRWLOCK_INIT;
 struct Counts {

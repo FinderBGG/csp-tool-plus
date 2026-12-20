@@ -37,10 +37,10 @@ struct alignas(16) RowDispatchCB {
     uint32_t maskWidthPx = 0;
     uint32_t maskHeightPx = 0;
 
-    uint32_t sai2Flags = 0;
-    uint32_t sai2FgColorBgr = 0;
-    uint32_t sai2SelfMixGainQ15 = 32768u;
-    uint32_t sai2Pad = 0;
+    uint32_t colorMixFlags = 0;
+    uint32_t colorMixFgColorBgr = 0;
+    uint32_t colorMixSelfMixGainQ15 = 32768u;
+    uint32_t colorMixPad = 0;
 };
 static_assert(sizeof(RowDispatchCB) == 48);
 
@@ -144,10 +144,10 @@ struct alignas(16) Dab2DDesc {
     uint32_t maskWidthPx = 0;
     uint32_t maskHeightPx = 0;
 
-    uint32_t sai2Flags = 0;
-    uint32_t sai2FgColorBgr = 0;
-    uint32_t sai2SelfMixGainQ15 = 32768u;
-    uint32_t sai2Pad = 0;
+    uint32_t colorMixFlags = 0;
+    uint32_t colorMixFgColorBgr = 0;
+    uint32_t colorMixSelfMixGainQ15 = 32768u;
+    uint32_t colorMixPad = 0;
 
     uint32_t paperFlags = 4u;
     int32_t  paperParam50 = 0;
@@ -212,14 +212,14 @@ struct BatchDabItem {
     uint32_t tipMode = 0, nonHq = 0, maskEnabled = 0, maskStrideWords = 0;
     int32_t  maskBaseX = 0, maskBaseY = 0;
     uint32_t maskWidthPx = 0, maskHeightPx = 0;
-    uint32_t sai2Flags = 0, sai2FgColorBgr = 0, sai2SelfMixGainQ15 = 32768u, sai2Pad = 0;
+    uint32_t colorMixFlags = 0, colorMixFgColorBgr = 0, colorMixSelfMixGainQ15 = 32768u, colorMixPad = 0;
     uint32_t paperFlags = 4u;
     int32_t  paperParam50 = 0, paperEmphMid = 0, paperBcLo = 0;
     int32_t  paperBcHi = 0, paperBcOutLo = 0, paperBcOutHi = 0, paperBcSlope = 0;
 };
 static_assert(sizeof(BatchDabItem) == 208);
 
-struct alignas(16) Sai2TipUpdateCB {
+struct alignas(16) ColorMixTipUpdateCB {
     int32_t  clipX = 0;
     int32_t  clipY = 0;
     uint32_t width = 0;
@@ -260,9 +260,9 @@ struct alignas(16) Sai2TipUpdateCB {
     int32_t  tipRowStepX0 = 0;
     int32_t  tipRowStepY0 = 0;
 };
-static_assert(sizeof(Sai2TipUpdateCB) == 128);
+static_assert(sizeof(ColorMixTipUpdateCB) == 128);
 
-struct Sai2SampleCell {
+struct ColorMixSampleCell {
     int32_t  strokeSlot = -1;
     int32_t  strokeL = 0;
     int32_t  strokeT = 0;
@@ -278,7 +278,7 @@ struct Sai2SampleCell {
     uint32_t pad0 = 0;
     uint32_t pad1 = 0;
 };
-static_assert(sizeof(Sai2SampleCell) == 48);
+static_assert(sizeof(ColorMixSampleCell) == 48);
 
 struct SamplerAccumDelta {
     uint64_t sumA = 0;
@@ -372,12 +372,12 @@ struct alignas(16) DabWetM3Desc {
     uint32_t brushPercep2 = 0;
     uint32_t pickupOnly = 0;
     uint32_t naturalMediaMode = 0;
-    uint32_t sai2PaintMode = 0;
+    uint32_t colorMixPaintMode = 0;
 
-    uint32_t sai2FgColorBgr = 0;
-    uint32_t sai2CarryRG = 0;
-    uint32_t sai2CarryBW = 0;
-    uint32_t sai2ExtraFlags = 0;
+    uint32_t colorMixFgColorBgr = 0;
+    uint32_t colorMixCarryRG = 0;
+    uint32_t colorMixCarryBW = 0;
+    uint32_t colorMixExtraFlags = 0;
 
     uint32_t paperFlags = 4u;
     int32_t  paperParam50 = 0;
@@ -526,12 +526,12 @@ struct alignas(16) DabWetM2Desc {
     uint32_t prePurePercep1 = 0;
     uint32_t prePurePercep2 = 0;
     uint32_t naturalMediaMode = 0;
-    uint32_t sai2PaintMode = 0;
+    uint32_t colorMixPaintMode = 0;
 
-    uint32_t sai2CarryRG = 0;
-    uint32_t sai2CarryBW = 0;
-    uint32_t sai2ExtraFlags = 0;
-    uint32_t sai2Pad = 0;
+    uint32_t colorMixCarryRG = 0;
+    uint32_t colorMixCarryBW = 0;
+    uint32_t colorMixExtraFlags = 0;
+    uint32_t colorMixPad = 0;
 
     uint32_t paperFlags = 4u;
     int32_t  paperParam50 = 0;
@@ -543,30 +543,30 @@ struct alignas(16) DabWetM2Desc {
     int32_t  paperBcOutHi = 0;
     int32_t  paperBcSlope = 0;
 
-    uint32_t sai2TailRG = 0;
-    uint32_t sai2TailBK = 0;
-    float    sai2GradOriginX = 0.0f;
-    float    sai2GradOriginY = 0.0f;
+    uint32_t colorMixTailRG = 0;
+    uint32_t colorMixTailBK = 0;
+    float    colorMixGradOriginX = 0.0f;
+    float    colorMixGradOriginY = 0.0f;
 
-    float    sai2GradDirX = 0.0f;
-    float    sai2GradDirY = 0.0f;
-    uint32_t sai2HybridLocalW15 = 0;
-    uint32_t sai2HybridFlags = 0;
+    float    colorMixGradDirX = 0.0f;
+    float    colorMixGradDirY = 0.0f;
+    uint32_t colorMixHybridLocalW15 = 0;
+    uint32_t colorMixHybridFlags = 0;
 
-    float    sai2ResHalfSpan = 0.0f;
-    float    sai2ResKpRgb = 1.0f;
-    float    sai2ResKpA = 1.0f;
-    float    sai2ResDiffW = 0.0f;
+    float    colorMixResHalfSpan = 0.0f;
+    float    colorMixResKpRgb = 1.0f;
+    float    colorMixResKpA = 1.0f;
+    float    colorMixResDiffW = 0.0f;
 
-    float    sai2ResKLoad = 1.0f;
-    float    sai2ResKDilute = 1.0f;
-    float    sai2ResBlending = 0.0f;
-    float    sai2ResMaxAlpha = 1.0f;
+    float    colorMixResKLoad = 1.0f;
+    float    colorMixResKDilute = 1.0f;
+    float    colorMixResBlending = 0.0f;
+    float    colorMixResMaxAlpha = 1.0f;
 
-    float    sai2ResHalfH = 0.0f;
-    float    sai2ResBasisUx = 1.0f;
-    float    sai2ResBasisUy = 0.0f;
-    uint32_t sai2ResFlags = 0u;
+    float    colorMixResHalfH = 0.0f;
+    float    colorMixResBasisUx = 1.0f;
+    float    colorMixResBasisUy = 0.0f;
+    uint32_t colorMixResFlags = 0u;
 
     float    circleCx = 0.0f;
     float    circleCy = 0.0f;
@@ -581,7 +581,7 @@ struct alignas(16) DabWetM2Desc {
 static_assert(sizeof(DabWetM2Desc) == 528);
 static_assert(sizeof(DabWetM2Desc) % 16 == 0);
 
-struct alignas(16) Sai2ReservoirUpdateCB {
+struct alignas(16) ColorMixReservoirUpdateCB {
     int32_t  clipX = 0;
     int32_t  clipY = 0;
     uint32_t width = 0;
@@ -622,8 +622,8 @@ struct alignas(16) Sai2ReservoirUpdateCB {
     float    basisUx = 1.0f;
     float    basisUy = 0.0f;
 };
-static_assert(sizeof(Sai2ReservoirUpdateCB) == 128);
-static_assert(sizeof(Sai2ReservoirUpdateCB) % 16 == 0);
+static_assert(sizeof(ColorMixReservoirUpdateCB) == 128);
+static_assert(sizeof(ColorMixReservoirUpdateCB) % 16 == 0);
 
 struct alignas(16) DabWetM1Desc {
     int32_t  clipX = 0;
@@ -714,7 +714,7 @@ struct alignas(16) DabWetM1Desc {
     int32_t  blurSubY = 0;
     uint32_t blurSubW = 0;
     uint32_t blurSubH = 0;
-    uint32_t sai2PaintMode = 0;
+    uint32_t colorMixPaintMode = 0;
 
     uint32_t paperFlags = 4u;
     int32_t  paperParam50 = 0;
@@ -726,10 +726,10 @@ struct alignas(16) DabWetM1Desc {
     int32_t  paperBcOutHi = 0;
     int32_t  paperBcSlope = 0;
 
-    uint32_t sai2FgColorBgr = 0;
-    uint32_t sai2ExtraFlags = 0;
-    uint32_t sai2Pad0 = 0;
-    uint32_t sai2Pad1 = 0;
+    uint32_t colorMixFgColorBgr = 0;
+    uint32_t colorMixExtraFlags = 0;
+    uint32_t colorMixPad0 = 0;
+    uint32_t colorMixPad1 = 0;
 };
 static_assert(sizeof(DabWetM1Desc) == 336);
 static_assert(sizeof(DabWetM1Desc) % 16 == 0);
@@ -1329,9 +1329,9 @@ void main(uint3 tid : SV_DispatchThreadID) {
 }
 )HLSL";
 
-inline constexpr char sai2SelfMixHlslHelper[] =
+inline constexpr char colorMixSelfMixHlslHelper[] =
 R"HLSL(
-float3 applySai2PaintModeF(float3 p, float3 c, float ac, uint mode, float maxAlpha) {
+float3 applyColorMixPaintModeF(float3 p, float3 c, float ac, uint mode, float maxAlpha) {
     if ((mode != 1u && mode != 2u) || ac <= 0.0f) return p;
     float mA = saturate(maxAlpha);
     float vc = max(c.x, max(c.y, c.z));
@@ -1346,15 +1346,15 @@ float3 applySai2PaintModeF(float3 p, float3 c, float ac, uint mode, float maxAlp
     float3 m = 0.75f * c + (c * p) * (0.25f / denom);
     return saturate(m + t * (p - m));
 }
-uint3 applySai2PaintMode8(uint3 paintRgb8, uint3 canvasRgb8, uint canvasA8, uint mode) {
+uint3 applyColorMixPaintMode8(uint3 paintRgb8, uint3 canvasRgb8, uint canvasA8, uint mode) {
     if (mode == 0u || canvasA8 == 0u) return paintRgb8;
     float3 p = saturate(float3(paintRgb8) * (1.0f / 255.0f));
     float3 c = saturate(float3(canvasRgb8) * (1.0f / 255.0f));
     float ac = saturate(float(canvasA8) * (1.0f / 255.0f));
-    float3 res = applySai2PaintModeF(p, c, ac, mode, 1.0f);
+    float3 res = applyColorMixPaintModeF(p, c, ac, mode, 1.0f);
     return uint3(clamp(round(res * 255.0f), 0.0f, 255.0f));
 }
-uint mixColorSai2(uint prevBgr, uint dabBgr, uint w) {
+uint mixColorColorMix(uint prevBgr, uint dabBgr, uint w) {
     if (w == 0u) return prevBgr & 0x00FFFFFFu;
     if (w >= 32768u) return dabBgr & 0x00FFFFFFu;
     int3 ca = int3(int(prevBgr & 255u), int((prevBgr >> 8) & 255u), int((prevBgr >> 16) & 255u));
@@ -1365,7 +1365,7 @@ uint mixColorSai2(uint prevBgr, uint dabBgr, uint w) {
         (prod.x >= 0) ? ((prod.x + 16384) >> 15) : -(((-prod.x) + 16384) >> 15),
         (prod.y >= 0) ? ((prod.y + 16384) >> 15) : -(((-prod.y) + 16384) >> 15),
         (prod.z >= 0) ? ((prod.z + 16384) >> 15) : -(((-prod.z) + 16384) >> 15));
-    // Exact sai2.exe @ 0x20bed9..0x20bee5 1-LSB anti-stall nudge for gentle multi-pass glazing
+    // Exact bristle-carry model 1-LSB anti-stall nudge for gentle multi-pass glazing
     if (w >= 128u) {
         if (delta.x == 0 && diff.x != 0) delta.x = (diff.x > 0) ? 1 : -1;
         if (delta.y == 0 && diff.y != 0) delta.y = (diff.y > 0) ? 1 : -1;
@@ -1374,7 +1374,7 @@ uint mixColorSai2(uint prevBgr, uint dabBgr, uint w) {
     uint3 c = uint3(clamp(ca + delta, int3(0, 0, 0), int3(255, 255, 255)));
     return c.x | (c.y << 8) | (c.z << 16);
 }
-uint applySai2TipTint8(uint dabBgr24, uint fgBgr24, uint paintBgr24, bool isPureAlpha) {
+uint applyColorMixTipTint8(uint dabBgr24, uint fgBgr24, uint paintBgr24, bool isPureAlpha) {
     if (isPureAlpha || ((dabBgr24 & 0x00FFFFFFu) == (fgBgr24 & 0x00FFFFFFu))) {
         return paintBgr24 & 0x00FFFFFFu;
     }
@@ -1384,12 +1384,12 @@ uint applySai2TipTint8(uint dabBgr24, uint fgBgr24, uint paintBgr24, bool isPure
     int3 outRgb   = clamp(dabRgb + (paintRgb - fgRgb), int3(0, 0, 0), int3(255, 255, 255));
     return uint(outRgb.z) | (uint(outRgb.y) << 8) | (uint(outRgb.x) << 16);
 }
-uint3 applySai2Dab0Fallback8(uint3 srcRgb, uint3 baseRgb, uint baseA, uint mode, float blending, bool softOpaqueCap, bool preserveOpacity) {
+uint3 applyColorMixDab0Fallback8(uint3 srcRgb, uint3 baseRgb, uint baseA, uint mode, float blending, bool softOpaqueCap, bool preserveOpacity) {
     if (mode == 0u || baseA == 0u) return srcRgb;
     float3 p = saturate(float3(srcRgb) * (1.0f / 255.0f));
     float3 b = saturate(float3(baseRgb) * (1.0f / 255.0f));
     float ba = preserveOpacity ? 1.0f : saturate(float(baseA) * (1.0f / 255.0f));
-    float3 modRgb = applySai2PaintModeF(p, b, ba, mode, 1.0f);
+    float3 modRgb = applyColorMixPaintModeF(p, b, ba, mode, 1.0f);
     float bl = saturate(blending);
     float softCap = softOpaqueCap ? min(ba * bl, 0.5f) : 0.0f;
     float kLoad = pow(max(0.0f, 1.0f - bl), 1.6f) * (1.0f - softCap);
@@ -1540,9 +1540,9 @@ uint3 computeNonTsOpaque8(uint blendMode, uint3 baseRgb, uint3 srcRgb, uint a15)
 }
 )HLSL";
 
-inline constexpr char updateSai2TipShaderText[] =
+inline constexpr char updateColorMixTipShaderText[] =
 R"HLSL(
-cbuffer Sai2TipCB : register(b0) {
+cbuffer ColorMixTipCB : register(b0) {
     int  clipX, clipY;
     uint width, height;
 
@@ -1562,7 +1562,7 @@ cbuffer Sai2TipCB : register(b0) {
     int tipStepX0, tipStepY0, tipRowStepX0, tipRowStepY0;
 };
 
-struct Sai2SampleCell {
+struct ColorMixSampleCell {
     int  strokeSlot;
     int  strokeL;
     int  strokeT;
@@ -1581,7 +1581,7 @@ struct Sai2SampleCell {
 
 StructuredBuffer<uint2>          gTilePool     : register(t0);
 StructuredBuffer<uint>           gUnderlayPool : register(t1);
-StructuredBuffer<Sai2SampleCell> gSampleCells  : register(t2);
+StructuredBuffer<ColorMixSampleCell> gSampleCells  : register(t2);
 Texture2D<uint>                  gTipTex       : register(t3);
 RWStructuredBuffer<uint4>        gTipState     : register(u0);
 
@@ -1606,7 +1606,7 @@ void main(uint3 gtid : SV_GroupThreadID, uint gi : SV_GroupIndex) {
     bool wcD0Fill    = (tipFlags & 8u) != 0u;
     bool hasTipMask  = ((tipFlags & 256u) != 0u) && (tipW > 0u) && (tipH > 0u);
 
-    // Exact sai2.exe @ 0x207703..0x20770d per-pixel alpha threshold & replacement
+    // Exact bristle-carry model per-pixel alpha threshold & replacement
     float  threshA = 1.0f / 128.0f;
     float3 subC    = float3(0.0f, 0.0f, 0.0f);
     float  subA    = 0.0f;
@@ -1657,7 +1657,7 @@ void main(uint3 gtid : SV_GroupThreadID, uint gi : SV_GroupIndex) {
                 bool cellBaseKnown = (hasBaseLayer == 0u);
 
                 [loop] for (uint ci = 0u; ci < cellCount; ++ci) {
-                    Sai2SampleCell c = gSampleCells[ci];
+                    ColorMixSampleCell c = gSampleCells[ci];
                     if (c.strokeSlot >= 0 &&
                         px >= c.strokeL && py >= c.strokeT &&
                         px < c.strokeL + int(c.strokeW) && py < c.strokeT + int(c.strokeH)) {
@@ -1743,19 +1743,19 @@ void main(uint3 gtid : SV_GroupThreadID, uint gi : SV_GroupIndex) {
         float3 cPre = saturate(gsSumPreA[0].xyz * invCnt);
         float3 cStr = (aAvg >= (1.0f / 128.0f)) ? saturate(cPre / aAvg) : p;
 
-        // Exact sai2.exe @ 0x32627: Preserve Opacity (+0x3b0)
+        // Exact bristle-carry model: Preserve Opacity (+0x3b0)
         if (preserveOpacity && aAvg >= (1.0f / 128.0f)) {
             aAvg = 1.0f;
             cPre = cStr;
         }
-        // Exact sai2.exe @ 0x327ac: stroke-end flush (+0xcad == 1)
+        // Exact bristle-carry model: stroke-end flush (+0xcad == 1)
         if (strokeEndFlush && hasPrev) {
             cPre *= prevAAvg;
             aAvg *= prevAAvg;
             cStr = (aAvg >= (1.0f / 128.0f)) ? saturate(cPre / aAvg) : p;
         }
 
-        float3 pMod = transparentFg ? p : applySai2PaintModeF(p, cStr, aAvg, mode, maxAlpha);
+        float3 pMod = transparentFg ? p : applyColorMixPaintModeF(p, cStr, aAvg, mode, maxAlpha);
 
         float bl = saturate(blending);
         float dl = saturate(dilution);
@@ -1993,10 +1993,10 @@ cbuffer RowDispatch : register(b0) {
     int maskBaseY;
     uint maskWidthPx;
     uint maskHeightPx;
-    uint sai2Flags;
-    uint sai2FgColorBgr;
-    uint sai2SelfMixGainQ15;
-    uint sai2Pad;
+    uint colorMixFlags;
+    uint colorMixFgColorBgr;
+    uint colorMixSelfMixGainQ15;
+    uint colorMixPad;
 };
 struct GpuRow {
     uint4 geometry, flags;
@@ -2010,7 +2010,7 @@ Texture2D<uint> tip : register(t0);
 Texture2D<uint> paper : register(t1);
 StructuredBuffer<GpuRow> rows : register(t2);
 StructuredBuffer<uint> maskBuf : register(t3);
-StructuredBuffer<uint4> sai2TipState : register(t14);
+StructuredBuffer<uint4> colorMixTipState : register(t14);
 RWStructuredBuffer<uint2> tilePool : register(u0);
 
 uint mixColor(uint a, uint b, uint w) {
@@ -2140,9 +2140,9 @@ void main(uint3 pos : SV_DispatchThreadID) {
     uint index = row.geometry.x + pos.x;
     uint2 previous = tilePool[index];
     uint prior = previous.x & 0xFFFFu;
-    uint sai2Mode = sai2Flags & 3u;
-    bool sai2SelfMix = (sai2Mode != 0u) && ((sai2Flags & 4u) != 0u);
-    if (!sai2SelfMix) {
+    uint colorMixMode = colorMixFlags & 3u;
+    bool colorMixSelfMix = (colorMixMode != 0u) && ((colorMixFlags & 4u) != 0u);
+    if (!colorMixSelfMix) {
         if (ink.z) {
             if (alpha <= prior) return;
             prior = alpha;
@@ -2154,9 +2154,9 @@ void main(uint3 pos : SV_DispatchThreadID) {
         }
         tilePool[index] = uint2(prior, (previous.y & 0xff000000u) | (color & 0x00ffffffu));
     } else {
-        uint4 tipInfo  = sai2TipState[1];
-        uint4 tipExtra = sai2TipState[2];
-        uint paintBgr  = (tipInfo.y != 0u) ? (tipInfo.x & 0x00FFFFFFu) : (sai2FgColorBgr & 0x00FFFFFFu);
+        uint4 tipInfo  = colorMixTipState[1];
+        uint4 tipExtra = colorMixTipState[2];
+        uint paintBgr  = (tipInfo.y != 0u) ? (tipInfo.x & 0x00FFFFFFu) : (colorMixFgColorBgr & 0x00FFFFFFu);
         uint tipOutA15 = (tipInfo.y != 0u) ? ((tipExtra.y >> 16) & 0xFFFFu) : 32768u;
         uint effCoverage = coverage;
         if (tipOutA15 < 32768u) {
@@ -2166,7 +2166,7 @@ void main(uint3 pos : SV_DispatchThreadID) {
             if (alpha == 0u) return;
         }
         uint baseKnownBit = (tipInfo.z != 0u) ? 0x40000000u : 0u;
-        uint dabBgr = applySai2TipTint8(color, sai2FgColorBgr, paintBgr, (sai2Flags & 8u) != 0u);
+        uint dabBgr = applyColorMixTipTint8(color, colorMixFgColorBgr, paintBgr, (colorMixFlags & 8u) != 0u);
         uint oldPrior = prior;
         uint newPrior = oldPrior;
         uint outColor = dabBgr;
@@ -2176,13 +2176,13 @@ void main(uint3 pos : SV_DispatchThreadID) {
                 uint effPrior = oldPrior;
                 if (effPrior < ink.y) effPrior += ((ink.y - effPrior) * effCoverage) >> 15;
                 uint w = min(32768u, scaled / max(effPrior, 1u));
-                outColor = mixColorSai2(previous.y, dabBgr, w);
+                outColor = mixColorColorMix(previous.y, dabBgr, w);
             }
         } else if (oldPrior == 0u || alpha == 32768u) {
             newPrior = max(oldPrior, alpha);
         } else {
             if (newPrior < ink.y) newPrior += ((ink.y - newPrior) * effCoverage) >> 15;
-            if (newPrior != alpha) outColor = mixColorSai2(previous.y, dabBgr, scaled / newPrior);
+            if (newPrior != alpha) outColor = mixColorColorMix(previous.y, dabBgr, scaled / newPrior);
         }
         tilePool[index] = uint2(newPrior & 0xFFFFu, 0x80000000u | baseKnownBit | (outColor & 0x00FFFFFFu));
     }
@@ -2215,7 +2215,7 @@ cbuffer DabCB : register(b0) {
     uint tipMode, nonHq, maskEnabled, maskStrideWords;
     int maskBaseX, maskBaseY;
     uint maskWidthPx, maskHeightPx;
-    uint sai2Flags, sai2FgColorBgr, sai2SelfMixGainQ15, sai2Pad;
+    uint colorMixFlags, colorMixFgColorBgr, colorMixSelfMixGainQ15, colorMixPad;
     uint paperFlags;
     int paperParam50, paperEmphMid, paperBcLo;
     int paperBcHi, paperBcOutLo, paperBcOutHi, paperBcSlope;
@@ -2238,7 +2238,7 @@ Texture2D<uint> tip : register(t0);
 Texture2D<uint> paper : register(t1);
 StructuredBuffer<TileGridCell> tileMap : register(t2);
 StructuredBuffer<uint> maskBuf : register(t3);
-StructuredBuffer<uint4> sai2TipState : register(t14);
+StructuredBuffer<uint4> colorMixTipState : register(t14);
 RWStructuredBuffer<uint2> tilePool : register(u0);
 
 uint mixColor(uint a, uint b, uint w) {
@@ -2392,9 +2392,9 @@ void main(uint3 tid : SV_DispatchThreadID) {
     uint index = uint(slot) * slotStridePixels + localY * cW + localX;
     uint2 previous = tilePool[index];
     uint prior = previous.x & 0xFFFFu;
-    uint sai2Mode = sai2Flags & 3u;
-    bool sai2SelfMix = (sai2Mode != 0u) && ((sai2Flags & 4u) != 0u);
-    if (!sai2SelfMix) {
+    uint colorMixMode = colorMixFlags & 3u;
+    bool colorMixSelfMix = (colorMixMode != 0u) && ((colorMixFlags & 4u) != 0u);
+    if (!colorMixSelfMix) {
         if (maxMode) {
             if (alpha <= prior) return;
             prior = alpha;
@@ -2406,9 +2406,9 @@ void main(uint3 tid : SV_DispatchThreadID) {
         }
         tilePool[index] = uint2(prior, (previous.y & 0xff000000u) | (color & 0x00ffffffu));
     } else {
-        uint4 tipInfo  = sai2TipState[1];
-        uint4 tipExtra = sai2TipState[2];
-        uint paintBgr  = (tipInfo.y != 0u) ? (tipInfo.x & 0x00FFFFFFu) : (sai2FgColorBgr & 0x00FFFFFFu);
+        uint4 tipInfo  = colorMixTipState[1];
+        uint4 tipExtra = colorMixTipState[2];
+        uint paintBgr  = (tipInfo.y != 0u) ? (tipInfo.x & 0x00FFFFFFu) : (colorMixFgColorBgr & 0x00FFFFFFu);
         uint tipOutA15 = (tipInfo.y != 0u) ? ((tipExtra.y >> 16) & 0xFFFFu) : 32768u;
         uint effCoverage = coverage;
         if (tipOutA15 < 32768u) {
@@ -2418,7 +2418,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
             if (alpha == 0u) return;
         }
         uint baseKnownBit = (tipInfo.z != 0u) ? 0x40000000u : 0u;
-        uint dabBgr = applySai2TipTint8(color, sai2FgColorBgr, paintBgr, (sai2Flags & 8u) != 0u);
+        uint dabBgr = applyColorMixTipTint8(color, colorMixFgColorBgr, paintBgr, (colorMixFlags & 8u) != 0u);
         uint oldPrior = prior;
         uint newPrior = oldPrior;
         uint outColor = dabBgr;
@@ -2428,13 +2428,13 @@ void main(uint3 tid : SV_DispatchThreadID) {
                 uint effPrior = oldPrior;
                 if (effPrior < targetAlpha) effPrior += ((targetAlpha - effPrior) * effCoverage) >> 15;
                 uint w = min(32768u, scaled / max(effPrior, 1u));
-                outColor = mixColorSai2(previous.y, dabBgr, w);
+                outColor = mixColorColorMix(previous.y, dabBgr, w);
             }
         } else if (oldPrior == 0u || alpha == 32768u) {
             newPrior = max(oldPrior, alpha);
         } else {
             if (newPrior < targetAlpha) newPrior += ((targetAlpha - newPrior) * effCoverage) >> 15;
-            if (newPrior != alpha) outColor = mixColorSai2(previous.y, dabBgr, scaled / newPrior);
+            if (newPrior != alpha) outColor = mixColorColorMix(previous.y, dabBgr, scaled / newPrior);
         }
         tilePool[index] = uint2(newPrior & 0xFFFFu, 0x80000000u | baseKnownBit | (outColor & 0x00FFFFFFu));
     }
@@ -2589,7 +2589,7 @@ cbuffer DabCB : register(b0) {
     uint tipMode, nonHq, maskEnabled, maskStrideWords;
     int maskBaseX, maskBaseY;
     uint maskWidthPx, maskHeightPx;
-    uint sai2Flags, sai2FgColorBgr, sai2SelfMixGainQ15, sai2Pad;
+    uint colorMixFlags, colorMixFgColorBgr, colorMixSelfMixGainQ15, colorMixPad;
     uint paperFlags;
     int paperParam50, paperEmphMid, paperBcLo;
     int paperBcHi, paperBcOutLo, paperBcOutHi, paperBcSlope;
@@ -2613,7 +2613,7 @@ Texture2D<uint> paper : register(t1);
 StructuredBuffer<TileGridCell> tileMap : register(t2);
 StructuredBuffer<uint> maskBuf : register(t3);
 Texture2D<float4> paperMip : register(t6);
-StructuredBuffer<uint4> sai2TipState : register(t14);
+StructuredBuffer<uint4> colorMixTipState : register(t14);
 SamplerState linearClamp : register(s0);
 SamplerState linearWrap : register(s1);
 RWStructuredBuffer<uint2> tilePool : register(u0);
@@ -2807,9 +2807,9 @@ void main(uint3 tid : SV_DispatchThreadID) {
     uint index = uint(slot) * slotStridePixels + localY * cW + localX;
     uint2 previous = tilePool[index];
     uint prior = previous.x & 0xFFFFu;
-    uint sai2Mode = sai2Flags & 3u;
-    bool sai2SelfMix = (sai2Mode != 0u) && ((sai2Flags & 4u) != 0u);
-    if (!sai2SelfMix) {
+    uint colorMixMode = colorMixFlags & 3u;
+    bool colorMixSelfMix = (colorMixMode != 0u) && ((colorMixFlags & 4u) != 0u);
+    if (!colorMixSelfMix) {
         if (maxMode) {
             if (alpha <= prior) return;
             prior = alpha;
@@ -2821,9 +2821,9 @@ void main(uint3 tid : SV_DispatchThreadID) {
         }
         tilePool[index] = uint2(prior, (previous.y & 0xff000000u) | (color & 0x00ffffffu));
     } else {
-        uint4 tipInfo  = sai2TipState[1];
-        uint4 tipExtra = sai2TipState[2];
-        uint paintBgr  = (tipInfo.y != 0u) ? (tipInfo.x & 0x00FFFFFFu) : (sai2FgColorBgr & 0x00FFFFFFu);
+        uint4 tipInfo  = colorMixTipState[1];
+        uint4 tipExtra = colorMixTipState[2];
+        uint paintBgr  = (tipInfo.y != 0u) ? (tipInfo.x & 0x00FFFFFFu) : (colorMixFgColorBgr & 0x00FFFFFFu);
         uint tipOutA15 = (tipInfo.y != 0u) ? ((tipExtra.y >> 16) & 0xFFFFu) : 32768u;
         uint effCoverage = coverage;
         if (tipOutA15 < 32768u) {
@@ -2833,7 +2833,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
             if (alpha == 0u) return;
         }
         uint baseKnownBit = (tipInfo.z != 0u) ? 0x40000000u : 0u;
-        uint dabBgr = applySai2TipTint8(color, sai2FgColorBgr, paintBgr, (sai2Flags & 8u) != 0u);
+        uint dabBgr = applyColorMixTipTint8(color, colorMixFgColorBgr, paintBgr, (colorMixFlags & 8u) != 0u);
         uint oldPrior = prior;
         uint newPrior = oldPrior;
         uint outColor = dabBgr;
@@ -2844,13 +2844,13 @@ void main(uint3 tid : SV_DispatchThreadID) {
 )HLSL"
 R"HLSL(                if (effPrior < targetAlpha) effPrior += ((targetAlpha - effPrior) * effCoverage) >> 15;
                 uint w = min(32768u, scaled / max(effPrior, 1u));
-                outColor = mixColorSai2(previous.y, dabBgr, w);
+                outColor = mixColorColorMix(previous.y, dabBgr, w);
             }
         } else if (oldPrior == 0u || alpha == 32768u) {
             newPrior = max(oldPrior, alpha);
         } else {
             if (newPrior < targetAlpha) newPrior += ((targetAlpha - newPrior) * effCoverage) >> 15;
-            if (newPrior != alpha) outColor = mixColorSai2(previous.y, dabBgr, scaled / newPrior);
+            if (newPrior != alpha) outColor = mixColorColorMix(previous.y, dabBgr, scaled / newPrior);
         }
         tilePool[index] = uint2(newPrior & 0xFFFFu, 0x80000000u | baseKnownBit | (outColor & 0x00FFFFFFu));
     }
@@ -2949,9 +2949,9 @@ uint3 nmApplyWetEdgeAndGranulationLin(float3 lin, uint rawCoverage, uint texture
 uint3 nmApplyWetEdgeAndGranulation(uint3 rgb16, uint rawCoverage, uint textured, uint paperPg255) {
     return nmApplyWetEdgeAndGranulationLin(nmSrgbToLin(float3(rgb16) * (1.0f / 65535.0f)), rawCoverage, textured, paperPg255);
 }
-// Exact SAI2 0x32830 Vivid (1) & Deep (2) ink modulation in normalized sRGB [0, 1].
+// Exact ColorMix pigment modulation Vivid (1) & Deep (2) ink modulation in normalized sRGB [0, 1].
 // Bypassed strictly when mode != 1u && mode != 2u (0-LSB bit-exact native path preserved).
-uint3 nmApplySai2PaintMode16(uint3 paintRgb16, uint3 canvasRgb16, uint canvasA16, uint mode) {
+uint3 nmApplyColorMixPaintMode16(uint3 paintRgb16, uint3 canvasRgb16, uint canvasA16, uint mode) {
     if ((mode != 1u && mode != 2u) || canvasA16 == 0u) return paintRgb16;
     float3 p = saturate(float3(paintRgb16) * (1.0f / 65535.0f));
     float3 c = saturate(float3(canvasRgb16) * (1.0f / 65535.0f));
@@ -3000,8 +3000,8 @@ cbuffer WetM3CB : register(b0) {
 
     uint perceptualBrightness, samplerEnabled, samplerPerceptual, samplerBrightness;
     uint hasStrokeMask, strokeMaskAccum, brushPercep0, brushPercep1;
-    uint brushPercep2, pickupOnly, naturalMediaMode, sai2PaintMode;
-    uint sai2FgColorBgr, sai2CarryRG, sai2CarryBW, sai2ExtraFlags;
+    uint brushPercep2, pickupOnly, naturalMediaMode, colorMixPaintMode;
+    uint colorMixFgColorBgr, colorMixCarryRG, colorMixCarryBW, colorMixExtraFlags;
     uint paperFlags;
     int paperParam50, paperEmphMid, paperBcLo;
     int paperBcHi, paperBcOutLo, paperBcOutHi, paperBcSlope;
@@ -3268,15 +3268,15 @@ R"HLSL(
             uint effBrushR = brushR;
             uint effBrushG = brushG;
             uint effBrushB = brushB;
-            bool sai2Precomputed = (sai2PaintMode != 0u) && ((sai2ExtraFlags & 4u) != 0u);
-            if (sai2PaintMode != 0u && !sai2Precomputed && dstA != 0u) {
-                bool hasFg = (sai2ExtraFlags & 2u) != 0u;
+            bool colorMixPrecomputed = (colorMixPaintMode != 0u) && ((colorMixExtraFlags & 4u) != 0u);
+            if (colorMixPaintMode != 0u && !colorMixPrecomputed && dstA != 0u) {
+                bool hasFg = (colorMixExtraFlags & 2u) != 0u;
                 uint3 pureFg = hasFg
-                    ? uint3(((sai2FgColorBgr >> 16) & 255u) * 257u,
-                            ((sai2FgColorBgr >> 8) & 255u) * 257u,
-                            (sai2FgColorBgr & 255u) * 257u)
+                    ? uint3(((colorMixFgColorBgr >> 16) & 255u) * 257u,
+                            ((colorMixFgColorBgr >> 8) & 255u) * 257u,
+                            (colorMixFgColorBgr & 255u) * 257u)
                     : uint3(brushR, brushG, brushB);
-                uint3 mRgb = nmApplySai2PaintMode16(pureFg, uint3(dstR, dstG, dstB), dstA, sai2PaintMode);
+                uint3 mRgb = nmApplyColorMixPaintMode16(pureFg, uint3(dstR, dstG, dstB), dstA, colorMixPaintMode);
                 effBrushR = mRgb.x; effBrushG = mRgb.y; effBrushB = mRgb.z;
             }
             uint newR = effBrushR;
@@ -3305,7 +3305,7 @@ R"HLSL(
                         uint3 pDst = (hasPDstSamp && samplerBrightness == perceptualBrightness)
                             ? pDstSamp
                             : perceptualFwd(dstR, dstG, dstB, perceptualBrightness);
-                        uint3 pBrush = (sai2PaintMode != 0u && !sai2Precomputed)
+                        uint3 pBrush = (colorMixPaintMode != 0u && !colorMixPrecomputed)
                             ? perceptualFwd(effBrushR, effBrushG, effBrushB, perceptualBrightness)
                             : uint3(brushPercep0, brushPercep1, brushPercep2);
                         uint3 pMix = pDst;
@@ -3418,19 +3418,19 @@ cbuffer WetM2CB : register(b0) {
     uint sampPercep0, sampPercep1, sampPercep2, samplerPerceptual;
     uint mainPercep0, mainPercep1, mainPercep2, samplerBrightness;
     uint subPercep0, subPercep1, subPercep2, prePurePercep0;
-    uint prePurePercep1, prePurePercep2, naturalMediaMode, sai2PaintMode;
-    uint sai2CarryRG, sai2CarryBW, sai2ExtraFlags, sai2Pad;
+    uint prePurePercep1, prePurePercep2, naturalMediaMode, colorMixPaintMode;
+    uint colorMixCarryRG, colorMixCarryBW, colorMixExtraFlags, colorMixPad;
     uint paperFlags;
     int paperParam50, paperEmphMid, paperBcLo;
     int paperBcHi, paperBcOutLo, paperBcOutHi, paperBcSlope;
-    uint sai2TailRG, sai2TailBK;
-    float sai2GradOriginX, sai2GradOriginY;
-    float sai2GradDirX, sai2GradDirY;
-    uint sai2HybridLocalW15, sai2HybridFlags;
-    float sai2ResHalfSpan, sai2ResKpRgb, sai2ResKpA, sai2ResDiffW;
-    float sai2ResKLoad, sai2ResKDilute, sai2ResBlending, sai2ResMaxAlpha;
-    float sai2ResHalfH, sai2ResBasisUx, sai2ResBasisUy;
-    uint sai2ResFlags;
+    uint colorMixTailRG, colorMixTailBK;
+    float colorMixGradOriginX, colorMixGradOriginY;
+    float colorMixGradDirX, colorMixGradDirY;
+    uint colorMixHybridLocalW15, colorMixHybridFlags;
+    float colorMixResHalfSpan, colorMixResKpRgb, colorMixResKpA, colorMixResDiffW;
+    float colorMixResKLoad, colorMixResKDilute, colorMixResBlending, colorMixResMaxAlpha;
+    float colorMixResHalfH, colorMixResBasisUx, colorMixResBasisUy;
+    uint colorMixResFlags;
     float circleCx, circleCy, circleRx, circleRy;
     float circleCosA, circleSinA, circleAaWidth;
     uint circleFlags;
@@ -3459,7 +3459,7 @@ StructuredBuffer<WetM2TileGridCell> tileMap : register(t2);
 StructuredBuffer<uint> maskBuf : register(t3);
 Buffer<uint> perceptualLut16 : register(t4);
 StructuredBuffer<uint> underlayPool : register(t5);
-Texture2D<float4> sai2Reservoir : register(t6);
+Texture2D<float4> colorMixReservoir : register(t6);
 SamplerState linearClampSampler : register(s0);
 RWStructuredBuffer<uint3> wetTilePool : register(u0);
 RWStructuredBuffer<uint> samplerAccum : register(u1);
@@ -3823,7 +3823,7 @@ R"HLSL(            uint3 prev = wetTilePool[index];
             uint3 pStSamp = uint3(0u, 0u, 0u);
             bool hasPStSamp = false;
             uint u8A = 0u, u8B = 0u, u8G = 0u, u8R = 0u;
-            if ((samplerEnabled != 0u || sai2PaintMode != 0u) && cell.underlaySlot >= 0) {
+            if ((samplerEnabled != 0u || colorMixPaintMode != 0u) && cell.underlaySlot >= 0) {
                 uint uW = cell.underlayW & 0xFFFFu;
                 uint uH = cell.underlayW >> 16;
                 int uLocalX = cx - cell.underlayL;
@@ -3842,8 +3842,8 @@ inline constexpr char accumulateWetM2ShaderPart3[] =
 R"HLSL(
             if (samplerEnabled != 0u) {
                 myCnt = 1u;
-                bool sai2Weighted = (sai2PaintMode != 0u) && ((sai2ExtraFlags & 8u) != 0u);
-                uint effStA = sai2Weighted ? ((stA * (sai2Pad >> 16) + 16384u) >> 15) : stA;
+                bool colorMixWeighted = (colorMixPaintMode != 0u) && ((colorMixExtraFlags & 8u) != 0u);
+                uint effStA = colorMixWeighted ? ((stA * (colorMixPad >> 16) + 16384u) >> 15) : stA;
                 if (effStA == 0u) {
                     if (u8A != 0u) {
                         uint wU = u8A * 257u;
@@ -3896,26 +3896,26 @@ R"HLSL(
 
             // 4. Running-color MixSetup + 16-bit stroke canvas blend (skipped if colorPickupOnly != 0).
             if (colorPickupOnly == 0u) {
-                bool sai2Unstall     = (sai2ExtraFlags & 2u) != 0u;
-                bool sai2UseRes2D    = (sai2PaintMode != 0u) && ((sai2HybridFlags & 1u) != 0u);
-                bool sai2Precomputed = (sai2PaintMode != 0u) && ((sai2ExtraFlags & 4u) != 0u) && !sai2UseRes2D;
-                bool sai2AllowHere   = (sai2PaintMode != 0u);
-                uint sai2ResOutA15   = 32768u;
+                bool colorMixUnstall     = (colorMixExtraFlags & 2u) != 0u;
+                bool colorMixUseRes2D    = (colorMixPaintMode != 0u) && ((colorMixHybridFlags & 1u) != 0u);
+                bool colorMixPrecomputed = (colorMixPaintMode != 0u) && ((colorMixExtraFlags & 4u) != 0u) && !colorMixUseRes2D;
+                bool colorMixAllowHere   = (colorMixPaintMode != 0u);
+                uint colorMixResOutA15   = 32768u;
                 uint srcR, srcG, srcB;
-                if (sai2UseRes2D) {
-                    float hw = max(sai2ResHalfSpan, 2.0f);
-                    float hh = (sai2ResHalfH > 0.0f) ? max(sai2ResHalfH, 2.0f) : hw;
-                    float2 rawU = float2(sai2ResBasisUx, sai2ResBasisUy);
+                if (colorMixUseRes2D) {
+                    float hw = max(colorMixResHalfSpan, 2.0f);
+                    float hh = (colorMixResHalfH > 0.0f) ? max(colorMixResHalfH, 2.0f) : hw;
+                    float2 rawU = float2(colorMixResBasisUx, colorMixResBasisUy);
                     float bLen = length(rawU);
                     float2 bu = (bLen > 1e-5f) ? (rawU / bLen) : float2(1.0f, 0.0f);
-                    bool flipV = (sai2ResFlags & 2u) != 0u;
+                    bool flipV = (colorMixResFlags & 2u) != 0u;
                     float2 bv = flipV ? float2(bu.y, -bu.x) : float2(-bu.y, bu.x);
-                    float2 rel = float2(float(cx) - sai2GradOriginX, float(cy) - sai2GradOriginY);
+                    float2 rel = float2(float(cx) - colorMixGradOriginX, float(cy) - colorMixGradOriginY);
                     float2 resUv = float2(
                         0.5f + dot(rel, bu) * (0.5f / hw),
                         0.5f + dot(rel, bv) * (0.5f / hh)
                     );
-                    float4 resPx = sai2Reservoir.SampleLevel(linearClampSampler, resUv, 0.0f);
+                    float4 resPx = colorMixReservoir.SampleLevel(linearClampSampler, resUv, 0.0f);
                     float resA = saturate(resPx.a);
                     float3 resRgb = (resA > 1e-5f)
                         ? saturate(resPx.rgb / resA)
@@ -3924,7 +3924,7 @@ R"HLSL(
                         min(65535u, uint(resRgb.x * 65535.0f + 0.5f)),
                         min(65535u, uint(resRgb.y * 65535.0f + 0.5f)),
                         min(65535u, uint(resRgb.z * 65535.0f + 0.5f)));
-                    sai2ResOutA15 = min(32768u, uint(resA * 32768.0f + 0.5f));
+                    colorMixResOutA15 = min(32768u, uint(resA * 32768.0f + 0.5f));
                     if (tipMode == 1u || tipMode == 3u) {
                         srcR = paint16.x; srcG = paint16.y; srcB = paint16.z;
                     } else {
@@ -3933,23 +3933,23 @@ R"HLSL(
                         int3 tinted = clamp(base16 + (int3(paint16) - main16), int3(0, 0, 0), int3(65535, 65535, 65535));
                         srcR = uint(tinted.x); srcG = uint(tinted.y); srcB = uint(tinted.z);
                     }
-                } else if (sai2Precomputed) {
-                    uint3 curCarry16 = uint3(sai2CarryRG & 0xFFFFu, sai2CarryRG >> 16, sai2CarryBW & 0xFFFFu);
+                } else if (colorMixPrecomputed) {
+                    uint3 curCarry16 = uint3(colorMixCarryRG & 0xFFFFu, colorMixCarryRG >> 16, colorMixCarryBW & 0xFFFFu);
                     uint3 paint16 = curCarry16;
-                    if ((sai2ExtraFlags & 16u) != 0u) {
-                        uint3 tailCarry16 = uint3(sai2TailRG & 0xFFFFu, sai2TailRG >> 16, sai2TailBK & 0xFFFFu);
-                        float proj = 0.5f + (float(cx) - sai2GradOriginX) * sai2GradDirX
-                                          + (float(cy) - sai2GradOriginY) * sai2GradDirY;
+                    if ((colorMixExtraFlags & 16u) != 0u) {
+                        uint3 tailCarry16 = uint3(colorMixTailRG & 0xFFFFu, colorMixTailRG >> 16, colorMixTailBK & 0xFFFFu);
+                        float proj = 0.5f + (float(cx) - colorMixGradOriginX) * colorMixGradDirX
+                                          + (float(cy) - colorMixGradOriginY) * colorMixGradDirY;
                         float s = saturate(proj);
                         float sw = s * s * (3.0f - 2.0f * s);
                         uint sw15 = min(32768u, uint(sw * 32768.0f + 0.5f));
                         uint invSw = 32768u - sw15;
                         paint16 = (tailCarry16 * invSw + curCarry16 * sw15 + 16384u) >> 15;
                     }
-                    uint hybridLocalW15 = min(32768u, sai2HybridLocalW15 & 0xFFFFu);
+                    uint hybridLocalW15 = min(32768u, colorMixHybridLocalW15 & 0xFFFFu);
                     if (hybridLocalW15 != 0u) {
-                        bool sai2Weighted = ((sai2ExtraFlags & 8u) != 0u);
-                        uint effStA = sai2Weighted ? ((stA * (sai2Pad >> 16) + 16384u) >> 15) : stA;
+                        bool colorMixWeighted = ((colorMixExtraFlags & 8u) != 0u);
+                        uint effStA = colorMixWeighted ? ((stA * (colorMixPad >> 16) + 16384u) >> 15) : stA;
                         uint cA16 = 0u;
                         uint3 cRgb16 = uint3(0u, 0u, 0u);
                         if (effStA == 0u) {
@@ -3969,8 +3969,8 @@ R"HLSL(
                         }
                         if (cA16 != 0u) {
                             uint3 fg16 = uint3(mainR8, mainG8, mainB8) * 257u;
-                            uint3 modLocal = nmApplySai2PaintMode16(fg16, cRgb16, cA16, sai2PaintMode);
-                            uint kLoad15 = min(32768u, sai2TailBK >> 16);
+                            uint3 modLocal = nmApplyColorMixPaintMode16(fg16, cRgb16, cA16, colorMixPaintMode);
+                            uint kLoad15 = min(32768u, colorMixTailBK >> 16);
                             uint3 localRgb16 = (kLoad15 >= 32768u)
                                 ? modLocal
                                 : ((kLoad15 == 0u) ? cRgb16 : ((cRgb16 * (32768u - kLoad15) + modLocal * kLoad15 + 16384u) >> 15));
@@ -3987,7 +3987,7 @@ R"HLSL(
                         int3 tinted = clamp(base16 + (int3(paint16) - main16), int3(0, 0, 0), int3(65535, 65535, 65535));
                         srcR = uint(tinted.x); srcG = uint(tinted.y); srcB = uint(tinted.z);
                     }
-                } else if (usePrecomputedPureColor != 0u && ((naturalMediaMode & 1u) == 0u || sampA == 0u) && !sai2AllowHere) {
+                } else if (usePrecomputedPureColor != 0u && ((naturalMediaMode & 1u) == 0u || sampA == 0u) && !colorMixAllowHere) {
                     srcR = prePureR16;
                     srcG = prePureG16;
                     srcB = prePureB16;
@@ -3995,9 +3995,9 @@ R"HLSL(
                     srcR = r8 * 257u;
                     srcG = g8 * 257u;
                     srcB = b8 * 257u;
-                    if (sai2AllowHere) {
-                        bool sai2Weighted = ((sai2ExtraFlags & 8u) != 0u);
-                        uint effStA = sai2Weighted ? ((stA * (sai2Pad >> 16) + 16384u) >> 15) : stA;
+                    if (colorMixAllowHere) {
+                        bool colorMixWeighted = ((colorMixExtraFlags & 8u) != 0u);
+                        uint effStA = colorMixWeighted ? ((stA * (colorMixPad >> 16) + 16384u) >> 15) : stA;
                         uint cA16 = 0u;
                         uint3 cRgb16 = uint3(0u, 0u, 0u);
                         if (effStA == 0u) {
@@ -4016,8 +4016,8 @@ R"HLSL(
                             }
                         }
                         if (cA16 != 0u) {
-                            uint3 mSrc = nmApplySai2PaintMode16(uint3(srcR, srcG, srcB), cRgb16, cA16, sai2PaintMode);
-                            uint kLoad15 = sai2CarryBW & 0xFFFFu;
+                            uint3 mSrc = nmApplyColorMixPaintMode16(uint3(srcR, srcG, srcB), cRgb16, cA16, colorMixPaintMode);
+                            uint kLoad15 = colorMixCarryBW & 0xFFFFu;
                             if (sampA == 0u && kLoad15 > 0u && kLoad15 < 32768u) {
                                 uint invL = 32768u - kLoad15;
                                 mSrc = (cRgb16 * invL + mSrc * kLoad15 + 16384u) >> 15;
@@ -4052,25 +4052,25 @@ R"HLSL(                                                                paintAmt,
                 }
 
                 uint effTargetAlpha = targetAlpha;
-                uint sai2ColorFlow15 = 0u;
-                uint sai2MicroGlaze15 = 32768u;
-                if (sai2PaintMode != 0u) {
-                    uint sai2OutA15 = sai2UseRes2D ? sai2ResOutA15 : (sai2Pad & 0xFFFFu);
-                    if (((sai2ExtraFlags & 12u) != 0u || sai2UseRes2D || sai2OutA15 != 0u) && sai2OutA15 < 32768u) {
-                        effTargetAlpha = (targetAlpha * sai2OutA15 + 16384u) >> 15;
+                uint colorMixColorFlow15 = 0u;
+                uint colorMixMicroGlaze15 = 32768u;
+                if (colorMixPaintMode != 0u) {
+                    uint colorMixOutA15 = colorMixUseRes2D ? colorMixResOutA15 : (colorMixPad & 0xFFFFu);
+                    if (((colorMixExtraFlags & 12u) != 0u || colorMixUseRes2D || colorMixOutA15 != 0u) && colorMixOutA15 < 32768u) {
+                        effTargetAlpha = (targetAlpha * colorMixOutA15 + 16384u) >> 15;
                     }
-                    uint mg = sai2ExtraFlags >> 16;
+                    uint mg = colorMixExtraFlags >> 16;
                     if (mg != 0u && mg < 32768u) {
-                        sai2MicroGlaze15 = mg;
+                        colorMixMicroGlaze15 = mg;
                     }
-                    if (sai2Precomputed) {
-                        sai2ColorFlow15 = sai2CarryBW >> 16;
+                    if (colorMixPrecomputed) {
+                        colorMixColorFlow15 = colorMixCarryBW >> 16;
                     }
                 }
-                bool sai2HasColorFlow = (sai2ColorFlow15 != 0u && sai2ColorFlow15 < 32768u);
-                bool sai2HasMicroGlaze = (sai2MicroGlaze15 < 32768u);
-                uint dabCov = sai2HasMicroGlaze
-                    ? max(1u, (coverage * sai2MicroGlaze15 + 16384u) >> 15)
+                bool colorMixHasColorFlow = (colorMixColorFlow15 != 0u && colorMixColorFlow15 < 32768u);
+                bool colorMixHasMicroGlaze = (colorMixMicroGlaze15 < 32768u);
+                uint dabCov = colorMixHasMicroGlaze
+                    ? max(1u, (coverage * colorMixMicroGlaze15 + 16384u) >> 15)
                     : coverage;
                 uint scaled = min(effTargetAlpha * dabCov, 0x40000000u);
                 uint alpha = scaled >> 15;
@@ -4078,7 +4078,7 @@ R"HLSL(                                                                paintAmt,
                 uint outA = stA, outR = stR, outG = stG, outB = stB;
                 bool hasNmLin = false;
                 float3 nmLin = float3(0.0f, 0.0f, 0.0f);
-                if (maxMode != 0u && !(sai2AllowHere && sai2Unstall)) {
+                if (maxMode != 0u && !(colorMixAllowHere && colorMixUnstall)) {
                     if (alpha > stA) {
                         outA = alpha; outR = srcR; outG = srcG; outB = srcB;
                         writeOut = true;
@@ -4087,7 +4087,7 @@ R"HLSL(                                                                paintAmt,
                     writeOut = true;
                     if (stA == 0u) {
                         outA = alpha; outR = srcR; outG = srcG; outB = srcB;
-                    } else if (alpha == 32768u && maxMode == 0u && !sai2HasColorFlow) {
+                    } else if (alpha == 32768u && maxMode == 0u && !colorMixHasColorFlow) {
                         outA = alpha; outR = srcR; outG = srcG; outB = srcB;
                     } else {
                         uint newA = stA;
@@ -4095,7 +4095,7 @@ R"HLSL(                                                                paintAmt,
                         if (effA < effTargetAlpha) {
                             effA += ((effTargetAlpha - effA) * dabCov) >> 15;
                         }
-                        if (maxMode != 0u && !sai2HasMicroGlaze) {
+                        if (maxMode != 0u && !colorMixHasMicroGlaze) {
                             newA = max(stA, alpha);
                         } else if (alpha == 32768u) {
                             newA = 32768u;
@@ -4103,15 +4103,15 @@ R"HLSL(                                                                paintAmt,
                             newA = effA;
                         }
                         outA = newA;
-                        if (newA == alpha && maxMode == 0u && !sai2HasColorFlow) {
+                        if (newA == alpha && maxMode == 0u && !colorMixHasColorFlow) {
                             outR = srcR; outG = srcG; outB = srcB;
                         } else {
                             uint wSrc = (alpha == 32768u && maxMode == 0u)
                                 ? 32768u
                                 : min(32768u, scaled / max(effA, 1u));
-                            if (sai2HasColorFlow) {
+                            if (colorMixHasColorFlow) {
                                 uint oldFrac15 = min(32768u, (stA << 15) / max(newA, 1u));
-                                uint effFlow15 = 32768u - (((32768u - sai2ColorFlow15) * oldFrac15 + 16384u) >> 15);
+                                uint effFlow15 = 32768u - (((32768u - colorMixColorFlow15) * oldFrac15 + 16384u) >> 15);
                                 wSrc = min(wSrc, effFlow15);
                             }
                             uint wDst = 32768u - wSrc;
@@ -4134,7 +4134,7 @@ R"HLSL(                                                                paintAmt,
                                     uint3 pDst = (hasPStSamp && samplerBrightness == perceptualBrightness)
                                         ? pStSamp
                                         : perceptualFwd(stR, stG, stB, perceptualBrightness);
-                                    uint3 pSrc = (usePrecomputedPureColor != 0u && sai2PaintMode == 0u)
+                                    uint3 pSrc = (usePrecomputedPureColor != 0u && colorMixPaintMode == 0u)
                                         ? uint3(prePurePercep0, prePurePercep1, prePurePercep2)
                                         : perceptualFwd(srcR, srcG, srcB, perceptualBrightness);
                                     uint3 res = perceptualMixPre(dstRGB, pDst, srcRGB, pSrc, wDst, wSrc, perceptualBrightness);
@@ -4195,9 +4195,9 @@ R"HLSL(                                                                paintAmt,
 }
 )HLSL";
 
-inline constexpr char updateSai2ReservoirShaderText[] =
+inline constexpr char updateColorMixReservoirShaderText[] =
 R"HLSL(
-cbuffer Sai2ResCB : register(b0) {
+cbuffer ColorMixResCB : register(b0) {
     int clipX, clipY;
     uint width, height;
     int gridOriginX, gridOriginY;
@@ -4315,9 +4315,9 @@ void main(uint3 tid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID) {
     int maxCx = clipX + int(max(width, 1u)) - 1;
     int maxCy = clipY + int(max(height, 1u)) - 1;
 
-    // Whole-Footprint GPU 0-readback 0x32300 mode (Dispatch(1,1,1) = 64 threads):
+    // Whole-Footprint GPU 0-readback bristle-carry mode (Dispatch(1,1,1) = 64 threads):
     // Averages the full inscribed brush ellipse (16x16 = 208 taps) in tip-local basis,
-    // fuses virtual wake wWake (high16 of stWeight15) to match CPU/SAI2 whole-brush opaque
+    // fuses virtual wake wWake (high16 of stWeight15) to match CPU/ColorMix whole-brush opaque
     // mixing 1:1 with zero underlay silhouette X-ray, and fills dstReservoir[64x64] uniformly.
     if (wholeFootprint) {
         uint gidx = gtid.y * 8u + gtid.x;
@@ -4413,7 +4413,7 @@ void main(uint3 tid : SV_DispatchThreadID, uint3 gtid : SV_GroupThreadID) {
                 }
                 float3 modRgb = fg;
                 if (!transparentFg && mixAAvg >= (1.0f / 128.0f) && (paintMode == 1u || paintMode == 2u)) {
-                    modRgb = applySai2PaintModeF(fg, mixCStr, mixAAvg, paintMode, maxAlpha);
+                    modRgb = applyColorMixPaintModeF(fg, mixCStr, mixAAvg, paintMode, maxAlpha);
                 }
                 float softCap = softOpaqueCap ? min(mixAAvg * saturate(blending), 0.5f) : 0.0f;
                 float effKLoad = saturate(kLoadBase * (1.0f - softCap));
@@ -4526,7 +4526,7 @@ R"HLSL(
     float aAvg = saturate(sumA * invTaps);
     float3 cPre = saturate(sumPre * invTaps);
 
-    // 3. Exact sai2.exe 0x32300 premultiplied bristle mixing step per bristle.
+    // 3. Exact bristle-carry model premultiplied bristle mixing step per bristle.
     bool hasCanvas = (aAvg >= (1.0f / 128.0f));
     float3 cStr = fg;
     if (hasCanvas) {
@@ -4542,7 +4542,7 @@ R"HLSL(
 
     float3 modRgb = fg;
     if (!transparentFg && hasCanvas && (paintMode == 1u || paintMode == 2u)) {
-        modRgb = applySai2PaintModeF(fg, cStr, aAvg, paintMode, maxAlpha);
+        modRgb = applyColorMixPaintModeF(fg, cStr, aAvg, paintMode, maxAlpha);
     }
 
     float softCap = softOpaqueCap ? min(aAvg * saturate(blending), 0.5f) : 0.0f;
@@ -4611,7 +4611,7 @@ struct BatchDabItem {
     uint tipMode, nonHq, maskEnabled, maskStrideWords;
     int maskBaseX, maskBaseY;
     uint maskWidthPx, maskHeightPx;
-    uint sai2Flags, sai2FgColorBgr, sai2SelfMixGainQ15, sai2Pad;
+    uint colorMixFlags, colorMixFgColorBgr, colorMixSelfMixGainQ15, colorMixPad;
     uint paperFlags;
     int paperParam50, paperEmphMid, paperBcLo;
     int paperBcHi, paperBcOutLo, paperBcOutHi, paperBcSlope;
@@ -4629,7 +4629,7 @@ Texture2D<uint> tip4 : register(t10);
 Texture2D<uint> tip5 : register(t11);
 Texture2D<uint> tip6 : register(t12);
 Texture2D<uint> tip7 : register(t13);
-StructuredBuffer<uint4> sai2TipState : register(t14);
+StructuredBuffer<uint4> colorMixTipState : register(t14);
 RWStructuredBuffer<uint2> tilePool : register(u0);
 
 uint loadTipSlot(uint slot, int3 coord) {
@@ -4830,9 +4830,9 @@ void main(uint3 tid : SV_DispatchThreadID) {
             loaded = true;
         }
         uint prior = acc.x & 0xFFFFu;
-        uint sai2Mode = d.sai2Flags & 3u;
-        bool sai2SelfMix = (sai2Mode != 0u) && ((d.sai2Flags & 4u) != 0u);
-        if (!sai2SelfMix) {
+        uint colorMixMode = d.colorMixFlags & 3u;
+        bool colorMixSelfMix = (colorMixMode != 0u) && ((d.colorMixFlags & 4u) != 0u);
+        if (!colorMixSelfMix) {
             if (d.maxMode != 0u) {
                 if (alpha <= prior) continue;
                 prior = alpha;
@@ -4844,9 +4844,9 @@ void main(uint3 tid : SV_DispatchThreadID) {
             }
             acc = uint2(prior, (acc.y & 0xff000000u) | (color & 0x00ffffffu));
         } else {
-            uint4 tipInfo  = sai2TipState[1];
-            uint4 tipExtra = sai2TipState[2];
-            uint paintBgr  = (tipInfo.y != 0u) ? (tipInfo.x & 0x00FFFFFFu) : (d.sai2FgColorBgr & 0x00FFFFFFu);
+            uint4 tipInfo  = colorMixTipState[1];
+            uint4 tipExtra = colorMixTipState[2];
+            uint paintBgr  = (tipInfo.y != 0u) ? (tipInfo.x & 0x00FFFFFFu) : (d.colorMixFgColorBgr & 0x00FFFFFFu);
             uint tipOutA15 = (tipInfo.y != 0u) ? ((tipExtra.y >> 16) & 0xFFFFu) : 32768u;
             uint effCoverage = coverage;
             if (tipOutA15 < 32768u) {
@@ -4857,7 +4857,7 @@ R"HLSL(                scaled = min(d.targetAlpha * effCoverage, 0x40000000u);
                 if (alpha == 0u) continue;
             }
             uint baseKnownBit = (tipInfo.z != 0u) ? 0x40000000u : 0u;
-            uint dabBgr = applySai2TipTint8(color, d.sai2FgColorBgr, paintBgr, (d.sai2Flags & 8u) != 0u);
+            uint dabBgr = applyColorMixTipTint8(color, d.colorMixFgColorBgr, paintBgr, (d.colorMixFlags & 8u) != 0u);
             uint oldPrior = prior;
             uint newPrior = oldPrior;
             uint outColor = dabBgr;
@@ -4867,13 +4867,13 @@ R"HLSL(                scaled = min(d.targetAlpha * effCoverage, 0x40000000u);
                     uint effPrior = oldPrior;
                     if (effPrior < d.targetAlpha) effPrior += ((d.targetAlpha - effPrior) * effCoverage) >> 15;
                     uint w = min(32768u, scaled / max(effPrior, 1u));
-                    outColor = mixColorSai2(acc.y, dabBgr, w);
+                    outColor = mixColorColorMix(acc.y, dabBgr, w);
                 }
             } else if (oldPrior == 0u || alpha == 32768u) {
                 newPrior = max(oldPrior, alpha);
             } else {
                 if (newPrior < d.targetAlpha) newPrior += ((d.targetAlpha - newPrior) * effCoverage) >> 15;
-                if (newPrior != alpha) outColor = mixColorSai2(acc.y, dabBgr, scaled / newPrior);
+                if (newPrior != alpha) outColor = mixColorColorMix(acc.y, dabBgr, scaled / newPrior);
             }
             acc = uint2(newPrior & 0xFFFFu, 0x80000000u | baseKnownBit | (outColor & 0x00FFFFFFu));
         }
@@ -4925,7 +4925,7 @@ struct BatchDabItem {
     uint tipMode, nonHq, maskEnabled, maskStrideWords;
     int maskBaseX, maskBaseY;
     uint maskWidthPx, maskHeightPx;
-    uint sai2Flags, sai2FgColorBgr, sai2SelfMixGainQ15, sai2Pad;
+    uint colorMixFlags, colorMixFgColorBgr, colorMixSelfMixGainQ15, colorMixPad;
     uint paperFlags;
     int paperParam50, paperEmphMid, paperBcLo;
     int paperBcHi, paperBcOutLo, paperBcOutHi, paperBcSlope;
@@ -4944,7 +4944,7 @@ Texture2D<float4> tipMip4 : register(t10);
 Texture2D<float4> tipMip5 : register(t11);
 Texture2D<float4> tipMip6 : register(t12);
 Texture2D<float4> tipMip7 : register(t13);
-StructuredBuffer<uint4> sai2TipState : register(t14);
+StructuredBuffer<uint4> colorMixTipState : register(t14);
 SamplerState linearClamp : register(s0);
 SamplerState linearWrap : register(s1);
 RWStructuredBuffer<uint2> tilePool : register(u0);
@@ -5185,9 +5185,9 @@ R"HLSL(                    float pVal = paperMip.SampleLevel(linearWrap, float2(
             loaded = true;
         }
         uint prior = acc.x & 0xFFFFu;
-        uint sai2Mode = d.sai2Flags & 3u;
-        bool sai2SelfMix = (sai2Mode != 0u) && ((d.sai2Flags & 4u) != 0u);
-        if (!sai2SelfMix) {
+        uint colorMixMode = d.colorMixFlags & 3u;
+        bool colorMixSelfMix = (colorMixMode != 0u) && ((d.colorMixFlags & 4u) != 0u);
+        if (!colorMixSelfMix) {
             if (d.maxMode != 0u) {
                 if (alpha <= prior) continue;
                 prior = alpha;
@@ -5199,9 +5199,9 @@ R"HLSL(                    float pVal = paperMip.SampleLevel(linearWrap, float2(
             }
             acc = uint2(prior, (acc.y & 0xff000000u) | (color & 0x00ffffffu));
         } else {
-            uint4 tipInfo  = sai2TipState[1];
-            uint4 tipExtra = sai2TipState[2];
-            uint paintBgr  = (tipInfo.y != 0u) ? (tipInfo.x & 0x00FFFFFFu) : (d.sai2FgColorBgr & 0x00FFFFFFu);
+            uint4 tipInfo  = colorMixTipState[1];
+            uint4 tipExtra = colorMixTipState[2];
+            uint paintBgr  = (tipInfo.y != 0u) ? (tipInfo.x & 0x00FFFFFFu) : (d.colorMixFgColorBgr & 0x00FFFFFFu);
             uint tipOutA15 = (tipInfo.y != 0u) ? ((tipExtra.y >> 16) & 0xFFFFu) : 32768u;
             uint effCoverage = coverage;
             if (tipOutA15 < 32768u) {
@@ -5211,7 +5211,7 @@ R"HLSL(                    float pVal = paperMip.SampleLevel(linearWrap, float2(
                 if (alpha == 0u) continue;
             }
             uint baseKnownBit = (tipInfo.z != 0u) ? 0x40000000u : 0u;
-            uint dabBgr = applySai2TipTint8(color, d.sai2FgColorBgr, paintBgr, (d.sai2Flags & 8u) != 0u);
+            uint dabBgr = applyColorMixTipTint8(color, d.colorMixFgColorBgr, paintBgr, (d.colorMixFlags & 8u) != 0u);
             uint oldPrior = prior;
             uint newPrior = oldPrior;
             uint outColor = dabBgr;
@@ -5221,13 +5221,13 @@ R"HLSL(                    float pVal = paperMip.SampleLevel(linearWrap, float2(
                     uint effPrior = oldPrior;
                     if (effPrior < d.targetAlpha) effPrior += ((d.targetAlpha - effPrior) * effCoverage) >> 15;
                     uint w = min(32768u, scaled / max(effPrior, 1u));
-                    outColor = mixColorSai2(acc.y, dabBgr, w);
+                    outColor = mixColorColorMix(acc.y, dabBgr, w);
                 }
             } else if (oldPrior == 0u || alpha == 32768u) {
                 newPrior = max(oldPrior, alpha);
             } else {
                 if (newPrior < d.targetAlpha) newPrior += ((d.targetAlpha - newPrior) * effCoverage) >> 15;
-                if (newPrior != alpha) outColor = mixColorSai2(acc.y, dabBgr, scaled / newPrior);
+                if (newPrior != alpha) outColor = mixColorColorMix(acc.y, dabBgr, scaled / newPrior);
             }
             acc = uint2(newPrior & 0xFFFFu, 0x80000000u | baseKnownBit | (outColor & 0x00FFFFFFu));
         }
@@ -5274,11 +5274,11 @@ cbuffer DabWetM1CB : register(b0) {
 
     int blurOriginX, blurOriginY, blurDim, blurSubX;
     int blurSubY;
-    uint blurSubW, blurSubH, sai2PaintMode;
+    uint blurSubW, blurSubH, colorMixPaintMode;
     uint paperFlags;
     int paperParam50, paperEmphMid, paperBcLo;
     int paperBcHi, paperBcOutLo, paperBcOutHi, paperBcSlope;
-    uint sai2FgColorBgr, sai2ExtraFlags, sai2Pad0, sai2Pad1;
+    uint colorMixFgColorBgr, colorMixExtraFlags, colorMixPad0, colorMixPad1;
 };
 
 struct TileGridCell {
@@ -5494,21 +5494,21 @@ void main(uint3 tid : SV_DispatchThreadID) {
         uint effBrushR = brushR;
         uint effBrushG = brushG;
         uint effBrushB = brushB;
-        bool sai2ModApplied = false;
-        bool sai2Precomputed = (sai2PaintMode != 0u) && ((sai2ExtraFlags & 4u) != 0u);
-        if (sai2PaintMode != 0u && !sai2Precomputed) {
-            bool hasFg = (sai2ExtraFlags & 2u) != 0u;
+        bool colorMixModApplied = false;
+        bool colorMixPrecomputed = (colorMixPaintMode != 0u) && ((colorMixExtraFlags & 4u) != 0u);
+        if (colorMixPaintMode != 0u && !colorMixPrecomputed) {
+            bool hasFg = (colorMixExtraFlags & 2u) != 0u;
             uint3 pureFg16 = hasFg
-                ? uint3(((sai2FgColorBgr >> 16) & 255u) * 257u,
-                        ((sai2FgColorBgr >> 8) & 255u) * 257u,
-                        (sai2FgColorBgr & 255u) * 257u)
+                ? uint3(((colorMixFgColorBgr >> 16) & 255u) * 257u,
+                        ((colorMixFgColorBgr >> 8) & 255u) * 257u,
+                        (colorMixFgColorBgr & 255u) * 257u)
                 : uint3(brushR, brushG, brushB);
             uint cA16 = (dstA != 0u) ? dstA : blurA;
             uint3 cRgb16 = (dstA != 0u) ? uint3(dstR, dstG, dstB) : uint3(blurR, blurG, blurB);
             if (cA16 != 0u) {
-                uint3 mod16 = nmApplySai2PaintMode16(pureFg16, cRgb16, cA16, sai2PaintMode);
+                uint3 mod16 = nmApplyColorMixPaintMode16(pureFg16, cRgb16, cA16, colorMixPaintMode);
                 effBrushR = mod16.x; effBrushG = mod16.y; effBrushB = mod16.z;
-                sai2ModApplied = true;
+                colorMixModApplied = true;
             }
         }
         if (blurA == 0u || paintAmt >= 32768u) {
@@ -5518,7 +5518,7 @@ void main(uint3 tid : SV_DispatchThreadID) {
             uint3 brRGB = uint3(effBrushR, effBrushG, effBrushB);
             if (!all(bRGB == brRGB)) {
                 uint3 pBlur = perceptualFwd(blurR, blurG, blurB, perceptualBrightness);
-                uint3 pBr = sai2ModApplied
+                uint3 pBr = colorMixModApplied
                     ? perceptualFwd(effBrushR, effBrushG, effBrushB, perceptualBrightness)
                     : uint3(brushPercep0, brushPercep1, brushPercep2);
                 uint3 pMix = perceptualMixPre(bRGB, pBlur, brRGB, pBr,
@@ -5864,7 +5864,7 @@ void main(uint3 gid : SV_DispatchThreadID) {
                        + (job.subY0 + dy) * job.strokeTileW
                        + (job.subX0 + dx);
         if ((flags & 0x02000000u) != 0u) {
-            // WetM2 / SAI2 16-bit stroke tiles resident in gWetPool.
+            // WetM2 / ColorMix 16-bit stroke tiles resident in gWetPool.
             uint3 wp = gWetPool[strokeIdx];
             strokeAlpha15 = wp.x & 0xFFFFu;
             strokePx.x = strokeAlpha15;
@@ -5948,11 +5948,11 @@ void main(uint3 gid : SV_DispatchThreadID) {
 R"HLSL(    }
 
     if (blendMode == 0u) {
-        uint sai2Mode = (flags >> 8) & 3u;
-        bool useSai2SelfMix = ((flags & 1024u) != 0u) && (sai2Mode != 0u);
-        bool hasSai2TipColor = useSai2SelfMix && (strokeAlpha15 != 0u) && ((strokePx.y & 0x80000000u) != 0u);
-        if (hasSai2TipColor) {
-            // Exact sai2.exe @ 0x32300 bristle-carried color already blended in tilePool.y!
+        uint colorMixMode = (flags >> 8) & 3u;
+        bool useColorMixSelfMix = ((flags & 1024u) != 0u) && (colorMixMode != 0u);
+        bool hasColorMixTipColor = useColorMixSelfMix && (strokeAlpha15 != 0u) && ((strokePx.y & 0x80000000u) != 0u);
+        if (hasColorMixTipColor) {
+            // Exact bristle-carry model bristle-carried color already blended in tilePool.y!
             srcB = strokePx.y & 0xFFu;
             srcG = (strokePx.y >> 8) & 0xFFu;
             srcR = (strokePx.y >> 16) & 0xFFu;
@@ -5962,11 +5962,11 @@ R"HLSL(    }
                 float blF = ((flags & 0x01000000u) != 0u) ? (float(blendByte) * (1.0f / 255.0f)) : 0.45f;
                 bool softCap = (flags & 8192u) != 0u;
                 bool presOp  = (alphaWriteEnabled == 0u);
-                uint3 dab0 = applySai2Dab0Fallback8(uint3(srcR, srcG, srcB), uint3(baseR, baseG, baseB), baseA, sai2Mode, blF, softCap, presOp);
+                uint3 dab0 = applyColorMixDab0Fallback8(uint3(srcR, srcG, srcB), uint3(baseR, baseG, baseB), baseA, colorMixMode, blF, softCap, presOp);
                 srcR = dab0.x; srcG = dab0.y; srcB = dab0.z;
             }
-        } else if (sai2Mode != 0u && baseA != 0u) {
-            uint3 mod8 = applySai2PaintMode8(uint3(srcR, srcG, srcB), uint3(baseR, baseG, baseB), baseA, sai2Mode);
+        } else if (colorMixMode != 0u && baseA != 0u) {
+            uint3 mod8 = applyColorMixPaintMode8(uint3(srcR, srcG, srcB), uint3(baseR, baseG, baseB), baseA, colorMixMode);
             srcR = mod8.x; srcG = mod8.y; srcB = mod8.z;
         }
         if (a >= 32768u) {

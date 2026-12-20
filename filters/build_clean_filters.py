@@ -122,7 +122,8 @@ STANDALONE_BLURS = [
         {101: "流畅调色", 102: "旋转模糊", 103: "模糊量", 104: "模糊方向", 105: "椭圆的长宽比", 106: "椭圆的斜率", 107: "椭圆的中心", 108: "顺时针旋转", 109: "逆时针旋转", 110: "两个方向"},
     ),
     (
-        "lens", "SmoothFilter_LensBlur", "LensBlurCS", ["LensBlurPrepCS", "LensBlurSumCS", "LensBlurGatherCS"],
+        "lens", "SmoothFilter_LensBlur", "LensBlurCS",
+        ["LensBlurPrepCS", "LensBlurSumCS", "LensBlurGatherCS", "LensBlurDownsampleCS", "LensBlurUpsampleCS"],
         ["dllmain.cpp", "LensBlur.cpp", "LensBlurMain.cpp"],
         "SmoothFilter_LensBlur.rc", "lens_blur_tests.cpp",
         {101: "流畅调色", 102: "镜头模糊", 103: "高光的形状", 104: "模糊范围", 105: "高光的圆度", 106: "高光的旋转", 107: "高光的强调", 108: "三角形", 109: "四边形", 110: "五边形", 111: "六边形", 112: "七边形", 113: "八边形"},
@@ -132,6 +133,8 @@ STANDALONE_BLURS = [
 BANNED_PE_SUBSTRINGS = [
     b"CSPMOD.dll",
     b"cspmod.dll",
+    b"CSPMODVP.dll",
+    b"cspmodvp.dll",
     b"CSPMOD_SetStrData",
     b"CSPMOD_GetStrFromID",
     b"CSPMOD_LogDiagnostic",
@@ -145,6 +148,11 @@ BANNED_PE_SUBSTRINGS = [
     b"SkCanvas",
     b"Json::Value",
 ]
+
+
+def require(cond: bool, msg: str) -> None:
+    if not cond:
+        raise RuntimeError(msg)
 
 
 def run_batch(cmd_path: Path, commands: list[str], cwd: Path) -> None:
@@ -164,7 +172,7 @@ def run_batch(cmd_path: Path, commands: list[str], cwd: Path) -> None:
 def verify_filter_dll(dll_path: Path, expected_zh: dict) -> None:
     pe = pefile.PE(str(dll_path))
     exports = {e.name.decode("ascii") for e in pe.DIRECTORY_ENTRY_EXPORT.symbols if e.name}
-    assert "TriglavPluginCall" in exports, f"{dll_path.name}: missing TriglavPluginCall"
+    require("TriglavPluginCall" in exports, f"{dll_path.name}: missing TriglavPluginCall")
     found_zh = {}
     for rt in pe.DIRECTORY_ENTRY_RESOURCE.entries:
         if rt.id != 6:
@@ -189,7 +197,7 @@ def verify_filter_dll(dll_path: Path, expected_zh: dict) -> None:
                         found_zh[(bid - 1) * 16 + k] = s
     for sid, expected_text in expected_zh.items():
         actual_text = found_zh.get(sid)
-        assert actual_text == expected_text, f"{dll_path.name} str {sid}: expected {expected_text!r}, got {actual_text!r}"
+        require(actual_text == expected_text, f"{dll_path.name} str {sid}: expected {expected_text!r}, got {actual_text!r}")
     print(f"[RC OK] {dll_path.name}: {len(found_zh)} zh-CN strings exact ({dll_path.stat().st_size} B)")
 
 
@@ -197,26 +205,27 @@ def audit_pe_clean(dll_path: Path) -> None:
     raw = dll_path.read_bytes()
     low = raw.lower()
     for pat in BANNED_PE_SUBSTRINGS:
-        assert pat not in raw and pat.lower() not in low, f"{dll_path.name}: banned ASCII substring {pat!r} found!"
+        require(pat not in raw and pat.lower() not in low, f"{dll_path.name}: banned ASCII substring {pat!r} found!")
         u16 = pat.decode("ascii").encode("utf-16le")
-        assert u16 not in raw, f"{dll_path.name}: banned UTF-16 substring {pat!r} found!"
+        require(u16 not in raw, f"{dll_path.name}: banned UTF-16 substring {pat!r} found!")
+        u16_low = pat.decode("ascii").lower().encode("utf-16le")
+        require(u16_low not in raw.lower(), f"{dll_path.name}: banned case-folded UTF-16 substring {pat!r} found!")
 
     pe = pefile.PE(str(dll_path))
     imports = {e.dll.decode("ascii").lower() for e in pe.DIRECTORY_ENTRY_IMPORT}
     for banned_imp in ("cspmod.dll", "cspmodvp.dll", "csppluscore.dll"):
-        assert banned_imp not in imports, f"{dll_path.name}: forbidden static import {banned_imp}!"
+        require(banned_imp not in imports, f"{dll_path.name}: forbidden static import {banned_imp}!")
     if hasattr(pe, "DIRECTORY_ENTRY_EXPORT") and pe.DIRECTORY_ENTRY_EXPORT:
         for sym in pe.DIRECTORY_ENTRY_EXPORT.symbols:
             if sym.name:
                 nm = sym.name.decode("ascii", errors="ignore")
-                assert not nm.startswith("SDL_"), f"{dll_path.name}: banned SDL export {nm}!"
+                require(not nm.startswith("SDL_"), f"{dll_path.name}: banned SDL export {nm}!")
     # Check UDM 4.0.5 CRT gate if msvcp140.dll is imported
     for e in pe.DIRECTORY_ENTRY_IMPORT:
         if e.dll.decode("ascii").lower() == "msvcp140.dll":
             fns = {imp.name.decode("ascii") for imp in e.imports if imp.name}
-            # Ensure no VC 17.10+ constexpr-mutex-only broken lock pattern (if _Mtx_lock present, _Mtx_init_in_situ must be present)
             if "_Mtx_lock" in fns:
-                assert "_Mtx_init_in_situ" in fns, f"{dll_path.name}: missing _Mtx_init_in_situ for UDM 4.0.5 CRT!"
+                require("_Mtx_init_in_situ" in fns, f"{dll_path.name}: missing _Mtx_init_in_situ for UDM 4.0.5 CRT!")
 
 
 def build_extended() -> None:
@@ -264,8 +273,9 @@ def build_extended() -> None:
     # Build (and optionally run) clean-room Gauss + Motion GPU regression test
     gm_exe = obj_dir / "tests_gauss_motion_gpu.exe"
     gm_objs = [obj_dir / "D3D11Graphic.obj", obj_dir / "Texture.obj", obj_dir / "ExtGpuContext.obj"]
+    gm_flags = flags.replace("/DNDEBUG", "/UNDEBUG")
     cmds += [
-        f'cl {flags} "{FILTERS_ROOT / "tests_gauss_motion_gpu.cpp"}" {q(gm_objs)} /Fe:"{gm_exe}" /link /INCREMENTAL:NO user32.lib d3d11.lib dxgi.lib',
+        f'cl {gm_flags} "{FILTERS_ROOT / "tests_gauss_motion_gpu.cpp"}" {q(gm_objs)} /Fe:"{gm_exe}" /link /INCREMENTAL:NO user32.lib d3d11.lib dxgi.lib',
         "if errorlevel 1 exit /b 1",
     ]
     if RUN_GPU_TESTS:
@@ -346,12 +356,13 @@ def build_standalone_blurs() -> None:
                 f'"{FXC}" /nologo /O3 /T cs_5_0 /E main /Vn {sh} /Fh "{obj_dir / (sh + ".h")}" "{root / "Graphic" / (sh + ".hlsl")}"',
                 "if errorlevel 1 exit /b 1",
             ]
+        test_flags = flags.replace("/DNDEBUG", "/UNDEBUG")
         cmds += [
             f'rc /nologo /c 65001 /I"{root}" /fo "{obj_dir / "filter.res"}" "{root / rc_file}"',
             "if errorlevel 1 exit /b 1",
             f'cl {flags} /LD {q([root / s for s in dll_sources] + graphics)} "{obj_dir / "filter.res"}" /Fe:"{dll_out}" /link /INCREMENTAL:NO user32.lib d3d11.lib dxgi.lib',
             "if errorlevel 1 exit /b 1",
-            f'cl {flags} /DTriglavPlugInChar=char "{TESTS_ROOT / test_cpp}" {q(graphics)} /Fe:"{test_exe}" /link /INCREMENTAL:NO user32.lib d3d11.lib dxgi.lib',
+            f'cl {test_flags} /DTriglavPlugInChar=char "{TESTS_ROOT / test_cpp}" {q(graphics)} /Fe:"{test_exe}" /link /INCREMENTAL:NO user32.lib d3d11.lib dxgi.lib',
             "if errorlevel 1 exit /b 1",
         ]
         if RUN_GPU_TESTS:
@@ -411,10 +422,11 @@ def build_native_passes() -> None:
         "/DNDEBUG /DUNICODE /D_UNICODE /D_WINDOWS /DWIN32_LEAN_AND_MEAN /DNOMINMAX "
         f"/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR=1 {inc_flags}"
     )
+    np_test_flags = np_flags.replace("/DNDEBUG", "/UNDEBUG")
     cmds += [
         f'cl {np_flags} /LD "{root / "NativeFilterPassGpu.cpp"}" /Fo"{obj_dir / "NativeFilterPassGpu.obj"}" /link /INCREMENTAL:NO /OUT:"{dll_out}" /IMPLIB:"{lib_out}" d3d11.lib',
         "if errorlevel 1 exit /b 1",
-        f'cl {np_flags} "{root / "native_passes_tests.cpp"}" /Fo"{obj_dir / "native_passes_tests.obj"}" /Fe:"{test_exe}" /link /INCREMENTAL:NO "{lib_out}"',
+        f'cl {np_test_flags} "{root / "native_passes_tests.cpp"}" /Fo"{obj_dir / "native_passes_tests.obj"}" /Fe:"{test_exe}" /link /INCREMENTAL:NO "{lib_out}"',
         "if errorlevel 1 exit /b 1",
     ]
     if RUN_GPU_TESTS:
@@ -423,12 +435,126 @@ def build_native_passes() -> None:
             f'"{test_exe}"',
             "if errorlevel 1 exit /b 1",
         ]
+        sys32 = Path(os.environ.get("SystemRoot", r"C:\Windows")) / "System32"
+        has_debug_layer = (sys32 / "d3d11_3SDKLayers.dll").is_file() or (sys32 / "d3d11sdklayers.dll").is_file()
+        if has_debug_layer:
+            cmds += [
+                'set "CSPPLUS_D3D11_DEBUG=1"',
+                'set "CSPPLUS_D3D11_DEBUG_REQUIRED=1"',
+                f'"{test_exe}"',
+                "if errorlevel 1 exit /b 1",
+                'set "CSPPLUS_D3D11_DEBUG="',
+                'set "CSPPLUS_D3D11_DEBUG_REQUIRED="',
+            ]
     run_batch(obj_dir / "build_native_passes.cmd", cmds, obj_dir)
     audit_pe_clean(dll_out)
     print(f"[AUDIT OK] {dll_out.name} ({dll_out.stat().st_size} B)")
 
 
 RUN_GPU_TESTS = True
+
+
+def build_s03_filter_client_test() -> None:
+    """S03[Filters] regression harness: verifies canonical path match, V2 export checks,
+    live GetInitStatusV1 ABI/phase/mandatory-flag policy checks, and impostor rejection."""
+    obj_dir = OBJ_ROOT / "s03_filter_client"
+    valid_dir = obj_dir / "valid_host"
+    wrong_dir = obj_dir / "wrong_host"
+    badexp_dir = obj_dir / "bad_exports_host"
+    badabi_dir = obj_dir / "bad_abi_host"
+    for d in (obj_dir, valid_dir, wrong_dir, badexp_dir, badabi_dir):
+        d.mkdir(parents=True, exist_ok=True)
+
+    valid_c = obj_dir / "mock_valid_core.c"
+    valid_c.write_text(
+        '#include <stdbool.h>\n'
+        '#include <string.h>\n'
+        '#include "CspPlusExports.h"\n'
+        'static CspPlusInitStatusV1 g_status = {\n'
+        '    (uint32_t)sizeof(CspPlusInitStatusV1),\n'
+        '    CSPPLUS_INIT_STATUS_ABI_V1,\n'
+        '    CSPPLUS_INIT_PHASE_READY,\n'
+        '    CSPPLUS_INIT_MANDATORY_COMMIT_FLAGS,\n'
+        '    3u, 3u, 2u, 2u, "ready"\n'
+        '};\n'
+        'static int g_returnOk = 1;\n'
+        '__declspec(dllexport) void MockCore_SetStatus(\n'
+        '    uint32_t structSize, uint32_t abiVersion, uint32_t phase, uint32_t flags,\n'
+        '    uint32_t reqT, uint32_t reqS, uint32_t optT, uint32_t optS, int returnOk)\n'
+        '{\n'
+        '    memset(&g_status, 0, sizeof(g_status));\n'
+        '    g_status.structSize = structSize;\n'
+        '    g_status.abiVersion = abiVersion;\n'
+        '    g_status.phase = phase;\n'
+        '    g_status.flags = flags;\n'
+        '    g_status.requiredTotal = reqT;\n'
+        '    g_status.requiredSucceeded = reqS;\n'
+        '    g_status.optionalTotal = optT;\n'
+        '    g_status.optionalSucceeded = optS;\n'
+        '    g_returnOk = returnOk;\n'
+        '}\n'
+        '__declspec(dllexport) void CSPPlus_NotifySmoothFilterLoaded(const char* n) { (void)n; }\n'
+        '__declspec(dllexport) int  CSPPlus_IsFilterPreviewEnabled(void) { return 1; }\n'
+        '__declspec(dllexport) void CSPPlus_LogDiagnostic(const char* m) { (void)m; }\n'
+        '__declspec(dllexport) bool CSPPlus_GetInitStatusV1(CspPlusInitStatusV1* s) {\n'
+        '    if (!s || !g_returnOk) return false;\n'
+        '    *s = g_status;\n'
+        '    return true;\n'
+        '}\n',
+        encoding="utf-8",
+    )
+    badexp_c = obj_dir / "mock_badexp_core.c"
+    badexp_c.write_text(
+        '__declspec(dllexport) void CSPPlus_NotifySmoothFilterLoaded(const char* n) { (void)n; }\n'
+        '__declspec(dllexport) int  CSPPlus_IsFilterPreviewEnabled(void) { return 1; }\n'
+        '__declspec(dllexport) void CSPPlus_LogDiagnostic(const char* m) { (void)m; }\n',
+        encoding="utf-8",
+    )
+    badabi_c = obj_dir / "mock_badabi_core.c"
+    badabi_c.write_text(
+        '#include <stdbool.h>\n'
+        '#include <string.h>\n'
+        '#include "CspPlusExports.h"\n'
+        '__declspec(dllexport) void CSPPlus_NotifySmoothFilterLoaded(const char* n) { (void)n; }\n'
+        '__declspec(dllexport) int  CSPPlus_IsFilterPreviewEnabled(void) { return 1; }\n'
+        '__declspec(dllexport) void CSPPlus_LogDiagnostic(const char* m) { (void)m; }\n'
+        '__declspec(dllexport) bool CSPPlus_GetInitStatusV1(CspPlusInitStatusV1* s) {\n'
+        '    if (!s) return false;\n'
+        '    memset(s, 0, sizeof(*s));\n'
+        '    s->structSize = (uint32_t)sizeof(CspPlusInitStatusV1);\n'
+        '    s->abiVersion = CSPPLUS_INIT_STATUS_ABI_V1 + 1u;\n'
+        '    s->phase = CSPPLUS_INIT_PHASE_READY;\n'
+        '    s->flags = CSPPLUS_INIT_MANDATORY_COMMIT_FLAGS;\n'
+        '    return true;\n'
+        '}\n',
+        encoding="utf-8",
+    )
+
+    inc_flags = " ".join(cfg.assert_clean_include_dirs([FILTER_COMMON_DIR, INCLUDE_DIR, TESTS_ROOT]))
+    mock_inc = f'/utf-8 /DCSPPLUS_CORE_EXPORTS /I"{INCLUDE_DIR}"'
+    test_flags = (
+        "/nologo /utf-8 /std:c++20 /O2 /MD /EHsc /W3 /permissive- "
+        "/UNDEBUG /DUNICODE /D_UNICODE /D_WINDOWS /DWIN32_LEAN_AND_MEAN /DNOMINMAX "
+        f"/D_DISABLE_CONSTEXPR_MUTEX_CONSTRUCTOR=1 {inc_flags}"
+    )
+    test_exe = obj_dir / "filter_client_s03_tests.exe"
+    cmds = [
+        "@echo off",
+        f'call "{VC}" >nul',
+        f'cl /nologo /O2 /MD /LD {mock_inc} "{valid_c}" /Fe:"{valid_dir / "CSPPlusCore.dll"}" /link /INCREMENTAL:NO',
+        "if errorlevel 1 exit /b 1",
+        f'cl /nologo /O2 /MD /LD {mock_inc} "{valid_c}" /Fe:"{wrong_dir / "CSPPlusCore.dll"}" /link /INCREMENTAL:NO',
+        "if errorlevel 1 exit /b 1",
+        f'cl /nologo /O2 /MD /LD "{badexp_c}" /Fe:"{badexp_dir / "CSPPlusCore.dll"}" /link /INCREMENTAL:NO',
+        "if errorlevel 1 exit /b 1",
+        f'cl /nologo /O2 /MD /LD {mock_inc} "{badabi_c}" /Fe:"{badabi_dir / "CSPPlusCore.dll"}" /link /INCREMENTAL:NO',
+        "if errorlevel 1 exit /b 1",
+        f'cl {test_flags} "{TESTS_ROOT / "filter_client_s03_tests.cpp"}" /Fe:"{test_exe}" /link /INCREMENTAL:NO',
+        "if errorlevel 1 exit /b 1",
+        f'"{test_exe}" "{valid_dir}" "{wrong_dir}" "{badexp_dir}" "{badabi_dir}"',
+        "if errorlevel 1 exit /b 1",
+    ]
+    run_batch(obj_dir / "build_s03_test.cmd", cmds, obj_dir)
 
 
 def main() -> None:
@@ -438,13 +564,14 @@ def main() -> None:
     args = ap.parse_args()
     RUN_GPU_TESTS = not args.skip_gpu_tests
 
+    build_s03_filter_client_test()
     build_extended()
     build_transform()
     build_standalone_blurs()
     build_native_passes()
 
     all_dlls = sorted(DLL_OUT_DIR.glob("SmoothFilter_*.dll"))
-    assert len(all_dlls) == 32, f"Expected 32 DLLs (31 plugins + NativePasses), got {len(all_dlls)}"
+    require(len(all_dlls) == 32, f"Expected 32 DLLs (31 plugins + NativePasses), got {len(all_dlls)}")
     lines = []
     for p in all_dlls:
         h = hashlib.sha256(p.read_bytes()).hexdigest().upper()

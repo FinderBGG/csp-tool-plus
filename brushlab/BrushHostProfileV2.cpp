@@ -8,11 +8,13 @@
 #include <bcrypt.h>
 #include <algorithm>
 #include <atomic>
-#include <cerrno>
+#include <charconv>
 #include <climits>
+#include <cmath>
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <string_view>
 
 namespace BrushLabProfileV2 {
 
@@ -97,6 +99,48 @@ private:
         return false;
     }
 
+    static bool IsValidUtf8(std::string_view sv) noexcept {
+        size_t i = 0;
+        const size_t n = sv.size();
+        while (i < n) {
+            const unsigned char b0 = static_cast<unsigned char>(sv[i]);
+            if (b0 < 0x80u) {
+                ++i;
+                continue;
+            }
+            if (b0 >= 0xC2u && b0 <= 0xDFu) {
+                if (i + 1 >= n) return false;
+                const unsigned char b1 = static_cast<unsigned char>(sv[i + 1]);
+                if ((b1 & 0xC0u) != 0x80u) return false;
+                i += 2;
+                continue;
+            }
+            if (b0 >= 0xE0u && b0 <= 0xEFu) {
+                if (i + 2 >= n) return false;
+                const unsigned char b1 = static_cast<unsigned char>(sv[i + 1]);
+                const unsigned char b2 = static_cast<unsigned char>(sv[i + 2]);
+                if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u) return false;
+                if (b0 == 0xE0u && b1 < 0xA0u) return false; // overlong
+                if (b0 == 0xEDu && b1 >= 0xA0u) return false; // UTF-16 surrogate U+D800..U+DFFF
+                i += 3;
+                continue;
+            }
+            if (b0 >= 0xF0u && b0 <= 0xF4u) {
+                if (i + 3 >= n) return false;
+                const unsigned char b1 = static_cast<unsigned char>(sv[i + 1]);
+                const unsigned char b2 = static_cast<unsigned char>(sv[i + 2]);
+                const unsigned char b3 = static_cast<unsigned char>(sv[i + 3]);
+                if ((b1 & 0xC0u) != 0x80u || (b2 & 0xC0u) != 0x80u || (b3 & 0xC0u) != 0x80u) return false;
+                if (b0 == 0xF0u && b1 < 0x90u) return false; // overlong
+                if (b0 == 0xF4u && b1 > 0x8Fu) return false; // > U+10FFFF
+                i += 4;
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
     static void AppendUtf8(std::string& out, uint32_t cp) {
         if (cp <= 0x7Fu) {
             out.push_back(static_cast<char>(cp));
@@ -107,7 +151,7 @@ private:
             out.push_back(static_cast<char>(0xE0u | (cp >> 12)));
             out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
             out.push_back(static_cast<char>(0x80u | (cp & 0x3Fu)));
-        } else {
+        } else if (cp <= 0x10FFFFu) {
             out.push_back(static_cast<char>(0xF0u | (cp >> 18)));
             out.push_back(static_cast<char>(0x80u | ((cp >> 12) & 0x3Fu)));
             out.push_back(static_cast<char>(0x80u | ((cp >> 6) & 0x3Fu)));
@@ -137,7 +181,21 @@ private:
             if (ch == '"') return true;
             if (ch < 0x20u) return false;
             if (ch != '\\') {
-                out.push_back(static_cast<char>(ch));
+                if (ch < 0x80u) {
+                    out.push_back(static_cast<char>(ch));
+                    continue;
+                }
+                // X02: Strictly validate unescaped raw UTF-8 multibyte sequences
+                const char* seqStart = p_ - 1;
+                size_t seqLen = 0;
+                if (ch >= 0xC2u && ch <= 0xDFu) seqLen = 2;
+                else if (ch >= 0xE0u && ch <= 0xEFu) seqLen = 3;
+                else if (ch >= 0xF0u && ch <= 0xF4u) seqLen = 4;
+                else return false;
+                if (static_cast<size_t>(end_ - seqStart) < seqLen) return false;
+                if (!IsValidUtf8(std::string_view(seqStart, seqLen))) return false;
+                out.append(seqStart, seqLen);
+                p_ = seqStart + seqLen;
                 continue;
             }
             if (p_ >= end_) return false;
@@ -154,6 +212,8 @@ private:
             case 'u': {
                 uint32_t cp = 0;
                 if (!ParseHex4(cp)) return false;
+                // X02: Reject lone low UTF-16 surrogates (0xDC00..0xDFFF)
+                if (cp >= 0xDC00u && cp <= 0xDFFFu) return false;
                 if (cp >= 0xD800u && cp <= 0xDBFFu) {
                     if (end_ - p_ < 6 || p_[0] != '\\' || p_[1] != 'u') return false;
                     p_ += 2;
@@ -197,23 +257,31 @@ private:
             if (p_ >= end_ || *p_ < '0' || *p_ > '9') return false;
             while (p_ < end_ && *p_ >= '0' && *p_ <= '9') ++p_;
         }
-        const std::string token(start, static_cast<size_t>(p_ - start));
+        // X01: Strictly locale-independent number parsing via std::from_chars (immune to LC_NUMERIC)
+        const char* last = p_;
         out = JVal{};
-        char* endPtr = nullptr;
-        errno = 0;
         if (isFloat) {
+            double dv = 0.0;
+            const auto res = std::from_chars(start, last, dv);
+            if (res.ec != std::errc{} || res.ptr != last || !std::isfinite(dv)) return false;
             out.type = JVal::Type::Double;
-            out.d = std::strtod(token.c_str(), &endPtr);
-            return errno == 0 && endPtr == token.c_str() + token.size();
+            out.d = dv;
+            return true;
         }
         if (neg) {
+            int64_t iv = 0;
+            const auto res = std::from_chars(start, last, iv, 10);
+            if (res.ec != std::errc{} || res.ptr != last) return false;
             out.type = JVal::Type::Int;
-            out.i = std::strtoll(token.c_str(), &endPtr, 10);
-            return errno == 0 && endPtr == token.c_str() + token.size();
+            out.i = iv;
+            return true;
         }
+        uint64_t uv = 0;
+        const auto res = std::from_chars(start, last, uv, 10);
+        if (res.ec != std::errc{} || res.ptr != last) return false;
         out.type = JVal::Type::UInt;
-        out.u = std::strtoull(token.c_str(), &endPtr, 10);
-        return errno == 0 && endPtr == token.c_str() + token.size();
+        out.u = uv;
+        return true;
     }
 
     bool ParseArray(JVal& out, int depth) {
@@ -284,19 +352,18 @@ bool ParseU64(const JVal& v, uint64_t& out) noexcept {
         return true;
     }
     if (v.type == JVal::Type::String) {
-        const char* p = v.s.c_str();
-        while (*p == ' ' || *p == '\t') ++p;
-        if (*p == '-' || *p == '\0') return false;
+        const char* p = v.s.data();
+        const char* end = p + v.s.size();
+        while (p < end && (*p == ' ' || *p == '\t')) ++p;
+        while (end > p && (end[-1] == ' ' || end[-1] == '\t')) --end;
+        if (p >= end || *p == '-') return false;
         int base = 10;
-        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) { base = 16; p += 2; }
-        if (*p == '\0') return false;
-        char* end = nullptr;
-        errno = 0;
-        const unsigned long long val = std::strtoull(p, &end, base);
-        if (errno != 0 || !end) return false;
-        while (*end == ' ' || *end == '\t') ++end;
-        if (*end != '\0') return false;
-        out = static_cast<uint64_t>(val);
+        if (end - p >= 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) { base = 16; p += 2; }
+        if (p >= end) return false;
+        uint64_t val = 0;
+        const auto res = std::from_chars(p, end, val, base);
+        if (res.ec != std::errc{} || res.ptr != end) return false;
+        out = val;
         return true;
     }
     return false;
@@ -321,23 +388,27 @@ bool ParseI32(const JVal& v, int32_t& out) noexcept {
         return true;
     }
     if (v.type == JVal::Type::String) {
-        const char* p = v.s.c_str();
-        while (*p == ' ' || *p == '\t') ++p;
+        const char* p = v.s.data();
+        const char* end = p + v.s.size();
+        while (p < end && (*p == ' ' || *p == '\t')) ++p;
+        while (end > p && (end[-1] == ' ' || end[-1] == '\t')) --end;
+        if (p >= end) return false;
         bool neg = false;
         if (*p == '-') { neg = true; ++p; }
         else if (*p == '+') { ++p; }
         int base = 10;
-        if (p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) { base = 16; p += 2; }
-        if (*p == '\0') return false;
-        char* end = nullptr;
-        errno = 0;
-        const long long parsed = std::strtoll(p, &end, base);
-        if (errno != 0 || !end) return false;
-        while (*end == ' ' || *end == '\t') ++end;
-        if (*end != '\0') return false;
-        const long long signedVal = neg ? -parsed : parsed;
-        if (signedVal < INT32_MIN || signedVal > INT32_MAX) return false;
-        out = static_cast<int32_t>(signedVal);
+        if (end - p >= 2 && p[0] == '0' && (p[1] == 'x' || p[1] == 'X')) { base = 16; p += 2; }
+        if (p >= end) return false;
+        uint64_t mag = 0;
+        const auto res = std::from_chars(p, end, mag, base);
+        if (res.ec != std::errc{} || res.ptr != end) return false;
+        if (neg) {
+            if (mag > 0x80000000ull) return false;
+            out = (mag == 0x80000000ull) ? INT32_MIN : -static_cast<int32_t>(mag);
+        } else {
+            if (mag > static_cast<uint64_t>(INT32_MAX)) return false;
+            out = static_cast<int32_t>(mag);
+        }
         return true;
     }
     return false;
@@ -474,6 +545,49 @@ bool ReadFileUtf8(const std::wstring& path, std::string& out) {
         total += got;
     }
     CloseHandle(file);
+    if (out.size() >= 3 &&
+        static_cast<unsigned char>(out[0]) == 0xEFu &&
+        static_cast<unsigned char>(out[1]) == 0xBBu &&
+        static_cast<unsigned char>(out[2]) == 0xBFu) {
+        out.erase(0, 3);
+    }
+    return true;
+}
+
+bool FileExistsW(const std::wstring& path) noexcept {
+    if (path.empty()) return false;
+    const DWORD attrs = GetFileAttributesW(path.c_str());
+    return attrs != INVALID_FILE_ATTRIBUTES && (attrs & FILE_ATTRIBUTE_DIRECTORY) == 0;
+}
+
+bool GetFileSizeBytesW(const std::wstring& path, uint64_t& outSize) noexcept {
+    outSize = 0;
+    WIN32_FILE_ATTRIBUTE_DATA fad{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &fad)) return false;
+    outSize = (static_cast<uint64_t>(fad.nFileSizeHigh) << 32) | static_cast<uint64_t>(fad.nFileSizeLow);
+    return true;
+}
+
+int SourceTieBreakRank(CspProfileV2::ProfileSource s) noexcept {
+    switch (s) {
+    case CspProfileV2::ProfileSource::AppDataJson: return 3;
+    case CspProfileV2::ProfileSource::InstallJson: return 2;
+    case CspProfileV2::ProfileSource::Builtin:     return 1;
+    case CspProfileV2::ProfileSource::ScanCache:   return 0;
+    default:                                       return -1;
+    }
+}
+
+bool ParseStrictJsonU64(const JVal& v, uint64_t& out) noexcept {
+    if (v.type == JVal::Type::UInt) { out = v.u; return true; }
+    if (v.type == JVal::Type::Int && v.i >= 0) { out = static_cast<uint64_t>(v.i); return true; }
+    return false;
+}
+
+bool ParseStrictJsonU32(const JVal& v, uint32_t& out) noexcept {
+    uint64_t tmp = 0;
+    if (!ParseStrictJsonU64(v, tmp) || tmp > 0xFFFFFFFFull) return false;
+    out = static_cast<uint32_t>(tmp);
     return true;
 }
 
@@ -706,11 +820,22 @@ bool BindTypedRvas(BrushLabRuntimeProfile& p, std::string* outError) {
 }
 
 bool RanksHigher(const BrushLabRuntimeProfile& cand, bool candIsFragment,
-                 const BrushLabRuntimeProfile& best, bool bestIsFragment) noexcept {
-    if (cand.forceOverride != best.forceOverride) return cand.forceOverride;
+                 const BrushLabRuntimeProfile& best, bool bestIsFragment,
+                 bool allowDevOverride) noexcept {
+    const bool candForce = allowDevOverride && cand.forceOverride;
+    const bool bestForce = allowDevOverride && best.forceOverride;
+    if (candForce != bestForce) return candForce;
+    if (candForce && bestForce) {
+        const int candSrc = SourceTieBreakRank(cand.source);
+        const int bestSrc = SourceTieBreakRank(best.source);
+        if (candSrc != bestSrc) return candSrc > bestSrc;
+        if (cand.profileRevision != best.profileRevision) return cand.profileRevision > best.profileRevision;
+        if (candIsFragment != bestIsFragment) return !candIsFragment;
+        return false;
+    }
     if (cand.profileRevision != best.profileRevision) return cand.profileRevision > best.profileRevision;
-    const int candSrc = (cand.source == CspProfileV2::ProfileSource::AppDataJson) ? 2 : 1;
-    const int bestSrc = (best.source == CspProfileV2::ProfileSource::AppDataJson) ? 2 : 1;
+    const int candSrc = SourceTieBreakRank(cand.source);
+    const int bestSrc = SourceTieBreakRank(best.source);
     if (candSrc != bestSrc) return candSrc > bestSrc;
     // Merged <sha>.json wins tie over standalone <sha>.brushLab.json at same source+revision
     if (candIsFragment != bestIsFragment) return !candIsFragment;
@@ -728,6 +853,7 @@ struct RuntimeState {
     std::atomic<CspProfileV2::ModuleStatus> status{CspProfileV2::ModuleStatus::Uninitialized};
     BrushLabRuntimeProfile activeProfile = MakeBuiltin515Profile();
     std::atomic<const BrushLabRuntimeProfile*> activePtr{nullptr};
+    ProfileResolutionDecision lastDecision{};
     std::string lastError;
 };
 
@@ -759,33 +885,16 @@ std::wstring GetEnvVarW(const wchar_t* name) {
     return out;
 }
 
-std::vector<CandidateJson> DiscoverStandaloneCandidates(const std::wstring& exePath, const std::string& shaHex) {
-    std::vector<CandidateJson> list;
-    std::wstring wsha(shaHex.begin(), shaHex.end());
-
-    auto tryAdd = [&](const std::wstring& dir, CspProfileV2::ProfileSource src) {
-        if (dir.empty()) return;
-        const std::wstring mergedPath = dir + L"\\" + wsha + L".json";
-        std::string content;
-        if (ReadFileUtf8(mergedPath, content)) {
-            list.push_back(CandidateJson{src, false, WideToUtf8(mergedPath), std::move(content)});
-        }
-        const std::wstring fragPath = dir + L"\\" + wsha + L".brushLab.json";
-        content.clear();
-        if (ReadFileUtf8(fragPath, content)) {
-            list.push_back(CandidateJson{src, true, WideToUtf8(fragPath), std::move(content)});
-        }
-    };
-
+std::wstring GetDefaultAppDataCspPlusDir() {
     const std::wstring localApp = GetEnvVarW(L"LOCALAPPDATA");
-    if (!localApp.empty()) {
-        tryAdd(localApp + L"\\CSPPlus\\profiles", CspProfileV2::ProfileSource::AppDataJson);
-    }
+    if (localApp.empty()) return {};
+    return localApp + L"\\CSPPlus";
+}
+
+std::wstring GetInstallProfilesDirFromExe(const std::wstring& exePath) {
     const size_t slash = exePath.rfind(L'\\');
-    if (slash != std::wstring::npos) {
-        tryAdd(exePath.substr(0, slash) + L"\\profiles", CspProfileV2::ProfileSource::InstallJson);
-    }
-    return list;
+    if (slash == std::wstring::npos) return {};
+    return exePath.substr(0, slash) + L"\\profiles";
 }
 
 bool VerifyGuardListBySymbols(
@@ -943,6 +1052,11 @@ BrushLabRuntimeProfile MakeBuiltin515Profile() {
     p.hostSha256Bytes = BrushHostProfile::HostSha256Bytes;
     p.hostVersion = "5.1.5.0";
     p.hostDisplayName = "CLIP STUDIO PAINT 5.1.5 (builtin)";
+    p.trustState = CspProfileV2::ProfileTrustState::CompiledBuiltin;
+    p.purpose = CspProfileV2::ProfilePurpose::ProductionOfficial;
+    p.codeHashState = CspProfileV2::ProfileCodeHashState::NotConfigured;
+    p.allowedModuleScopeMask = CspProfileV2::kProfileScopeAllOfficial;
+    p.trustNote = "builtin_compiled";
 
     p.imageSize = BrushHostProfile::ImageSize;
     p.timeDateStamp = BrushHostProfile::TimeDateStamp;
@@ -1303,6 +1417,9 @@ bool ParseBrushLabJson(
     if (const JVal* v = host->Get("displayName"); v && v->IsString()) outProfile.hostDisplayName = v->s;
     if (const JVal* v = host->Get("family"); v && v->IsString()) outProfile.hostFamily = ParseFamily(v->s);
     if (const JVal* v = host->Get("isPacked"); v && v->IsBool()) outProfile.isPackedHost = v->b;
+    if (const JVal* v = host->Get("codeSectionHash"); v && v->IsString()) {
+        outProfile.codeSectionHash = ToLowerAscii(v->s);
+    }
 
     const JVal* verV = mod->Get("verified");
     outProfile.verified = (verV && verV->IsBool() && verV->b);
@@ -1407,13 +1524,25 @@ bool SelectBestCandidate(
     const std::vector<CandidateJson>& candidates,
     const std::string& expectedHostSha256,
     BrushLabRuntimeProfile& outProfile,
-    std::string* outError) {
+    std::string* outError,
+    bool allowDevOverride) {
     bool hasWinner = false;
     bool winnerIsFragment = false;
     BrushLabRuntimeProfile winner;
     std::string lastErr = "no matching candidate";
 
     for (const auto& cand : candidates) {
+        // S02: In production mode, local AppData overrides and ScanCache never enter selection.
+        if (!allowDevOverride &&
+            (cand.source == CspProfileV2::ProfileSource::AppDataJson ||
+             cand.source == CspProfileV2::ProfileSource::ScanCache)) {
+            lastErr = "untrusted_source_blocked_in_production";
+            continue;
+        }
+        if (!allowDevOverride && cand.isFragment) {
+            lastErr = "unindexed_fragment_blocked_in_production";
+            continue;
+        }
         BrushLabRuntimeProfile parsed;
         std::string err;
         if (!ParseBrushLabJson(
@@ -1422,7 +1551,18 @@ bool SelectBestCandidate(
             lastErr = std::move(err);
             continue;
         }
-        if (!hasWinner || RanksHigher(parsed, cand.isFragment, winner, winnerIsFragment)) {
+        if (cand.trustState != CspProfileV2::ProfileTrustState::Untrusted) {
+            parsed.trustState = cand.trustState;
+            parsed.purpose = cand.purpose;
+            parsed.allowedModuleScopeMask = cand.allowedModuleScopeMask;
+            parsed.trustNote = cand.trustNote;
+        } else if (cand.source == CspProfileV2::ProfileSource::AppDataJson && allowDevOverride) {
+            parsed.trustState = CspProfileV2::ProfileTrustState::DevOverride;
+            parsed.purpose = CspProfileV2::ProfilePurpose::DevOverride;
+            parsed.allowedModuleScopeMask = CspProfileV2::kProfileScopeBrushLab;
+            parsed.trustNote = "dev_override";
+        }
+        if (!hasWinner || RanksHigher(parsed, cand.isFragment, winner, winnerIsFragment, allowDevOverride)) {
             winner = std::move(parsed);
             winnerIsFragment = cand.isFragment;
             hasWinner = true;
@@ -1433,6 +1573,595 @@ bool SelectBestCandidate(
         return false;
     }
     outProfile = std::move(winner);
+    return true;
+}
+
+// ============================================================================
+// X01 / X02 Direct Production JSON Parser Verification Entrypoints
+// ============================================================================
+bool ParseJsonNumberStrict(const char* rawJson, size_t rawLen, JsonParsedNumber& out) noexcept {
+    out = {};
+    if (!rawJson || !rawLen) return false;
+    try {
+        JVal val;
+        JsonParser parser(rawJson, rawLen);
+        if (!parser.Parse(val)) return false;
+        if (val.type == JVal::Type::Int) {
+            out.kind = JsonParsedNumber::Kind::Int;
+            out.i = val.i;
+            return true;
+        }
+        if (val.type == JVal::Type::UInt) {
+            out.kind = JsonParsedNumber::Kind::UInt;
+            out.u = val.u;
+            return true;
+        }
+        if (val.type == JVal::Type::Double) {
+            out.kind = JsonParsedNumber::Kind::Double;
+            out.d = val.d;
+            return true;
+        }
+        return false;
+    } catch (...) {
+        out = {};
+        return false;
+    }
+}
+
+bool ParseJsonStringStrict(const char* rawJson, size_t rawLen, std::string& out) noexcept {
+    out.clear();
+    if (!rawJson || !rawLen) return false;
+    try {
+        JVal val;
+        JsonParser parser(rawJson, rawLen);
+        if (!parser.Parse(val) || !val.IsString()) return false;
+        out = std::move(val.s);
+        return true;
+    } catch (...) {
+        out.clear();
+        return false;
+    }
+}
+
+bool ParseJsonStrictForTests(const char* rawJson, size_t rawLen) noexcept {
+    if (!rawJson || !rawLen) return false;
+    try {
+        JVal val;
+        JsonParser parser(rawJson, rawLen);
+        return parser.Parse(val);
+    } catch (...) {
+        return false;
+    }
+}
+
+// ============================================================================
+// S02 Profile Trust-Boundary, Index Verification & .text Code Hash Helpers
+// ============================================================================
+bool IsDevProfileOverrideEnabled(const std::wstring& appDataBase) noexcept {
+    wchar_t envBuf[16]{};
+    const DWORD n = GetEnvironmentVariableW(L"CSPPLUS_ALLOW_DEV_PROFILE_OVERRIDE", envBuf, static_cast<DWORD>(_countof(envBuf)));
+    if (n > 0 && n < _countof(envBuf) &&
+        (envBuf[0] == L'1' || envBuf[0] == L'y' || envBuf[0] == L'Y' || envBuf[0] == L't' || envBuf[0] == L'T')) {
+        return true;
+    }
+    const std::wstring base = !appDataBase.empty() ? appDataBase : GetDefaultAppDataCspPlusDir();
+    if (!base.empty()) {
+        const std::wstring sentinel = base + L"\\ENABLE_DEV_PROFILE_OVERRIDE";
+        if (GetFileAttributesW(sentinel.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            return true;
+        }
+    }
+    return false;
+}
+
+bool ParseProfileIndexJson(
+    const char* rawJson,
+    size_t rawLen,
+    std::vector<ProfileIndexEntry>& outEntries,
+    std::string* outError) {
+    outEntries.clear();
+    if (!rawJson || !rawLen) {
+        if (outError) *outError = "index_empty";
+        return false;
+    }
+    JVal root;
+    JsonParser parser(rawJson, rawLen);
+    if (!parser.Parse(root) || !root.IsObject()) {
+        if (outError) *outError = "index_corrupt";
+        return false;
+    }
+    if (const JVal* sv = root.Get("schemaVersion")) {
+        uint32_t schemaVer = 0;
+        if (!ParseStrictJsonU32(*sv, schemaVer) || schemaVer != CspProfileV2::kSchemaVersion) {
+            if (outError) *outError = "index_schema_mismatch";
+            return false;
+        }
+    }
+    const JVal* arr = root.Get("profiles");
+    if (!arr || !arr->IsArray()) {
+        if (outError) *outError = "index_missing_profiles";
+        return false;
+    }
+    for (const auto& item : arr->arr) {
+        if (!item.IsObject()) continue;
+        ProfileIndexEntry e{};
+        const JVal* sha = item.Get("sha256");
+        const JVal* fsha = item.Get("fileSha256");
+        const JVal* fsz = item.Get("fileSize");
+        const JVal* rev = item.Get("profileRevision");
+        std::array<uint8_t, 32> tmpBytes{};
+        if (!sha || !sha->IsString() || !ParseSha256Hex(ToLowerAscii(sha->s), tmpBytes)) continue;
+        if (!fsha || !fsha->IsString() || !ParseSha256Hex(ToLowerAscii(fsha->s), tmpBytes)) continue;
+        if (!fsz || !ParseStrictJsonU64(*fsz, e.fileSize) || e.fileSize == 0) continue;
+        if (!rev || !ParseStrictJsonU32(*rev, e.profileRevision) || e.profileRevision == 0) continue;
+        e.sha256 = ToLowerAscii(sha->s);
+        e.fileSha256 = ToLowerAscii(fsha->s);
+        if (const JVal* fn = item.Get("file"); fn && fn->IsString()) e.file = fn->s;
+        if (const JVal* mn = item.Get("minPluginAbi")) ParseStrictJsonU32(*mn, e.minPluginAbi);
+        if (const JVal* mx = item.Get("maxPluginAbi")) ParseStrictJsonU32(*mx, e.maxPluginAbi);
+        outEntries.push_back(std::move(e));
+    }
+    if (outEntries.empty()) {
+        if (outError) *outError = "index_no_valid_entries";
+        return false;
+    }
+    return true;
+}
+
+bool VerifyProfileAgainstIndex(
+    const BrushLabRuntimeProfile& profile,
+    uint64_t actualFileSize,
+    const std::string& actualFileSha256,
+    const std::vector<ProfileIndexEntry>& indexEntries,
+    std::string* outReason) noexcept {
+    try {
+        const std::string wantHostSha = ToLowerAscii(profile.hostSha256);
+        const std::string actualSha = ToLowerAscii(actualFileSha256);
+        const std::string expectedFile = wantHostSha + ".json";
+        for (const auto& e : indexEntries) {
+            if (e.sha256 != wantHostSha) continue;
+            if (!e.file.empty() && ToLowerAscii(e.file) != expectedFile) {
+                if (outReason) *outReason = "index_filename_mismatch";
+                return false;
+            }
+            if (e.fileSize != actualFileSize) {
+                if (outReason) *outReason = "index_size_mismatch";
+                return false;
+            }
+            if (e.fileSha256 != actualSha) {
+                if (outReason) *outReason = "index_digest_mismatch";
+                return false;
+            }
+            if (e.profileRevision != profile.profileRevision) {
+                if (outReason) *outReason = "index_revision_mismatch";
+                return false;
+            }
+            if ((e.minPluginAbi != 0 && CspProfileV2::kPluginAbiVersion < e.minPluginAbi) ||
+                (e.maxPluginAbi != 0 && CspProfileV2::kPluginAbiVersion > e.maxPluginAbi)) {
+                if (outReason) *outReason = "index_abi_mismatch";
+                return false;
+            }
+            if (outReason) *outReason = "index_verified";
+            return true;
+        }
+        if (outReason) *outReason = "index_entry_missing";
+        return false;
+    } catch (...) {
+        if (outReason) *outReason = "index_verify_exception";
+        return false;
+    }
+}
+
+CspProfileV2::ProfileCodeHashState EvaluateCodeSectionHashState(
+    const std::string& expectedHash,
+    const std::function<bool(std::string&)>& computeRuntimeHashFn,
+    std::string* outActualHash) noexcept {
+    try {
+        if (outActualHash) outActualHash->clear();
+        if (expectedHash.empty()) {
+            return CspProfileV2::ProfileCodeHashState::NotConfigured;
+        }
+        std::array<uint8_t, 32> tmp{};
+        const std::string want = ToLowerAscii(expectedHash);
+        if (!ParseSha256Hex(want, tmp)) {
+            return CspProfileV2::ProfileCodeHashState::Mismatch;
+        }
+        std::string computed;
+        if (!computeRuntimeHashFn || !computeRuntimeHashFn(computed)) {
+            return CspProfileV2::ProfileCodeHashState::ReadFailed;
+        }
+        const std::string got = ToLowerAscii(computed);
+        if (outActualHash) *outActualHash = got;
+        return (got == want)
+                   ? CspProfileV2::ProfileCodeHashState::Verified
+                   : CspProfileV2::ProfileCodeHashState::Mismatch;
+    } catch (...) {
+        return CspProfileV2::ProfileCodeHashState::ReadFailed;
+    }
+}
+
+bool ComputeRuntimeTextSectionSha256(
+    uintptr_t hostBase,
+    const MemReaderFn& reader,
+    std::string& outHex) noexcept {
+    outHex.clear();
+    if (!hostBase || !reader) return false;
+    try {
+        IMAGE_DOS_HEADER dos{};
+        if (!reader(hostBase, &dos, sizeof(dos)) || dos.e_magic != IMAGE_DOS_SIGNATURE) return false;
+        if (dos.e_lfanew <= 0 || dos.e_lfanew > 0x10000) return false;
+        IMAGE_NT_HEADERS64 nt{};
+        if (!reader(hostBase + static_cast<uintptr_t>(dos.e_lfanew), &nt, sizeof(nt)) ||
+            nt.Signature != IMAGE_NT_SIGNATURE ||
+            nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) {
+            return false;
+        }
+        const uint16_t numSec = nt.FileHeader.NumberOfSections;
+        if (numSec == 0 || numSec > 64) return false;
+        const uintptr_t secTable = hostBase + static_cast<uintptr_t>(dos.e_lfanew) +
+                                   offsetof(IMAGE_NT_HEADERS64, OptionalHeader) +
+                                   nt.FileHeader.SizeOfOptionalHeader;
+        std::vector<IMAGE_SECTION_HEADER> secs(numSec);
+        if (!reader(secTable, secs.data(), sizeof(IMAGE_SECTION_HEADER) * numSec)) return false;
+
+        const IMAGE_SECTION_HEADER* textSec = nullptr;
+        for (const auto& s : secs) {
+            if (std::memcmp(s.Name, ".text\0\0\0", 6) == 0) {
+                textSec = &s;
+                break;
+            }
+        }
+        if (!textSec || textSec->Misc.VirtualSize == 0 || textSec->Misc.VirtualSize > 256u * 1024u * 1024u) {
+            return false;
+        }
+
+        BCRYPT_ALG_HANDLE alg = nullptr;
+        BCRYPT_HASH_HANDLE hash = nullptr;
+        bool ok = BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0;
+        if (ok) ok = BCryptCreateHash(alg, &hash, nullptr, 0, nullptr, 0, 0) >= 0;
+
+        std::vector<uint8_t> buf(65536);
+        const size_t total = textSec->Misc.VirtualSize;
+        const uintptr_t secVa = hostBase + textSec->VirtualAddress;
+        size_t off = 0;
+        while (ok && off < total) {
+            const size_t step = std::min<size_t>(buf.size(), total - off);
+            if (!reader(secVa + off, buf.data(), step) ||
+                BCryptHashData(hash, buf.data(), static_cast<ULONG>(step), 0) < 0) {
+                ok = false;
+                break;
+            }
+            off += step;
+        }
+        std::array<uint8_t, 32> digest{};
+        if (ok) ok = BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0) >= 0;
+        if (hash) BCryptDestroyHash(hash);
+        if (alg) BCryptCloseAlgorithmProvider(alg, 0);
+        if (!ok) return false;
+
+        static constexpr char kHex[] = "0123456789abcdef";
+        char hex[65]{};
+        for (size_t i = 0; i < 32; ++i) {
+            hex[i * 2] = kHex[digest[i] >> 4];
+            hex[i * 2 + 1] = kHex[digest[i] & 0x0Fu];
+        }
+        outHex.assign(hex, 64);
+        return true;
+    } catch (...) {
+        outHex.clear();
+        return false;
+    }
+}
+
+bool EvaluateSharedViewCandidate(
+    const CspProfileV2::HostProfileV2View* sharedView,
+    const std::string& runningSha,
+    BrushLabRuntimeProfile& outProfile,
+    ProfileResolutionDecision& outDecision,
+    bool& outFatalCodeHashFailure) {
+    outProfile = {};
+    outDecision = {};
+    outFatalCodeHashFailure = false;
+    if (!sharedView) {
+        outDecision.reason = "shared_view_absent";
+        return false;
+    }
+    if (sharedView->structSize < sizeof(CspProfileV2::HostProfileV2View) ||
+        sharedView->abiVersion != CspProfileV2::kPluginAbiVersion) {
+        outDecision.status = CspProfileV2::ModuleStatus::GuardMismatch;
+        outDecision.reason = "shared_view_abi_invalid";
+        outDecision.diagnostics.push_back(outDecision.reason);
+        return false;
+    }
+    if (!sharedView->hasProfile) {
+        outDecision.reason = "shared_view_no_profile";
+        outDecision.diagnostics.push_back(outDecision.reason);
+        return false;
+    }
+
+    const auto vTrust = static_cast<CspProfileV2::ProfileTrustState>(sharedView->trustState);
+    const auto vPurpose = static_cast<CspProfileV2::ProfilePurpose>(sharedView->purpose);
+    const auto vCodeHash = static_cast<CspProfileV2::ProfileCodeHashState>(sharedView->codeHashState);
+    const auto vSource = static_cast<CspProfileV2::ProfileSource>(sharedView->source);
+
+    outDecision.source = vSource;
+    outDecision.trustState = vTrust;
+    outDecision.purpose = vPurpose;
+    outDecision.codeHashState = vCodeHash;
+    outDecision.allowedModuleScopeMask = sharedView->allowedModuleScopeMask;
+    if (sharedView->profilePathUtf8 && sharedView->profilePathUtf8[0]) {
+        outDecision.profilePathUtf8 = sharedView->profilePathUtf8;
+    }
+
+    if (vCodeHash == CspProfileV2::ProfileCodeHashState::Mismatch ||
+        vCodeHash == CspProfileV2::ProfileCodeHashState::ReadFailed) {
+        outFatalCodeHashFailure = true;
+        outDecision.usable = false;
+        outDecision.status = CspProfileV2::ModuleStatus::GuardMismatch;
+        outDecision.reason = (vCodeHash == CspProfileV2::ProfileCodeHashState::Mismatch)
+                                 ? "shared_view_code_hash_mismatch"
+                                 : "shared_view_code_hash_read_failed";
+        outDecision.diagnostics.push_back(outDecision.reason);
+        return false;
+    }
+
+    // S02: Enforce frozen Wave 0 HostProfileViewAllowsScope(view, kProfileScopeBrushLab)
+    if (!CspProfileV2::HostProfileViewAllowsScope(sharedView, CspProfileV2::kProfileScopeBrushLab)) {
+        outDecision.usable = false;
+        outDecision.status = CspProfileV2::ModuleStatus::ProfileMissing;
+        outDecision.reason = std::string("shared_view_scope_denied:trust=") +
+                             CspProfileV2::ProfileTrustStateName(vTrust);
+        outDecision.diagnostics.push_back(outDecision.reason);
+        return false;
+    }
+
+    const std::string wantSha = ToLowerAscii(runningSha);
+    std::string parseErr;
+    if (sharedView->rawJsonUtf8 && sharedView->rawJsonLength > 0) {
+        if (!ParseBrushLabJson(
+                sharedView->rawJsonUtf8, sharedView->rawJsonLength,
+                wantSha, vSource, outDecision.profilePathUtf8, outProfile, &parseErr)) {
+            outDecision.usable = false;
+            outDecision.status = CspProfileV2::ModuleStatus::GuardMismatch;
+            outDecision.reason = "shared_view_json_invalid:" + parseErr;
+            outDecision.diagnostics.push_back(outDecision.reason);
+            return false;
+        }
+    } else if (vSource == CspProfileV2::ProfileSource::Builtin && wantSha == BrushHostProfile::HostSha256) {
+        outProfile = MakeBuiltin515Profile();
+    } else {
+        outDecision.usable = false;
+        outDecision.status = CspProfileV2::ModuleStatus::ProfileMissing;
+        outDecision.reason = "shared_view_missing_brushlab_payload";
+        outDecision.diagnostics.push_back(outDecision.reason);
+        return false;
+    }
+
+    outProfile.source = vSource;
+    outProfile.trustState = vTrust;
+    outProfile.purpose = vPurpose;
+    outProfile.codeHashState = vCodeHash;
+    outProfile.allowedModuleScopeMask = sharedView->allowedModuleScopeMask;
+    outProfile.trustNote = std::string("shared_view:") + CspProfileV2::ProfileTrustStateName(vTrust);
+    if (sharedView->isPackedHost != 0) outProfile.isPackedHost = true;
+
+    outDecision.usable = true;
+    outDecision.status = CspProfileV2::ModuleStatus::Ready;
+    outDecision.devOverrideUsed = (vTrust == CspProfileV2::ProfileTrustState::DevOverride);
+    outDecision.reason = outProfile.trustNote;
+    return true;
+}
+
+bool ResolveStandaloneProfile(
+    const std::wstring& installProfilesDir,
+    const std::wstring& appDataBaseDir,
+    const std::string& runningSha,
+    bool allowDevOverride,
+    const std::function<bool(std::string&)>& computeRuntimeCodeHashFn,
+    BrushLabRuntimeProfile& outProfile,
+    ProfileResolutionDecision& outDecision) {
+    outProfile = {};
+    outDecision = {};
+    outDecision.devOverrideEnabled = allowDevOverride;
+
+    const std::string wantSha = ToLowerAscii(runningSha);
+    std::array<uint8_t, 32> shaBytes{};
+    if (!ParseSha256Hex(wantSha, shaBytes)) {
+        outDecision.status = CspProfileV2::ModuleStatus::InitFailed;
+        outDecision.reason = "invalid_host_sha256";
+        outDecision.diagnostics.push_back(outDecision.reason);
+        return false;
+    }
+
+    const std::wstring wsha(wantSha.begin(), wantSha.end());
+    std::vector<CandidateJson> candidates;
+    bool sawRejectedInstallFile = false;
+    std::string installRejectReason;
+
+    // 1. %LOCALAPPDATA%\CSPPlus\profiles\ — STRICTLY BLOCKED in production (S02)
+    if (!appDataBaseDir.empty()) {
+        const std::wstring appProfDir = appDataBaseDir + L"\\profiles";
+        const std::wstring appMerged = appProfDir + L"\\" + wsha + L".json";
+        const std::wstring appFrag = appProfDir + L"\\" + wsha + L".brushLab.json";
+        const std::wstring appAuto = appProfDir + L"\\auto_" + wsha + L".json";
+        if (allowDevOverride) {
+            std::string content;
+            if (ReadFileUtf8(appMerged, content)) {
+                candidates.push_back(CandidateJson{
+                    CspProfileV2::ProfileSource::AppDataJson, false, WideToUtf8(appMerged), std::move(content),
+                    CspProfileV2::ProfileTrustState::DevOverride, CspProfileV2::ProfilePurpose::DevOverride,
+                    CspProfileV2::kProfileScopeBrushLab, "dev_override_appdata"});
+            }
+            content.clear();
+            if (ReadFileUtf8(appFrag, content)) {
+                candidates.push_back(CandidateJson{
+                    CspProfileV2::ProfileSource::AppDataJson, true, WideToUtf8(appFrag), std::move(content),
+                    CspProfileV2::ProfileTrustState::DevOverride, CspProfileV2::ProfilePurpose::DevOverride,
+                    CspProfileV2::kProfileScopeBrushLab, "dev_override_appdata_fragment"});
+            }
+        } else {
+            if (FileExistsW(appMerged) || FileExistsW(appFrag)) {
+                outDecision.diagnostics.push_back("appdata_blocked_in_production");
+            }
+            if (FileExistsW(appAuto)) {
+                outDecision.diagnostics.push_back("l2_scan_cache_blocked_in_production");
+            }
+        }
+    }
+
+    // 2. <installDir>\profiles\<sha>.json — MUST pass index.json verification in production (S02)
+    if (!installProfilesDir.empty()) {
+        const std::wstring instMerged = installProfilesDir + L"\\" + wsha + L".json";
+        const std::wstring instFrag = installProfilesDir + L"\\" + wsha + L".brushLab.json";
+        const std::wstring idxPath = installProfilesDir + L"\\index.json";
+
+        std::string idxText;
+        std::vector<ProfileIndexEntry> idxEntries;
+        std::string idxParseErr = "index_missing";
+        const bool hasValidIndex = ReadFileUtf8(idxPath, idxText) &&
+                                   ParseProfileIndexJson(idxText.data(), idxText.size(), idxEntries, &idxParseErr);
+
+        if (FileExistsW(instMerged)) {
+            std::string content;
+            if (!ReadFileUtf8(instMerged, content)) {
+                sawRejectedInstallFile = true;
+                installRejectReason = "install_rejected:profile_read_failed";
+                outDecision.diagnostics.push_back(installRejectReason);
+            } else {
+                BrushLabRuntimeProfile parsed{};
+                std::string parseErr;
+                if (!ParseBrushLabJson(content.data(), content.size(), wantSha,
+                        CspProfileV2::ProfileSource::InstallJson, WideToUtf8(instMerged), parsed, &parseErr)) {
+                    sawRejectedInstallFile = true;
+                    installRejectReason = "install_rejected:profile_json_invalid:" + parseErr;
+                    outDecision.diagnostics.push_back(installRejectReason);
+                } else {
+                    bool trustedInstall = false;
+                    std::string idxReason = hasValidIndex ? "index_entry_missing" : idxParseErr;
+                    if (hasValidIndex) {
+                        uint64_t actualSize = 0;
+                        std::string actualFileSha;
+                        if (GetFileSizeBytesW(instMerged, actualSize) &&
+                            ComputeFileSha256Hex(instMerged.c_str(), actualFileSha)) {
+                            trustedInstall = VerifyProfileAgainstIndex(
+                                parsed, actualSize, actualFileSha, idxEntries, &idxReason);
+                        } else {
+                            idxReason = "profile_hash_read_failed";
+                        }
+                    }
+                    if (trustedInstall) {
+                        candidates.push_back(CandidateJson{
+                            CspProfileV2::ProfileSource::InstallJson, false, WideToUtf8(instMerged), std::move(content),
+                            CspProfileV2::ProfileTrustState::VerifiedInstall,
+                            CspProfileV2::ProfilePurpose::ProductionOfficial,
+                            CspProfileV2::kProfileScopeAllOfficial, "install_index_verified"});
+                    } else if (allowDevOverride) {
+                        outDecision.diagnostics.push_back("install_unverified_allowed_by_dev_override:" + idxReason);
+                        candidates.push_back(CandidateJson{
+                            CspProfileV2::ProfileSource::InstallJson, false, WideToUtf8(instMerged), std::move(content),
+                            CspProfileV2::ProfileTrustState::DevOverride,
+                            CspProfileV2::ProfilePurpose::DevOverride,
+                            CspProfileV2::kProfileScopeBrushLab, "dev_override_install:" + idxReason});
+                    } else {
+                        sawRejectedInstallFile = true;
+                        installRejectReason = "install_rejected:" + idxReason;
+                        outDecision.diagnostics.push_back(installRejectReason);
+                    }
+                }
+            }
+        }
+
+        if (FileExistsW(instFrag)) {
+            if (allowDevOverride) {
+                std::string content;
+                if (ReadFileUtf8(instFrag, content)) {
+                    candidates.push_back(CandidateJson{
+                        CspProfileV2::ProfileSource::InstallJson, true, WideToUtf8(instFrag), std::move(content),
+                        CspProfileV2::ProfileTrustState::DevOverride,
+                        CspProfileV2::ProfilePurpose::DevOverride,
+                        CspProfileV2::kProfileScopeBrushLab, "dev_override_install_fragment"});
+                }
+            } else {
+                outDecision.diagnostics.push_back("install_fragment_blocked_in_production");
+            }
+        }
+    }
+
+    // 3. Select winning disk candidate (if any) or fall back to CompiledBuiltin (5.1.5 only)
+    bool haveCandidate = false;
+    std::string selectErr;
+    if (!candidates.empty()) {
+        if (SelectBestCandidate(candidates, wantSha, outProfile, &selectErr, allowDevOverride)) {
+            haveCandidate = true;
+        } else {
+            outDecision.diagnostics.push_back("candidate_selection_failed:" + selectErr);
+        }
+    }
+
+    if (!haveCandidate && wantSha == BrushHostProfile::HostSha256) {
+        outProfile = MakeBuiltin515Profile();
+        haveCandidate = true;
+    }
+
+    if (!haveCandidate) {
+        outDecision.usable = false;
+        outDecision.source = CspProfileV2::ProfileSource::None;
+        outDecision.trustState = CspProfileV2::ProfileTrustState::Untrusted;
+        outDecision.purpose = CspProfileV2::ProfilePurpose::None;
+        outDecision.allowedModuleScopeMask = CspProfileV2::kProfileScopeNone;
+        if (sawRejectedInstallFile) {
+            outDecision.status = CspProfileV2::ModuleStatus::GuardMismatch;
+            outDecision.reason = installRejectReason;
+        } else if (!outDecision.diagnostics.empty()) {
+            outDecision.status = CspProfileV2::ModuleStatus::ProfileMissing;
+            outDecision.reason = outDecision.diagnostics.front();
+        } else {
+            outDecision.status = CspProfileV2::ModuleStatus::ProfileMissing;
+            outDecision.reason = "no_matching_profile";
+        }
+        return false;
+    }
+
+    // 4. S02 3-state runtime .text codeSectionHash verification (never report NotConfigured as Verified!)
+    std::string actualCodeHash;
+    const auto hashState = EvaluateCodeSectionHashState(
+        outProfile.codeSectionHash, computeRuntimeCodeHashFn, &actualCodeHash);
+    outProfile.codeHashState = hashState;
+
+    outDecision.source = outProfile.source;
+    outDecision.trustState = outProfile.trustState;
+    outDecision.purpose = outProfile.purpose;
+    outDecision.codeHashState = hashState;
+    outDecision.allowedModuleScopeMask = outProfile.allowedModuleScopeMask;
+    outDecision.profilePathUtf8 = outProfile.profilePathUtf8;
+    outDecision.devOverrideUsed = (outProfile.trustState == CspProfileV2::ProfileTrustState::DevOverride) ||
+                                  (allowDevOverride && outProfile.forceOverride);
+
+    if (hashState == CspProfileV2::ProfileCodeHashState::Mismatch ||
+        hashState == CspProfileV2::ProfileCodeHashState::ReadFailed) {
+        outDecision.usable = false;
+        outDecision.status = CspProfileV2::ModuleStatus::GuardMismatch;
+        outDecision.reason = (hashState == CspProfileV2::ProfileCodeHashState::Mismatch)
+                                 ? "code_hash_mismatch"
+                                 : "code_hash_read_failed";
+        outDecision.diagnostics.push_back(outDecision.reason);
+        outProfile = {};
+        return false;
+    }
+
+    if ((outProfile.allowedModuleScopeMask & CspProfileV2::kProfileScopeBrushLab) == 0 ||
+        outProfile.trustState == CspProfileV2::ProfileTrustState::Untrusted) {
+        outDecision.usable = false;
+        outDecision.status = CspProfileV2::ModuleStatus::ProfileMissing;
+        outDecision.reason = "trust_or_scope_denied";
+        outDecision.diagnostics.push_back(outDecision.reason);
+        outProfile = {};
+        return false;
+    }
+
+    outDecision.usable = true;
+    outDecision.status = CspProfileV2::ModuleStatus::Ready;
+    outDecision.reason = outProfile.trustNote.empty() ? "profile_verified" : outProfile.trustNote;
     return true;
 }
 
@@ -1650,7 +2379,7 @@ bool EnsureInitialized(uintptr_t hostBase) noexcept {
         // 1. Safe-Mode gate (Tier 3)
         if (IsStageBlockedBySafeMode("channelA.brushLab", 3u)) {
             st.status.store(CspProfileV2::ModuleStatus::SafeModeBlocked, std::memory_order_release);
-            st.lastError = "blocked by CSPMODVP safe mode (tier 3)";
+            st.lastError = "blocked by CSPPlusCore safe mode (tier 3)";
             return false;
         }
 
@@ -1676,50 +2405,81 @@ bool EnsureInitialized(uintptr_t hostBase) noexcept {
             }
         }
 
-        // 4. Resolve profile: (a) CSPMODVP shared JSON -> (b) standalone disk JSON -> (c) Builtin 5.1.5 ONLY for 6a80a8ff...
+        // 4. S02 Unified Profile Resolution:
+        //    (a) CSPPlusCore shared HostProfileV2View (enforcing HostProfileViewAllowsScope(..., kProfileScopeBrushLab))
+        //    (b) Standalone disk resolution (production: index.json-verified install JSON or Builtin 5.1.5 ONLY;
+        //        AppDataJson & L2 auto_*.json strictly gated by explicit dev override)
+        const MemReaderFn reader = [](uintptr_t addr, void* out, size_t len) noexcept {
+            return LiveReadMemory(addr, out, len);
+        };
+        const auto computeRuntimeCodeHash = [hostBase, &reader](std::string& outHex) -> bool {
+            return ComputeRuntimeTextSectionSha256(hostBase, reader, outHex);
+        };
+        const std::wstring appDataBase = GetDefaultAppDataCspPlusDir();
+        const bool allowDevOverride = IsDevProfileOverrideEnabled(appDataBase);
+        const std::wstring installProfilesDir = GetInstallProfilesDirFromExe(exePath);
+
         BrushLabRuntimeProfile candidate{};
+        ProfileResolutionDecision decision{};
+        decision.devOverrideEnabled = allowDevOverride;
         bool haveCandidate = false;
-        std::string err;
+        std::vector<std::string> priorDiags;
 
-        if (sharedView && sharedView->hasProfile && sharedView->rawJsonUtf8 && sharedView->rawJsonLength > 0) {
-            const auto src = static_cast<CspProfileV2::ProfileSource>(sharedView->source);
-            const std::string path = (sharedView->profilePathUtf8 && sharedView->profilePathUtf8[0])
-                                         ? std::string(sharedView->profilePathUtf8)
-                                         : std::string();
-            if (ParseBrushLabJson(sharedView->rawJsonUtf8, sharedView->rawJsonLength,
-                    runningSha, src, path, candidate, &err)) {
+        if (sharedView && sharedView->hasProfile) {
+            bool fatalCodeHash = false;
+            if (EvaluateSharedViewCandidate(sharedView, runningSha, candidate, decision, fatalCodeHash)) {
+                // If Core has not completed Stage B yet and profile configures codeSectionHash, verify .text now.
+                if (!sharedView->stageBReady && !candidate.codeSectionHash.empty()) {
+                    const auto hs = EvaluateCodeSectionHashState(candidate.codeSectionHash, computeRuntimeCodeHash);
+                    candidate.codeHashState = hs;
+                    decision.codeHashState = hs;
+                    if (hs == CspProfileV2::ProfileCodeHashState::Mismatch ||
+                        hs == CspProfileV2::ProfileCodeHashState::ReadFailed) {
+                        decision.usable = false;
+                        decision.status = CspProfileV2::ModuleStatus::GuardMismatch;
+                        decision.reason = (hs == CspProfileV2::ProfileCodeHashState::Mismatch)
+                                              ? "code_hash_mismatch"
+                                              : "code_hash_read_failed";
+                        st.lastDecision = decision;
+                        st.status.store(CspProfileV2::ModuleStatus::GuardMismatch, std::memory_order_release);
+                        st.lastError = decision.reason;
+                        return false;
+                    }
+                }
                 haveCandidate = true;
-            }
-        }
-
-        if (!haveCandidate) {
-            const auto files = DiscoverStandaloneCandidates(exePath, runningSha);
-            if (!files.empty()) {
-                if (SelectBestCandidate(files, runningSha, candidate, &err)) {
-                    haveCandidate = true;
-                } else {
-                    // Disk profile existed for this host but failed validation -> fail closed!
+            } else {
+                priorDiags = decision.diagnostics;
+                if (fatalCodeHash) {
+                    st.lastDecision = decision;
                     st.status.store(CspProfileV2::ModuleStatus::GuardMismatch, std::memory_order_release);
-                    st.lastError = "standalone JSON invalid: " + err;
+                    st.lastError = decision.reason;
                     return false;
                 }
             }
         }
 
         if (!haveCandidate) {
-            if (runningSha == BrushHostProfile::HostSha256) {
-                candidate = MakeBuiltin515Profile();
+            ProfileResolutionDecision standaloneDec{};
+            if (ResolveStandaloneProfile(
+                    installProfilesDir, appDataBase, runningSha, allowDevOverride,
+                    computeRuntimeCodeHash, candidate, standaloneDec)) {
+                decision = std::move(standaloneDec);
+                decision.diagnostics.insert(decision.diagnostics.begin(), priorDiags.begin(), priorDiags.end());
                 haveCandidate = true;
             } else {
-                // Phase 25: L2 Semantic Auto-Resolver fallback on unknown host SHA-256.
-                // Writes %LOCALAPPDATA%\CSPPlus\profiles\auto_<sha256>.json if genuine CSP/UDM
-                // Planeswalker RTTI + hde64 verification passes (0 code patches; non-CSP hosts
-                // fail closed with zero disk writes).
-                const bool l2Ok = BrushLabSemanticL2::TryResolveOrLoadLive(hostBase, runningSha);
-                st.status.store(CspProfileV2::ModuleStatus::ProfileMissing, std::memory_order_release);
+                standaloneDec.diagnostics.insert(standaloneDec.diagnostics.begin(), priorDiags.begin(), priorDiags.end());
+                decision = std::move(standaloneDec);
+                // S02: L2 Semantic Auto-Resolver (reads/writes %LOCALAPPDATA%\CSPPlus\profiles\auto_<sha>.json)
+                // is strictly disabled in production and permitted ONLY when explicit dev override is enabled.
+                bool l2Ok = false;
+                if (allowDevOverride && decision.status == CspProfileV2::ModuleStatus::ProfileMissing) {
+                    l2Ok = BrushLabSemanticL2::TryResolveOrLoadLive(hostBase, runningSha);
+                }
+                st.lastDecision = decision;
+                st.status.store(decision.status, std::memory_order_release);
                 st.lastError = l2Ok
-                    ? ("no L1 Profile v2 for host " + runningSha.substr(0, 16) + " (L2 auto-cache saved)")
-                    : ("no matching Profile v2 for host " + runningSha.substr(0, 16));
+                    ? ("no L1 Profile v2 for host " + runningSha.substr(0, 16) + " (dev-override L2 auto-cache saved)")
+                    : ("profile rejected/missing (" + decision.reason + ") for host " + runningSha.substr(0, 16));
                 return false;
             }
         }
@@ -1728,28 +2488,40 @@ bool EnsureInitialized(uintptr_t hostBase) noexcept {
             candidate.isPackedHost = true;
         }
         if (!candidate.verified) {
+            decision.usable = false;
+            decision.status = CspProfileV2::ModuleStatus::GuardMismatch;
+            decision.reason = "channelA.brushLab_verified_false";
+            st.lastDecision = decision;
             st.status.store(CspProfileV2::ModuleStatus::GuardMismatch, std::memory_order_release);
             st.lastError = "channelA.brushLab verified == false";
             return false;
         }
 
         // 5. Verify ALL guards and structural vtable/COL/RTTI invariants against live memory
-        const MemReaderFn reader = [](uintptr_t addr, void* out, size_t len) noexcept {
-            return LiveReadMemory(addr, out, len);
-        };
         std::string failedSym;
         if (!VerifyAllGuards(hostBase, candidate, reader, &failedSym)) {
+            decision.usable = false;
+            decision.status = CspProfileV2::ModuleStatus::GuardMismatch;
+            decision.reason = "live_guard_mismatch:" + failedSym;
+            st.lastDecision = decision;
             st.status.store(CspProfileV2::ModuleStatus::GuardMismatch, std::memory_order_release);
             st.lastError = "live guard mismatch: " + failedSym;
             return false;
         }
         std::string structErr;
         if (!VerifyStructuralInvariants(hostBase, candidate, reader, hostBase, &structErr)) {
+            decision.usable = false;
+            decision.status = CspProfileV2::ModuleStatus::VtableMismatch;
+            decision.reason = "live_structural_mismatch:" + structErr;
+            st.lastDecision = decision;
             st.status.store(CspProfileV2::ModuleStatus::VtableMismatch, std::memory_order_release);
             st.lastError = "live structural mismatch: " + structErr;
             return false;
         }
 
+        decision.usable = true;
+        decision.status = CspProfileV2::ModuleStatus::Ready;
+        st.lastDecision = std::move(decision);
         st.activeProfile = std::move(candidate);
         st.activePtr.store(&st.activeProfile, std::memory_order_release);
         const bool isUdm = (st.activeProfile.hostFamily == CspProfileV2::HostFamily::UdmPro ||
@@ -1785,6 +2557,10 @@ const BrushLabRuntimeProfile& Active() noexcept {
 
 const char* LastErrorSummary() noexcept {
     return State().lastError.c_str();
+}
+
+const ProfileResolutionDecision& LastDecision() noexcept {
+    return State().lastDecision;
 }
 
 // ============================================================================

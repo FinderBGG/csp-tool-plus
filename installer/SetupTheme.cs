@@ -392,7 +392,7 @@ public sealed class SetupToggleSwitch : Control {
         isChecked = initialChecked;
         TabStop = true;
         Cursor = Cursors.Hand;
-        AccessibleName = "深色模式切换";
+        AccessibleName = SetupLang.T("深色模式切换", "Toggle dark mode");
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer | ControlStyles.Selectable, true);
     }
 
@@ -462,7 +462,7 @@ public sealed class SetupStatusPill : Control {
 
     public SetupStatusPill(SetupPalette p) {
         palette = p;
-        Text = "待检查";
+        Text = SetupLang.StatusPending;
         SetStyle(ControlStyles.UserPaint | ControlStyles.AllPaintingInWmPaint | ControlStyles.OptimizedDoubleBuffer, true);
     }
 
@@ -978,6 +978,7 @@ public class SetupWindow : Form {
     Font ownedBodyFont;
     Font ownedHeaderFont;
     Font ownedBadgeFont;
+    int ownedFontsDpi = -1;
     RoundedShadowFrame shadowFrame;
     bool active = true;
     int currentDpi = 96;
@@ -1025,6 +1026,7 @@ public class SetupWindow : Form {
         ownedBodyFont = DpiSupport.CreatePixelFont(baseFamily, basePointSize, currentDpi);
         ownedHeaderFont = DpiSupport.CreatePixelFont(baseFamily, basePointSize + 0.5f, currentDpi, FontStyle.Bold);
         ownedBadgeFont = DpiSupport.CreatePixelFont(baseFamily, Math.Max(8f, basePointSize - 1.5f), currentDpi, FontStyle.Bold);
+        ownedFontsDpi = currentDpi;
         Font = ownedBodyFont;
 
         BackColor = p.Window;
@@ -1043,7 +1045,7 @@ public class SetupWindow : Form {
             Variant = SetupButtonVariant.CaptionCircle,
             VectorIcon = SetupIcon.Minimize,
             TabStop = false,
-            AccessibleName = "最小化",
+            AccessibleName = SetupLang.T("最小化", "Minimize"),
             Visible = showMinimize
         };
         MinimizeButton.Click += (s, e) => { if (!OperationBusy) WindowState = FormWindowState.Minimized; };
@@ -1054,7 +1056,7 @@ public class SetupWindow : Form {
             VectorIcon = SetupIcon.Close,
             DangerAccent = true,
             TabStop = false,
-            AccessibleName = "关闭"
+            AccessibleName = SetupLang.T("关闭", "Close")
         };
         CloseButton.Click += (s, e) => Close();
 
@@ -1081,6 +1083,18 @@ public class SetupWindow : Form {
             if (wa.Width >= 320 && wa.Height >= 240) return wa.Size;
         } catch { }
         return new Size(1920, 1080);
+    }
+
+    public void SetCaptionTitle(string title) {
+        captionTitle = title ?? "";
+        Text = captionTitle;
+        Invalidate();
+    }
+
+    public void RefreshChromeLanguage() {
+        if (MinimizeButton != null) MinimizeButton.AccessibleName = SetupLang.T("最小化", "Minimize");
+        if (CloseButton != null) CloseButton.AccessibleName = SetupLang.T("关闭", "Close");
+        Invalidate();
     }
 
     public void SwitchPalette(SetupPalette next) {
@@ -1150,23 +1164,27 @@ public class SetupWindow : Form {
     protected void RebuildDpiFontsAndLayout(int newDpi) {
         newDpi = Math.Max(72, Math.Min(384, newDpi));
         currentDpi = newDpi;
-        var nextBody = DpiSupport.CreatePixelFont(baseFamily, basePointSize, currentDpi);
-        var nextHeader = DpiSupport.CreatePixelFont(baseFamily, basePointSize + 0.5f, currentDpi, FontStyle.Bold);
-        var nextBadge = DpiSupport.CreatePixelFont(baseFamily, Math.Max(8f, basePointSize - 1.5f), currentDpi, FontStyle.Bold);
+        Font prevBody = null, prevHeader = null, prevBadge = null;
+        if (ownedFontsDpi != currentDpi || ownedBodyFont == null) {
+            var nextBody = DpiSupport.CreatePixelFont(baseFamily, basePointSize, currentDpi);
+            var nextHeader = DpiSupport.CreatePixelFont(baseFamily, basePointSize + 0.5f, currentDpi, FontStyle.Bold);
+            var nextBadge = DpiSupport.CreatePixelFont(baseFamily, Math.Max(8f, basePointSize - 1.5f), currentDpi, FontStyle.Bold);
 
-        var prevBody = ownedBodyFont;
-        var prevHeader = ownedHeaderFont;
-        var prevBadge = ownedBadgeFont;
+            prevBody = ownedBodyFont;
+            prevHeader = ownedHeaderFont;
+            prevBadge = ownedBadgeFont;
 
-        ownedBodyFont = nextBody;
-        ownedHeaderFont = nextHeader;
-        ownedBadgeFont = nextBadge;
-        Font = ownedBodyFont;
+            ownedBodyFont = nextBody;
+            ownedHeaderFont = nextHeader;
+            ownedBadgeFont = nextBadge;
+            ownedFontsDpi = currentDpi;
+            Font = ownedBodyFont;
+        }
 
         ApplyDpiLayout();
         UpdateChromeBounds();
 
-        if (prevBody != null && !ReferenceEquals(prevBody, ownedBodyFont)) prevBody.Dispose();
+        if (prevBody != null && !ReferenceEquals(prevBody, ownedBodyFont) && !ReferenceEquals(prevBody, Font)) prevBody.Dispose();
         if (prevHeader != null && !ReferenceEquals(prevHeader, ownedHeaderFont)) prevHeader.Dispose();
         if (prevBadge != null && !ReferenceEquals(prevBadge, ownedBadgeFont)) prevBadge.Dispose();
         Invalidate(true);
@@ -1266,9 +1284,10 @@ public class SetupWindow : Form {
         var hf = ownedHeaderFont ?? Font;
         var titleSz = DpiSupport.MeasureSingleLine(title, hf);
         int badgeW = 0, badgeGap = 0, badgeH = 0;
+        string adminBadgeText = SetupLang.AdminBadge;
         if (ShowAdminBadge) {
             var bf = ownedBadgeFont ?? Font;
-            var bsz = DpiSupport.MeasureSingleLine("管理员", bf);
+            var bsz = DpiSupport.MeasureSingleLine(adminBadgeText, bf);
             badgeW = bsz.Width + S(12);
             badgeH = bsz.Height + S(4);
             badgeGap = S(8);
@@ -1287,7 +1306,7 @@ public class SetupWindow : Form {
             var br = new RectangleF(bx, by, badgeW, badgeH);
             SetupGraphics.FillRounded(g, p.AccentSoft, br, badgeH * 0.5f);
             SetupGraphics.DrawRounded(g, p.Accent, Math.Max(1f, currentDpi / 96f), br, badgeH * 0.5f);
-            TextRenderer.DrawText(g, "管理员", ownedBadgeFont ?? Font, new Rectangle(bx, by, badgeW, badgeH),
+            TextRenderer.DrawText(g, adminBadgeText, ownedBadgeFont ?? Font, new Rectangle(bx, by, badgeW, badgeH),
                 p.IsDark ? Color.FromArgb(0x90, 0xCA, 0xF9) : p.AccentPressed,
                 TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine | TextFormatFlags.NoPrefix);
         }
@@ -1310,12 +1329,16 @@ public class SetupWindow : Form {
     protected override void Dispose(bool disposing) {
         if (disposing) {
             if (shadowFrame != null) { shadowFrame.Dispose(); shadowFrame = null; }
-            if (ownedBodyFont != null) ownedBodyFont.Dispose();
-            if (ownedHeaderFont != null) ownedHeaderFont.Dispose();
-            if (ownedBadgeFont != null) ownedBadgeFont.Dispose();
-            if (baseFamily != null) baseFamily.Dispose();
+            if (Visible) { try { Hide(); } catch { } }
+            if (Owner != null) { try { Owner = null; } catch { } }
         }
         base.Dispose(disposing);
+        if (disposing) {
+            if (ownedBodyFont != null) { ownedBodyFont.Dispose(); ownedBodyFont = null; }
+            if (ownedHeaderFont != null) { ownedHeaderFont.Dispose(); ownedHeaderFont = null; }
+            if (ownedBadgeFont != null) { ownedBadgeFont.Dispose(); ownedBadgeFont = null; }
+            if (baseFamily != null) baseFamily.Dispose();
+        }
     }
 
 #if TEST

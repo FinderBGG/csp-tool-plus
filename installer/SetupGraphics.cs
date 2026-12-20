@@ -20,7 +20,9 @@ public enum SetupIcon {
     Info,
     External,
     Shield,
-    MenuLines
+    MenuLines,
+    Globe,
+    Refresh
 }
 
 public static class SetupGraphics {
@@ -243,6 +245,22 @@ public static class SetupGraphics {
                     g.DrawLine(pen, cx - dx, cy - dy, cx + dx, cy - dy);
                     g.DrawLine(pen, cx - dx, cy, cx + dx, cy);
                     g.DrawLine(pen, cx - dx, cy + dy, cx + dx, cy + dy);
+                    break;
+                }
+                case SetupIcon.Globe: {
+                    float r = s * 0.39f;
+                    g.DrawEllipse(pen, cx - r, cy - r, r * 2f, r * 2f);
+                    g.DrawLine(pen, cx - r, cy, cx + r, cy);
+                    float rx = r * 0.48f;
+                    g.DrawEllipse(pen, cx - rx, cy - r, rx * 2f, r * 2f);
+                    break;
+                }
+                case SetupIcon.Refresh: {
+                    float r = s * 0.34f;
+                    g.DrawArc(pen, cx - r, cy - r, r * 2f, r * 2f, 45f, 290f);
+                    float ax = cx + r * 0.78f, ay = cy - r * 0.56f;
+                    g.DrawLine(pen, ax, ay, ax + s * 0.02f, ay - s * 0.16f);
+                    g.DrawLine(pen, ax, ay, ax - s * 0.15f, ay - s * 0.01f);
                     break;
                 }
             }

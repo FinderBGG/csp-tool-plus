@@ -44,29 +44,30 @@ public static class TargetProcesses {
         string selected = executable == null ? null : Engine.NormalizeExecutable(executable);
         string root = selected == null ? null : Path.GetDirectoryName(selected);
         string selectedName = selected == null ? null : Path.GetFileNameWithoutExtension(selected);
-        var names = KnownExecutables.Select(Path.GetFileNameWithoutExtension).ToList();
-        if (selectedName != null) names.Add(selectedName);
+        var nameSet = new HashSet<string>(KnownExecutables.Select(Path.GetFileNameWithoutExtension), StringComparer.OrdinalIgnoreCase);
+        if (selectedName != null) nameSet.Add(selectedName);
         var seen = new HashSet<int>();
         var result = new List<HostProcess>();
-        foreach (string name in names.Distinct(StringComparer.OrdinalIgnoreCase)) {
-            Process[] processes;
-            try { processes = Process.GetProcessesByName(name); } catch { continue; }
-            foreach (var process in processes) using (process) {
-                if (!seen.Add(process.Id)) continue;
-                var row = new HostProcess { Pid = process.Id };
-                try {
-                    row.Executable = ImagePath(process);
-                    row.IsTarget = selected != null && String.Equals(selected, row.Executable, StringComparison.OrdinalIgnoreCase);
-                    row.BlocksTarget = root != null && String.Equals(root, Path.GetDirectoryName(row.Executable), StringComparison.OrdinalIgnoreCase);
-                } catch (Exception e) {
-                    try { if (process.HasExited) continue; } catch { }
-                    row.Error = e.Message;
-                    // A same-name process whose path cannot be inspected must
-                    // not be treated as safely closed. Other installs are ignored.
-                    row.BlocksTarget = selectedName != null && String.Equals(name, selectedName, StringComparison.OrdinalIgnoreCase);
-                }
-                result.Add(row);
+        Process[] allProcesses;
+        try { allProcesses = Process.GetProcesses(); } catch { return result; }
+        foreach (var process in allProcesses) using (process) {
+            string pname;
+            try { pname = process.ProcessName; } catch { continue; }
+            if (!nameSet.Contains(pname)) continue;
+            if (!seen.Add(process.Id)) continue;
+            var row = new HostProcess { Pid = process.Id };
+            try {
+                row.Executable = ImagePath(process);
+                row.IsTarget = selected != null && String.Equals(selected, row.Executable, StringComparison.OrdinalIgnoreCase);
+                row.BlocksTarget = root != null && String.Equals(root, Path.GetDirectoryName(row.Executable), StringComparison.OrdinalIgnoreCase);
+            } catch (Exception e) {
+                try { if (process.HasExited) continue; } catch { }
+                row.Error = e.Message;
+                // A same-name process whose path cannot be inspected must
+                // not be treated as safely closed. Other installs are ignored.
+                row.BlocksTarget = selectedName != null && String.Equals(pname, selectedName, StringComparison.OrdinalIgnoreCase);
             }
+            result.Add(row);
         }
         return result;
     }

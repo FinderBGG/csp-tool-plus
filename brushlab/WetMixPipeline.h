@@ -1,15 +1,15 @@
 #pragma once
-// Channel C / Channel A Decoupled SAI2 Vivid & Deep Wet-Mix Pipeline Module.
+// Channel C / Channel A Decoupled ColorMix Vivid & Deep Wet-Mix Pipeline Module.
 //
 // Architectural boundary:
 //   - Owns ALL late-bound cross-DLL bridge calls into CSPMODVP.dll (ZERO static imports!).
-//   - Owns ALL SAI2 per-stroke state machines (cadence, geometric self-overlap, jitter filters,
-//     sub-cadence smoother, spatial trail, exact 0x32300 bristle state, and Scheme 2 64x64 2D
+//   - Owns ALL ColorMix per-stroke state machines (cadence, geometric self-overlap, jitter filters,
+//     sub-cadence smoother, spatial trail, exact bristle-carry bristle state, and Scheme 2 64x64 2D
 //     Pigment Reservoir tracking & sub-texel coalescing).
 //   - VramHostEngine.cpp (Channel A) retains tile management, B1-B4 barriers, D3D11 worker queue,
-//     and native CSP WetM3/WetM2/WetM1 pipelines without duplicating Channel C's SAI2 math.
+//     and native CSP WetM3/WetM2/WetM1 pipelines without duplicating Channel C's ColorMix math.
 
-#include "../modules/sai2_blend/Sai2BlendMath.h"
+#include "../modules/color_mix/ColorMixMath.h"
 #include "VramDabDevice.h"
 #include "VramHostEngine.h"
 #include "CoreModuleResolve.h"
@@ -21,25 +21,25 @@
 #include <cstdint>
 #include <mutex>
 
-namespace BrushLabSai2 {
+namespace BrushLabColorMix {
 
 // -----------------------------------------------------------------------------
 // Dynamic late-bound bridge to CSPMODVP.dll (ZERO static import dependency!)
-// for SAI2 Vivid (1) / Deep (2) / Multiply (3) brush blending modes & "通常化透明像素".
+// for ColorMix Vivid (1) / Deep (2) / Multiply (3) brush blending modes & "通常化透明像素".
 // -----------------------------------------------------------------------------
-using CompanionGetSai2ModeFn     = uint32_t (*)();
-using CompanionQuerySai2StateFn  = int32_t (*)(Sai2BlendMath::Sai2BrushStateV2*);
-using CompanionQuerySai2ExtV3Fn  = int32_t (*)(Sai2BlendMath::Sai2BrushStateExtV3*);
-using CompanionQueryDefocusV1Fn  = int32_t (*)(Sai2BlendMath::Sai2DefocusStateV1*);
+using CompanionGetColorMixModeFn     = uint32_t (*)();
+using CompanionQueryColorMixStateFn  = int32_t (*)(ColorMixMath::ColorMixBrushStateV2*);
+using CompanionQueryColorMixExtV3Fn  = int32_t (*)(ColorMixMath::ColorMixBrushStateExtV3*);
+using CompanionQueryDefocusV1Fn  = int32_t (*)(ColorMixMath::ColorMixDefocusStateV1*);
 using CompanionSetGpuActiveFn    = void (*)(int32_t);
 using CompanionTryCpuStlFn       = int32_t (*)(void*, const int32_t*);
 using CompanionPostNormTransFn   = int32_t (*)(void*, const int32_t*);
 using CompanionNotifyStrokeEndFn = void (*)();
 
 struct CompanionBridgeState {
-    std::atomic<CompanionGetSai2ModeFn>     getMode{nullptr};
-    std::atomic<CompanionQuerySai2StateFn>  queryStateV2{nullptr};
-    std::atomic<CompanionQuerySai2ExtV3Fn>  queryStateV3{nullptr};
+    std::atomic<CompanionGetColorMixModeFn>     getMode{nullptr};
+    std::atomic<CompanionQueryColorMixStateFn>  queryStateV2{nullptr};
+    std::atomic<CompanionQueryColorMixExtV3Fn>  queryStateV3{nullptr};
     std::atomic<CompanionQueryDefocusV1Fn>  queryDefocusV1{nullptr};
     std::atomic<CompanionSetGpuActiveFn>    setGpuActive{nullptr};
     std::atomic<CompanionTryCpuStlFn>       tryCpuStl{nullptr};
@@ -50,8 +50,8 @@ struct CompanionBridgeState {
     // Optional deterministic unit-test override (default OFF; used exclusively by TestApi).
     std::atomic<bool>                   testOverrideActive{false};
     std::mutex                          testOverrideMutex;
-    Sai2BlendMath::Sai2BrushStateV2     testSt{};
-    Sai2BlendMath::Sai2BrushStateExtV3  testExt{};
+    ColorMixMath::ColorMixBrushStateV2     testSt{};
+    ColorMixMath::ColorMixBrushStateExtV3  testExt{};
     float                               testMixSoftness = -1.0f;
     bool                                testApplyMicroGlaze = false;
     double                              testInitSpacingD = 0.0;
@@ -64,8 +64,8 @@ inline CompanionBridgeState& Bridge() noexcept {
 
 inline void SetTestOverride(
     bool enable,
-    const Sai2BlendMath::Sai2BrushStateV2& st = Sai2BlendMath::Sai2BrushStateV2{},
-    const Sai2BlendMath::Sai2BrushStateExtV3& ext = Sai2BlendMath::Sai2BrushStateExtV3{},
+    const ColorMixMath::ColorMixBrushStateV2& st = ColorMixMath::ColorMixBrushStateV2{},
+    const ColorMixMath::ColorMixBrushStateExtV3& ext = ColorMixMath::ColorMixBrushStateExtV3{},
     float mixSoftness = -1.0f,
     bool applyMicroGlaze = false,
     double initSpacingD = 0.0) noexcept
@@ -102,21 +102,21 @@ inline void EnsureBridgeResolved() noexcept {
         return;
     }
     if (b.resolvedMod.load(std::memory_order_acquire) == mod) return;
-    b.getMode.store(reinterpret_cast<CompanionGetSai2ModeFn>(GetProcAddress(mod, "CSPPlus_GetActiveSai2PaintMode")),
+    b.getMode.store(reinterpret_cast<CompanionGetColorMixModeFn>(GetProcAddress(mod, "CSPPlus_GetActiveColorMixPaintMode")),
                     std::memory_order_release);
-    b.queryStateV2.store(reinterpret_cast<CompanionQuerySai2StateFn>(GetProcAddress(mod, "CSPPlus_QuerySai2BrushStateV2")),
+    b.queryStateV2.store(reinterpret_cast<CompanionQueryColorMixStateFn>(GetProcAddress(mod, "CSPPlus_QueryColorMixBrushStateV2")),
                          std::memory_order_release);
-    b.queryStateV3.store(reinterpret_cast<CompanionQuerySai2ExtV3Fn>(GetProcAddress(mod, "CSPPlus_QuerySai2BrushStateV3")),
+    b.queryStateV3.store(reinterpret_cast<CompanionQueryColorMixExtV3Fn>(GetProcAddress(mod, "CSPPlus_QueryColorMixBrushStateV3")),
                          std::memory_order_release);
-    b.queryDefocusV1.store(reinterpret_cast<CompanionQueryDefocusV1Fn>(GetProcAddress(mod, "CSPPlus_QuerySai2DefocusStateV1")),
+    b.queryDefocusV1.store(reinterpret_cast<CompanionQueryDefocusV1Fn>(GetProcAddress(mod, "CSPPlus_QueryColorMixDefocusStateV1")),
                            std::memory_order_release);
     b.setGpuActive.store(reinterpret_cast<CompanionSetGpuActiveFn>(GetProcAddress(mod, "CSPPlus_SetBrushLabGpuActive")),
                          std::memory_order_release);
-    b.tryCpuStl.store(reinterpret_cast<CompanionTryCpuStlFn>(GetProcAddress(mod, "CSPPlus_TryCpuSai2StrokeToLayer")),
+    b.tryCpuStl.store(reinterpret_cast<CompanionTryCpuStlFn>(GetProcAddress(mod, "CSPPlus_TryCpuColorMixStrokeToLayer")),
                       std::memory_order_release);
     b.postNormTrans.store(reinterpret_cast<CompanionPostNormTransFn>(GetProcAddress(mod, "CSPPlus_PostApplyCpuNormTrans")),
                           std::memory_order_release);
-    b.notifyStrokeEnd.store(reinterpret_cast<CompanionNotifyStrokeEndFn>(GetProcAddress(mod, "CSPPlus_NotifySai2StrokeEnd")),
+    b.notifyStrokeEnd.store(reinterpret_cast<CompanionNotifyStrokeEndFn>(GetProcAddress(mod, "CSPPlus_NotifyColorMixStrokeEnd")),
                             std::memory_order_release);
     b.resolvedMod.store(mod, std::memory_order_release);
 }
@@ -135,8 +135,8 @@ inline uint32_t QueryPaintMode() noexcept {
     return (m >= 1u && m <= 3u) ? m : 0u;
 }
 
-inline void QueryStateV2(Sai2BlendMath::Sai2BrushStateV2& out) noexcept {
-    out = Sai2BlendMath::Sai2BrushStateV2{};
+inline void QueryStateV2(ColorMixMath::ColorMixBrushStateV2& out) noexcept {
+    out = ColorMixMath::ColorMixBrushStateV2{};
     auto& b = Bridge();
     if (b.testOverrideActive.load(std::memory_order_acquire)) {
         std::lock_guard<std::mutex> lk(b.testOverrideMutex);
@@ -150,18 +150,18 @@ inline void QueryStateV2(Sai2BlendMath::Sai2BrushStateV2& out) noexcept {
             if (out.paintMode > 3u) out.paintMode = 0u;
             return;
         }
-        out = Sai2BlendMath::Sai2BrushStateV2{};
+        out = ColorMixMath::ColorMixBrushStateV2{};
     }
     // Graceful fallback if an older CSPMODVP.dll without V2 export is loaded.
     const uint32_t m = QueryPaintMode();
     out.paintMode = m;
     if (m != 0u) {
-        out.flags = Sai2BlendMath::kStateFlagSelfMix | Sai2BlendMath::kStateFlagSoftOpaqueAuto;
+        out.flags = ColorMixMath::kStateFlagSelfMix | ColorMixMath::kStateFlagSoftOpaqueAuto;
     }
 }
 
-inline void QueryStateV3(Sai2BlendMath::Sai2BrushStateExtV3& out) noexcept {
-    out = Sai2BlendMath::Sai2BrushStateExtV3{};
+inline void QueryStateV3(ColorMixMath::ColorMixBrushStateExtV3& out) noexcept {
+    out = ColorMixMath::ColorMixBrushStateExtV3{};
     auto& b = Bridge();
     if (b.testOverrideActive.load(std::memory_order_acquire)) {
         std::lock_guard<std::mutex> lk(b.testOverrideMutex);
@@ -170,10 +170,10 @@ inline void QueryStateV3(Sai2BlendMath::Sai2BrushStateExtV3& out) noexcept {
     }
     EnsureBridgeResolved();
     if (auto fn = b.queryStateV3.load(std::memory_order_acquire)) {
-        if (fn(&out) != 0 && out.structSize >= sizeof(Sai2BlendMath::Sai2BrushStateExtV3)) {
+        if (fn(&out) != 0 && out.structSize >= sizeof(ColorMixMath::ColorMixBrushStateExtV3)) {
             return;
         }
-        out = Sai2BlendMath::Sai2BrushStateExtV3{};
+        out = ColorMixMath::ColorMixBrushStateExtV3{};
     }
 }
 
@@ -181,11 +181,11 @@ inline uint32_t QueryActiveMaterialDefocusPct() noexcept {
     EnsureBridgeResolved();
     auto fn = Bridge().queryDefocusV1.load(std::memory_order_acquire);
     if (!fn) return 0u;
-    Sai2BlendMath::Sai2DefocusStateV1 ds{};
+    ColorMixMath::ColorMixDefocusStateV1 ds{};
     if (fn(&ds) == 0) return 0u;
-    constexpr uint32_t kNeed = Sai2BlendMath::kDefocusFlagEnabled |
-                               Sai2BlendMath::kDefocusFlagApplyToMaterial |
-                               Sai2BlendMath::kDefocusFlagIsMaterialTip;
+    constexpr uint32_t kNeed = ColorMixMath::kDefocusFlagEnabled |
+                               ColorMixMath::kDefocusFlagApplyToMaterial |
+                               ColorMixMath::kDefocusFlagIsMaterialTip;
     if ((ds.flags & kNeed) != kNeed || ds.defocusPct == 0u) return 0u;
     return (ds.defocusPct > 100u) ? 100u : ds.defocusPct;
 }
@@ -203,11 +203,11 @@ inline float QueryActiveMixSoftness01(bool* outApplyMicroGlaze = nullptr, double
     EnsureBridgeResolved();
     auto fn = b.queryDefocusV1.load(std::memory_order_acquire);
     if (!fn) return -1.0f;
-    Sai2BlendMath::Sai2DefocusStateV1 ds{};
+    ColorMixMath::ColorMixDefocusStateV1 ds{};
     if (fn(&ds) == 0) return -1.0f;
-    if (outApplyMicroGlaze) *outApplyMicroGlaze = Sai2BlendMath::ShouldApplySai2MicroGlaze(ds);
-    if (outInitSpacingD)    *outInitSpacingD    = Sai2BlendMath::ExtractSai2DefocusSpacingD(ds);
-    return Sai2BlendMath::ExtractSai2MixSoftness01(ds);
+    if (outApplyMicroGlaze) *outApplyMicroGlaze = ColorMixMath::ShouldApplyColorMixMicroGlaze(ds);
+    if (outInitSpacingD)    *outInitSpacingD    = ColorMixMath::ExtractColorMixDefocusSpacingD(ds);
+    return ColorMixMath::ExtractColorMixMixSoftness01(ds);
 }
 
 inline void NotifyBrushLabGpuActive(bool active) noexcept {
@@ -217,7 +217,7 @@ inline void NotifyBrushLabGpuActive(bool active) noexcept {
     }
 }
 
-inline bool TryCpuSai2StrokeToLayer(void* comp, const int32_t* rect) noexcept {
+inline bool TryCpuColorMixStrokeToLayer(void* comp, const int32_t* rect) noexcept {
     EnsureBridgeResolved();
     auto fn = Bridge().tryCpuStl.load(std::memory_order_acquire);
     return fn && (fn(comp, rect) != 0);
@@ -240,8 +240,8 @@ inline void NotifyStrokeEnd() noexcept {
 // Per-dab snapshot passed from FillCommonWetM2Desc to CommitWetM2Locked.
 // -----------------------------------------------------------------------------
 struct WetM2CommitSnapshot {
-    Sai2BlendMath::Sai2BrushStateV2     st{};
-    Sai2BlendMath::Sai2BrushStateExtV3  ext{};
+    ColorMixMath::ColorMixBrushStateV2     st{};
+    ColorMixMath::ColorMixBrushStateExtV3  ext{};
     float    mixSoftness = -1.0f;
     bool     needSample = false;
     bool     consumedPickup = false;
@@ -251,14 +251,14 @@ struct WetM2CommitSnapshot {
 };
 
 // -----------------------------------------------------------------------------
-// Decoupled SAI2 Vivid / Deep Wet-Mix & Scheme 2 2D Reservoir Controller.
+// Decoupled ColorMix Vivid / Deep Wet-Mix & Scheme 2 2D Reservoir Controller.
 // Thread-safe via internal mutex_; strictly leaf-locked (never acquires hostMutex_).
 // -----------------------------------------------------------------------------
 class WetController {
 public:
-    static double ComputeCadenceD(const Sai2BlendMath::Sai2BrushStateExtV3& ext, double diam, float overlapW = 0.0f) noexcept {
+    static double ComputeCadenceD(const ColorMixMath::ColorMixBrushStateExtV3& ext, double diam, float overlapW = 0.0f) noexcept {
         (void)overlapW;
-        return Sai2BlendMath::ComputeSai2EffectiveCadenceD(ext, diam);
+        return ColorMixMath::ComputeColorMixEffectiveCadenceD(ext, diam);
     }
 
     void SetLastAlphaWriteEnabled(uint32_t enabled) noexcept {
@@ -275,13 +275,13 @@ public:
 
     void RecordShortCircuitTelemetry(uint32_t paintMode, uint32_t flags) noexcept {
         lastPaintMode_.store(paintMode, std::memory_order_relaxed);
-        lastLinkSliders_.store((flags & Sai2BlendMath::kStateFlagLinkCspSliders) != 0u, std::memory_order_relaxed);
+        lastLinkSliders_.store((flags & ColorMixMath::kStateFlagLinkCspSliders) != 0u, std::memory_order_relaxed);
     }
 
     void RecordPickupShortCircuit() noexcept {
         std::lock_guard<std::mutex> sl(mutex_);
         lastPaintMode_.store(dabState_.paintMode, std::memory_order_relaxed);
-        lastLinkSliders_.store((dabState_.flags & Sai2BlendMath::kStateFlagLinkCspSliders) != 0u, std::memory_order_relaxed);
+        lastLinkSliders_.store((dabState_.flags & ColorMixMath::kStateFlagLinkCspSliders) != 0u, std::memory_order_relaxed);
     }
 
     void ResetTelemetry() noexcept {
@@ -296,13 +296,13 @@ public:
     }
 
     void FillStatus(BrushLabVramHost::Status& s) const noexcept {
-        s.sai2PaintMode = lastPaintMode_.load(std::memory_order_relaxed);
-        s.sai2WetDabs = wetDabs_.load(std::memory_order_relaxed);
-        s.sai2BlendingPct = lastBlendingPct_.load(std::memory_order_relaxed);
-        s.sai2PersistPct = lastPersistPct_.load(std::memory_order_relaxed);
-        s.sai2LinkSliders = lastLinkSliders_.load(std::memory_order_relaxed);
-        s.sai2LastFgRgb = lastFgRgb_.load(std::memory_order_relaxed);
-        s.sai2LastPaintRgb = lastPaintRgb_.load(std::memory_order_relaxed);
+        s.colorMixPaintMode = lastPaintMode_.load(std::memory_order_relaxed);
+        s.colorMixWetDabs = wetDabs_.load(std::memory_order_relaxed);
+        s.colorMixingPct = lastBlendingPct_.load(std::memory_order_relaxed);
+        s.colorMixPersistPct = lastPersistPct_.load(std::memory_order_relaxed);
+        s.colorMixLinkSliders = lastLinkSliders_.load(std::memory_order_relaxed);
+        s.colorMixLastFgRgb = lastFgRgb_.load(std::memory_order_relaxed);
+        s.colorMixLastPaintRgb = lastPaintRgb_.load(std::memory_order_relaxed);
     }
 
     void ResetStroke() noexcept {
@@ -338,18 +338,18 @@ public:
     }
 
     void PrepareSolidTipUpdate(
-        const Sai2BlendMath::Sai2BrushStateV2& st,
+        const ColorMixMath::ColorMixBrushStateV2& st,
         uint32_t fgBgr, uint32_t inkDensity15, uint32_t targetAlpha15, bool maxMode,
         int32_t cL, int32_t cT, int32_t cR, int32_t cB,
         bool inStrokeFlushFinish, bool mockMode,
-        bool& outTipUpdate, BrushLabVram::Sai2TipUpdateJob& outJob) noexcept
+        bool& outTipUpdate, BrushLabVram::ColorMixTipUpdateJob& outJob) noexcept
     {
         outTipUpdate = false;
         outJob = {};
-        if (st.paintMode == 0u || (st.flags & Sai2BlendMath::kStateFlagSelfMix) == 0u || cR <= cL || cB <= cT) {
+        if (st.paintMode == 0u || (st.flags & ColorMixMath::kStateFlagSelfMix) == 0u || cR <= cL || cB <= cT) {
             return;
         }
-        Sai2BlendMath::Sai2BrushStateExtV3 ext{};
+        ColorMixMath::ColorMixBrushStateExtV3 ext{};
         if (!mockMode || HasTestOverride()) QueryStateV3(ext);
         std::lock_guard<std::mutex> sl(mutex_);
         if (st.strokeResetEpoch != lastSubtoolEpoch_) {
@@ -361,10 +361,10 @@ public:
         const double cx = 0.5 * (double(cL) + double(cR));
         const double cy = 0.5 * (double(cT) + double(cB));
         const double diam = (std::max)(4.0, 0.5 * (double(cR - cL) + double(cB - cT)));
-        const double baseCadenceD = Sai2BlendMath::GetSai2CadenceD(ext);
+        const double baseCadenceD = ColorMixMath::GetColorMixCadenceD(ext);
         double cadenceD = baseCadenceD;
-        if ((ext.extFlags & Sai2BlendMath::kExtFlagDiamCadence) != 0u && ext.minCadenceDQ15 > 0u) {
-            cadenceD = Sai2BlendMath::ComputeSai2StepD(
+        if ((ext.extFlags & ColorMixMath::kExtFlagDiamCadence) != 0u && ext.minCadenceDQ15 > 0u) {
+            cadenceD = ColorMixMath::ComputeColorMixStepD(
                 diam, double(ext.minCadenceDQ15) * (1.0 / 32768.0), baseCadenceD);
         }
         bool doReset = false;
@@ -375,23 +375,23 @@ public:
         if (doReset) {
             strokeEpochTag_ = (strokeEpochTag_ == 0xFFFFFFFFu) ? 1u : (strokeEpochTag_ + 1u);
         }
-        const float blending    = Sai2BlendMath::GetSai2Blending01(st);
-        const float dilution    = Sai2BlendMath::GetSai2Dilution01(ext);
-        const float persistence = Sai2BlendMath::GetSai2Persistence01(st);
-        const float minPressure = Sai2BlendMath::GetSai2MinPressure01(ext);
-        const float inkF        = Sai2BlendMath::Clamp01(float(inkDensity15) * (1.0f / 32768.0f));
-        const float taF         = Sai2BlendMath::Clamp01(float(targetAlpha15) * (1.0f / 32768.0f));
-        const float pressure    = maxMode ? inkF : Sai2BlendMath::Clamp01(inkF * taF);
+        const float blending    = ColorMixMath::GetColorMixing01(st);
+        const float dilution    = ColorMixMath::GetColorMixDilution01(ext);
+        const float persistence = ColorMixMath::GetColorMixPersistence01(st);
+        const float minPressure = ColorMixMath::GetColorMixMinPressure01(ext);
+        const float inkF        = ColorMixMath::Clamp01(float(inkDensity15) * (1.0f / 32768.0f));
+        const float taF         = ColorMixMath::Clamp01(float(targetAlpha15) * (1.0f / 32768.0f));
+        const float pressure    = maxMode ? inkF : ColorMixMath::Clamp01(inkF * taF);
         const float maxAlpha    = maxMode ? taF : 1.0f;
 
-        const bool softOpaqueCap   = Sai2BlendMath::ResolveSoftOpaqueCap(st, /*isWatercolorTool=*/false);
+        const bool softOpaqueCap   = ColorMixMath::ResolveSoftOpaqueCap(st, /*isWatercolorTool=*/false);
         const bool preserveOpacity = (lastAlphaWriteEnabled_.load(std::memory_order_acquire) == 0u);
-        const bool keepOpacity     = (st.flags & Sai2BlendMath::kStateFlagKeepOpacity) != 0u;
-        const bool wcD0Fill        = (ext.extFlags & Sai2BlendMath::kExtFlagWcD0Fill) != 0u;
-        const bool strokeEndFlush  = ((ext.extFlags & Sai2BlendMath::kExtFlagStrokeEndFlush) != 0u) && inStrokeFlushFinish;
-        const bool pressureBlend   = (st.flags & Sai2BlendMath::kStateFlagPressureBlend) != 0u;
-        const bool pressureDilute  = (st.flags & Sai2BlendMath::kStateFlagPressureDilute) != 0u;
-        const bool transparentFg   = (st.flags & Sai2BlendMath::kStateFlagTransparentFg) != 0u;
+        const bool keepOpacity     = (st.flags & ColorMixMath::kStateFlagKeepOpacity) != 0u;
+        const bool wcD0Fill        = (ext.extFlags & ColorMixMath::kExtFlagWcD0Fill) != 0u;
+        const bool strokeEndFlush  = ((ext.extFlags & ColorMixMath::kExtFlagStrokeEndFlush) != 0u) && inStrokeFlushFinish;
+        const bool pressureBlend   = (st.flags & ColorMixMath::kStateFlagPressureBlend) != 0u;
+        const bool pressureDilute  = (st.flags & ColorMixMath::kStateFlagPressureDilute) != 0u;
+        const bool transparentFg   = (st.flags & ColorMixMath::kStateFlagTransparentFg) != 0u;
 
         uint32_t tipFlags = 0u;
         if (softOpaqueCap)   tipFlags |= 1u;
@@ -427,7 +427,7 @@ public:
         outJob.maxAlpha = maxAlpha;
     }
 
-    // Populates all SAI2 fields of DabWetM2Desc (both Scheme 2 2D Reservoir & Scheme 1 Hybrid)
+    // Populates all ColorMix fields of DabWetM2Desc (both Scheme 2 2D Reservoir & Scheme 1 Hybrid)
     // and records per-dab snapshot state for CommitWetM2Locked.
     void PopulateWetM2Desc(
         void* ctx, void* alphaImg, void* colorImg, void* underlayImg,
@@ -442,8 +442,8 @@ public:
         bool mockMode, bool inStrokeFlushFinish,
         BrushLabVram::DabWetM2Desc& d) noexcept
     {
-        Sai2BlendMath::Sai2BrushStateV2 st{};
-        Sai2BlendMath::Sai2BrushStateExtV3 ext{};
+        ColorMixMath::ColorMixBrushStateV2 st{};
+        ColorMixMath::ColorMixBrushStateExtV3 ext{};
         float mixSoftness = -1.0f;
         bool applyMicroGlaze = false;
         double initSpacingD = 0.0;
@@ -471,22 +471,22 @@ public:
             : (std::max)(4.0, 0.5 * (double(cR - cL) + double(cB - cT)));
         dabNeedSample_ = false;
         dabConsumedPickup_ = false;
-        d.sai2PaintMode = dabState_.paintMode;
-        if (d.sai2PaintMode == 0u) return;
+        d.colorMixPaintMode = dabState_.paintMode;
+        if (d.colorMixPaintMode == 0u) return;
 
         // Vivid/Deep live directly under 基色混合 (0x0438 -> underlying 2=叠色/WetM2):
         // bypass CSP Perceptual (知觉) LMS blend, Natural Media optical/wet-edge overlays (P1-2),
-        // and native CSP sampRGB double-blending so GPU matches 0x32300 CPU color math 0-LSB.
+        // and native CSP sampRGB double-blending so GPU matches bristle-carry CPU color math 0-LSB.
         d.perceptualMode = 0u;
         d.tipPerceptual = 0u;
         d.naturalMediaMode = 0u;
         d.sampA = 0u;
         d.sampW = 0u;
 
-        const bool useRes2D = (dabExt_.extFlags & Sai2BlendMath::kExtFlagReservoir2D) != 0u;
+        const bool useRes2D = (dabExt_.extFlags & ColorMixMath::kExtFlagReservoir2D) != 0u;
         float ovW = 0.0f;
         bool needSample = false;
-        double effCadD = Sai2BlendMath::GetSai2CadenceD(dabExt_);
+        double effCadD = ColorMixMath::GetColorMixCadenceD(dabExt_);
         if (useRes2D) {
             ovW = wetOverlap_.PeekOverlapWeight(curCx_, curCy_, curDiam_);
             needSample = false;
@@ -503,17 +503,17 @@ public:
             pendingPickupHasSample_ = false;
             pendingPickupDelta_ = {};
 
-            const float inkF = Sai2BlendMath::Clamp01(float(d.inkDensity) * (1.0f / 32768.0f));
-            const float taF  = Sai2BlendMath::Clamp01(float(targetAlpha) * (1.0f / 32768.0f));
-            const float livePress = maxMode ? inkF : Sai2BlendMath::Clamp01(inkF * taF);
+            const float inkF = ColorMixMath::Clamp01(float(d.inkDensity) * (1.0f / 32768.0f));
+            const float taF  = ColorMixMath::Clamp01(float(targetAlpha) * (1.0f / 32768.0f));
+            const float livePress = maxMode ? inkF : ColorMixMath::Clamp01(inkF * taF);
             const float maxAlpha  = maxMode ? taF : 1.0f;
-            const uint32_t livePaintAmt15 = Sai2BlendMath::UnpackWetM2LinearPaintAmt15(
+            const uint32_t livePaintAmt15 = ColorMixMath::UnpackWetM2LinearPaintAmt15(
                 liveParams280,
-                (dabExt_.extFlags & Sai2BlendMath::kExtFlagLivePaintAmt) != 0u,
+                (dabExt_.extFlags & ColorMixMath::kExtFlagLivePaintAmt) != 0u,
                 paintAmt);
             const uint32_t liveAlphaAmt15 =
-                ((dabExt_.extFlags & Sai2BlendMath::kExtFlagLiveAlphaAmt) != 0u)
-                    ? Sai2BlendMath::UnpackWetM2AlphaAmt15(liveParams280)
+                ((dabExt_.extFlags & ColorMixMath::kExtFlagLiveAlphaAmt) != 0u)
+                    ? ColorMixMath::UnpackWetM2AlphaAmt15(liveParams280)
                     : 0xFFFFFFFFu;
             AdvanceWetFromDeltaLocked(
                 dabState_, dabExt_, /*isWatercolorTool=*/false,
@@ -536,37 +536,37 @@ public:
             // pickup passes previously forced 36 B GPU->CPU Map(READ) stalls only for
             // AdvanceWetFromDeltaLocked::CheckDab to discard them!
             needSample = !exact_.valid ||
-                         wetCadence_.PeekDab(d.sai2PaintMode, dabState_.strokeResetEpoch,
+                         wetCadence_.PeekDab(d.colorMixPaintMode, dabState_.strokeResetEpoch,
                                              curCx_, curCy_, curDiam_, effCadD);
         }
         dabNeedSample_ = needSample;
-        const uint32_t stW15 = Sai2BlendMath::FloatToU15(ovW);
-        d.sai2ExtraFlags = ((dabState_.flags & Sai2BlendMath::kStateFlagNormTrans) ? 1u : 0u) |
-                           ((dabState_.flags & Sai2BlendMath::kStateFlagSelfMix) ? 2u : 0u) |
+        const uint32_t stW15 = ColorMixMath::FloatToU15(ovW);
+        d.colorMixExtraFlags = ((dabState_.flags & ColorMixMath::kStateFlagNormTrans) ? 1u : 0u) |
+                           ((dabState_.flags & ColorMixMath::kStateFlagSelfMix) ? 2u : 0u) |
                            8u;
         d.samplerEnabled = needSample ? 1u : 0u;
         d.samplerPerceptual = 0u;
-        d.sai2Pad = (stW15 << 16);
+        d.colorMixPad = (stW15 << 16);
 
         if (colorPickupOnly) {
-            d.sai2CarryRG = 0u;
-            d.sai2CarryBW = 0u;
-            d.sai2TailRG = 0u;
-            d.sai2TailBK = 0u;
-            d.sai2GradOriginX = 0.0f;
-            d.sai2GradOriginY = 0.0f;
-            d.sai2GradDirX = 0.0f;
-            d.sai2GradDirY = 0.0f;
-            d.sai2HybridLocalW15 = 0u;
-            d.sai2HybridFlags = 0u;
+            d.colorMixCarryRG = 0u;
+            d.colorMixCarryBW = 0u;
+            d.colorMixTailRG = 0u;
+            d.colorMixTailBK = 0u;
+            d.colorMixGradOriginX = 0.0f;
+            d.colorMixGradOriginY = 0.0f;
+            d.colorMixGradDirX = 0.0f;
+            d.colorMixGradDirY = 0.0f;
+            d.colorMixHybridLocalW15 = 0u;
+            d.colorMixHybridFlags = 0u;
             return;
         }
 
-        const float inkF = Sai2BlendMath::Clamp01(float(d.inkDensity) * (1.0f / 32768.0f));
-        const float taF  = Sai2BlendMath::Clamp01(float(targetAlpha) * (1.0f / 32768.0f));
-        const float livePress = maxMode ? inkF : Sai2BlendMath::Clamp01(inkF * taF);
-        const float effTipDens = Sai2BlendMath::Clamp01(tipMeanAlpha);
-        const float effInkForGlaze = Sai2BlendMath::Clamp01(inkF * ((effTipDens > 0.05f) ? effTipDens : 0.05f));
+        const float inkF = ColorMixMath::Clamp01(float(d.inkDensity) * (1.0f / 32768.0f));
+        const float taF  = ColorMixMath::Clamp01(float(targetAlpha) * (1.0f / 32768.0f));
+        const float livePress = maxMode ? inkF : ColorMixMath::Clamp01(inkF * taF);
+        const float effTipDens = ColorMixMath::Clamp01(tipMeanAlpha);
+        const float effInkForGlaze = ColorMixMath::Clamp01(inkF * ((effTipDens > 0.05f) ? effTipDens : 0.05f));
         constexpr uint32_t colorFlowQ15 = 32768u;
         uint32_t microGlazeQ15 = 32768u;
         if (hasPrevPaintPos_) {
@@ -578,7 +578,7 @@ public:
                     : (hasEmaStepD_ ? (0.5 * emaStepD_ + 0.5 * stepD) : stepD);
                 emaStepD_ = effStepD;
                 hasEmaStepD_ = (stepD < 0.45);
-                microGlazeQ15 = Sai2BlendMath::ComputeSai2MicroGlazeScaleQ15(
+                microGlazeQ15 = ColorMixMath::ComputeColorMixMicroGlazeScaleQ15(
                     dabMixSoftness_, effStepD, effInkForGlaze);
             } else {
                 hasEmaStepD_ = false;
@@ -587,10 +587,10 @@ public:
             if (dabApplyMicroGlaze_ && dabMixSoftness_ >= 0.0f) {
                 const double stepD0 = (dabInitSpacingD_ > 1e-4)
                     ? dabInitSpacingD_
-                    : Sai2BlendMath::ComputeSai2DefocusSpacingD(dabMixSoftness_);
+                    : ColorMixMath::ComputeColorMixDefocusSpacingD(dabMixSoftness_);
                 emaStepD_ = stepD0;
                 hasEmaStepD_ = (stepD0 < 0.45);
-                microGlazeQ15 = Sai2BlendMath::ComputeSai2MicroGlazeScaleQ15(
+                microGlazeQ15 = ColorMixMath::ComputeColorMixMicroGlazeScaleQ15(
                     dabMixSoftness_, stepD0, effInkForGlaze);
             } else {
                 hasEmaStepD_ = false;
@@ -600,34 +600,34 @@ public:
         prevPaintCy_ = curCy_;
         hasPrevPaintPos_ = true;
 
-        float blending = Sai2BlendMath::GetSai2Blending01(dabState_);
-        if ((dabState_.flags & Sai2BlendMath::kStateFlagLinkCspSliders) != 0u &&
-            (dabState_.flags & Sai2BlendMath::kStateFlagHasSubToolOvr) == 0u) {
+        float blending = ColorMixMath::GetColorMixing01(dabState_);
+        if ((dabState_.flags & ColorMixMath::kStateFlagLinkCspSliders) != 0u &&
+            (dabState_.flags & ColorMixMath::kStateFlagHasSubToolOvr) == 0u) {
             if (useRes2D && paintAmtFilter_.hasObs && paintAmtFilter_.jitterEma > 0.05f) {
-                blending = Sai2BlendMath::Clamp01(1.0f - paintAmtFilter_.slowEma);
+                blending = ColorMixMath::Clamp01(1.0f - paintAmtFilter_.slowEma);
             } else if (!useRes2D && lookahead_.valid && paintAmtFilter_.jitterEma > 0.05f) {
                 blending = lookahead_.blending;
             } else {
-                const uint32_t livePaintAmt15 = Sai2BlendMath::UnpackWetM2LinearPaintAmt15(
+                const uint32_t livePaintAmt15 = ColorMixMath::UnpackWetM2LinearPaintAmt15(
                     liveParams280,
-                    (dabExt_.extFlags & Sai2BlendMath::kExtFlagLivePaintAmt) != 0u,
+                    (dabExt_.extFlags & ColorMixMath::kExtFlagLivePaintAmt) != 0u,
                     paintAmt);
                 if (livePaintAmt15 <= 32768u) {
-                    blending = Sai2BlendMath::Clamp01(1.0f - float(livePaintAmt15) * (1.0f / 32768.0f));
+                    blending = ColorMixMath::Clamp01(1.0f - float(livePaintAmt15) * (1.0f / 32768.0f));
                 }
             }
         }
-        const float persistence = Sai2BlendMath::GetSai2Persistence01(dabState_);
-        const float pEff = Sai2BlendMath::ComputeSai2PressureEff(
-            livePress, Sai2BlendMath::GetSai2MinPressure01(dabExt_));
-        const bool pBlend = (dabState_.flags & Sai2BlendMath::kStateFlagPressureBlend) != 0u;
-        const bool pDilute = (dabState_.flags & Sai2BlendMath::kStateFlagPressureDilute) != 0u;
-        const bool softCap = Sai2BlendMath::ResolveSoftOpaqueCap(dabState_, /*isWatercolorTool=*/false);
+        const float persistence = ColorMixMath::GetColorMixPersistence01(dabState_);
+        const float pEff = ColorMixMath::ComputeColorMixPressureEff(
+            livePress, ColorMixMath::GetColorMixMinPressure01(dabExt_));
+        const bool pBlend = (dabState_.flags & ColorMixMath::kStateFlagPressureBlend) != 0u;
+        const bool pDilute = (dabState_.flags & ColorMixMath::kStateFlagPressureDilute) != 0u;
+        const bool softCap = ColorMixMath::ResolveSoftOpaqueCap(dabState_, /*isWatercolorTool=*/false);
         const float softFactor = softCap ? (1.0f - ((blending > 0.5f) ? 0.5f : blending)) : 1.0f;
-        const float kLoadBase = Sai2BlendMath::Clamp01(
+        const float kLoadBase = ColorMixMath::Clamp01(
             std::pow(1.0f - blending, 1.6f) * (pBlend ? pEff : 1.0f));
-        const float kLoad = Sai2BlendMath::Clamp01(kLoadBase * softFactor);
-        const uint32_t kLoadQ15 = Sai2BlendMath::FloatToU15(kLoad);
+        const float kLoad = ColorMixMath::Clamp01(kLoadBase * softFactor);
+        const uint32_t kLoadQ15 = ColorMixMath::FloatToU15(kLoad);
 
         if (useRes2D) {
             const bool isFirstDab = !resHasPrev_;
@@ -636,66 +636,66 @@ public:
                 ? 0.0
                 : std::hypot(curCx_ - resPrevCx_, curCy_ - resPrevCy_);
             const double resStepD = distPx / diam;
-            float dilution = Sai2BlendMath::GetSai2Dilution01(dabExt_);
-            if ((dabExt_.extFlags & Sai2BlendMath::kExtFlagLiveAlphaAmt) != 0u &&
-                (dabState_.flags & Sai2BlendMath::kStateFlagLinkCspSliders) != 0u &&
-                (dabState_.flags & Sai2BlendMath::kStateFlagHasSubToolOvr) == 0u) {
+            float dilution = ColorMixMath::GetColorMixDilution01(dabExt_);
+            if ((dabExt_.extFlags & ColorMixMath::kExtFlagLiveAlphaAmt) != 0u &&
+                (dabState_.flags & ColorMixMath::kStateFlagLinkCspSliders) != 0u &&
+                (dabState_.flags & ColorMixMath::kStateFlagHasSubToolOvr) == 0u) {
                 if (alphaAmtFilter_.hasObs && alphaAmtFilter_.jitterEma > 0.05f) {
-                    dilution = Sai2BlendMath::Clamp01(1.0f - alphaAmtFilter_.slowEma);
+                    dilution = ColorMixMath::Clamp01(1.0f - alphaAmtFilter_.slowEma);
                 } else {
-                    const uint32_t liveAlphaAmt15 = Sai2BlendMath::UnpackWetM2AlphaAmt15(liveParams280);
+                    const uint32_t liveAlphaAmt15 = ColorMixMath::UnpackWetM2AlphaAmt15(liveParams280);
                     if (liveAlphaAmt15 <= 32768u) {
-                        dilution = Sai2BlendMath::Clamp01(1.0f - float(liveAlphaAmt15) * (1.0f / 32768.0f));
+                        dilution = ColorMixMath::Clamp01(1.0f - float(liveAlphaAmt15) * (1.0f / 32768.0f));
                     }
                 }
             }
-            const float kDilute = Sai2BlendMath::Clamp01(
+            const float kDilute = ColorMixMath::Clamp01(
                 std::pow(1.0f - dilution, 1.6f) * (pDilute ? pEff : 1.0f));
             const float kPers1 = std::pow(1.0f - persistence, 2.4f);
             const float refBatchCount = (dabMixSoftness_ >= 0.0f)
-                ? Sai2BlendMath::ComputeSai2DefocusBatchCount(dabMixSoftness_)
-                : Sai2BlendMath::kSai2RefBatchCount;
+                ? ColorMixMath::ComputeColorMixDefocusBatchCount(dabMixSoftness_)
+                : ColorMixMath::kColorMixRefBatchCount;
             const double refSpanD = (dabMixSoftness_ >= 0.0f)
-                ? Sai2BlendMath::ComputeSai2DefocusBatchSpanD(dabMixSoftness_)
-                : Sai2BlendMath::kSai2RefBatchSpanD;
-            const float kPersBatch = Sai2BlendMath::ComputeSai2BatchPersistence(kPers1, refBatchCount);
+                ? ColorMixMath::ComputeColorMixDefocusBatchSpanD(dabMixSoftness_)
+                : ColorMixMath::kColorMixRefBatchSpanD;
+            const float kPersBatch = ColorMixMath::ComputeColorMixBatchPersistence(kPers1, refBatchCount);
             const float f0 = (dabMixSoftness_ >= 0.0f)
-                ? Sai2BlendMath::ComputeSai2DefocusWakeBase(livePress, dabMixSoftness_)
-                : Sai2BlendMath::ComputeSai2DiskWakeBase(livePress);
-            const float fbScale = Sai2BlendMath::ComputeSai2FeedbackRateScale(f0, dabMixSoftness_);
+                ? ColorMixMath::ComputeColorMixDefocusWakeBase(livePress, dabMixSoftness_)
+                : ColorMixMath::ComputeColorMixDiskWakeBase(livePress);
+            const float fbScale = ColorMixMath::ComputeColorMixFeedbackRateScale(f0, dabMixSoftness_);
             const float dt = isFirstDab
                 ? 1.0f
                 : static_cast<float>((std::min)(21.0, resStepD / (std::max)(0.05, refSpanD)));
             const bool preserveOpacity = (lastAlphaWriteEnabled_.load(std::memory_order_acquire) == 0u);
-            const bool transparentFg = (dabState_.flags & Sai2BlendMath::kStateFlagTransparentFg) != 0u;
+            const bool transparentFg = (dabState_.flags & ColorMixMath::kStateFlagTransparentFg) != 0u;
             const float alphaRgb = transparentFg
-                ? Sai2BlendMath::Clamp01(1.0f - f0 * (1.0f - kDilute))
-                : Sai2BlendMath::Clamp01(1.0f - f0 * (1.0f - kLoad));
-            const float alphaA = Sai2BlendMath::Clamp01(1.0f - f0 * (1.0f - kDilute));
+                ? ColorMixMath::Clamp01(1.0f - f0 * (1.0f - kDilute))
+                : ColorMixMath::Clamp01(1.0f - f0 * (1.0f - kLoad));
+            const float alphaA = ColorMixMath::Clamp01(1.0f - f0 * (1.0f - kDilute));
             const float kpRgb = isFirstDab
                 ? 1.0f
-                : Sai2BlendMath::ComputeSai2BlendedSubstepPersistence(kPersBatch, alphaRgb, dt, ovW, fbScale);
+                : ColorMixMath::ComputeColorMixedSubstepPersistence(kPersBatch, alphaRgb, dt, ovW, fbScale);
             const float kpA = isFirstDab
                 ? 1.0f
-                : Sai2BlendMath::ComputeSai2BlendedSubstepPersistence(kPersBatch, alphaA, dt, ovW, fbScale);
-            const float userDiff01 = Sai2BlendMath::GetSai2ReservoirDiffusion01(dabExt_);
-            const float diffRate = Sai2BlendMath::ComputeSai2ReservoirDiffusionRate(
+                : ColorMixMath::ComputeColorMixedSubstepPersistence(kPersBatch, alphaA, dt, ovW, fbScale);
+            const float userDiff01 = ColorMixMath::GetColorMixReservoirDiffusion01(dabExt_);
+            const float diffRate = ColorMixMath::ComputeColorMixReservoirDiffusionRate(
                 dabMixSoftness_, userDiff01);
             const float diffW = isFirstDab
                 ? 0.0f
-                : Sai2BlendMath::ComputeSai2ReservoirDiffusionWeight(resStepD, diffRate);
-            const bool useLocalBristle = (dabExt_.extFlags & Sai2BlendMath::kExtFlagReservoirLocal) != 0u;
+                : ColorMixMath::ComputeColorMixReservoirDiffusionWeight(resStepD, diffRate);
+            const bool useLocalBristle = (dabExt_.extFlags & ColorMixMath::kExtFlagReservoirLocal) != 0u;
             const bool useWholeFootprint = !useLocalBristle;
             const double travelD = wetOverlap_.TotalArcD(curCx_, curCy_, diam);
             const float startRamp = (dabMixSoftness_ >= 0.0f)
-                ? Sai2BlendMath::ComputeSai2StrokeStartWakeRamp(travelD)
+                ? ColorMixMath::ComputeColorMixStrokeStartWakeRamp(travelD)
                 : 1.0f;
-            const float ovClamped = Sai2BlendMath::Clamp01(ovW);
+            const float ovClamped = ColorMixMath::Clamp01(ovW);
             const float wWake = useWholeFootprint ? ((1.0f - ovClamped) * f0 * startRamp) : 0.0f;
-            const uint32_t wWake15 = Sai2BlendMath::FloatToU15(wWake);
+            const uint32_t wWake15 = ColorMixMath::FloatToU15(wWake);
             const float maxAlpha = maxMode ? taF : 1.0f;
 
-            const float fallbackHalf = Sai2BlendMath::ComputeSai2ReservoirHalfSpanPx(diam);
+            const float fallbackHalf = ColorMixMath::ComputeColorMixReservoirHalfSpanPx(diam);
             const float resHalfW = (tipHalfW >= 2.0f) ? tipHalfW : fallbackHalf;
             const float resHalfH = (tipHalfH >= 2.0f) ? tipHalfH : resHalfW;
             const float bLen = std::hypot(tipBasisUx, tipBasisUy);
@@ -735,33 +735,33 @@ public:
             dabResBlendingPct_ = static_cast<uint32_t>(blending * 100.0f + 0.5f);
             dabResPersistPct_ = static_cast<uint32_t>(persistence * 100.0f + 0.5f);
 
-            d.sai2CarryRG = 0u;
-            d.sai2CarryBW = (colorFlowQ15 << 16);
-            d.sai2Pad = (stW15 << 16) | 32768u;
-            d.sai2TailRG = 0u;
-            d.sai2TailBK = (kLoadQ15 << 16);
-            d.sai2GradOriginX = static_cast<float>(curCx_);
-            d.sai2GradOriginY = static_cast<float>(curCy_);
-            d.sai2GradDirX = 0.0f;
-            d.sai2GradDirY = 0.0f;
-            d.sai2HybridLocalW15 = 0u;
-            d.sai2HybridFlags = 1u |
+            d.colorMixCarryRG = 0u;
+            d.colorMixCarryBW = (colorFlowQ15 << 16);
+            d.colorMixPad = (stW15 << 16) | 32768u;
+            d.colorMixTailRG = 0u;
+            d.colorMixTailBK = (kLoadQ15 << 16);
+            d.colorMixGradOriginX = static_cast<float>(curCx_);
+            d.colorMixGradOriginY = static_cast<float>(curCy_);
+            d.colorMixGradDirX = 0.0f;
+            d.colorMixGradDirY = 0.0f;
+            d.colorMixHybridLocalW15 = 0u;
+            d.colorMixHybridFlags = 1u |
                 (isFirstDab ? 2u : 0u) |
                 (softCap ? 4u : 0u) |
                 (preserveOpacity ? 8u : 0u) |
                 (transparentFg ? 16u : 0u);
-            d.sai2ResHalfSpan = resHalfW;
-            d.sai2ResKpRgb = kpRgb;
-            d.sai2ResKpA = kpA;
-            d.sai2ResDiffW = diffW;
-            d.sai2ResKLoad = kLoadBase;
-            d.sai2ResKDilute = kDilute;
-            d.sai2ResBlending = blending;
-            d.sai2ResMaxAlpha = maxAlpha;
-            d.sai2ResHalfH = resHalfH;
-            d.sai2ResBasisUx = resUx;
-            d.sai2ResBasisUy = resUy;
-            d.sai2ResFlags = (canCoalesceRes ? 1u : 0u) |
+            d.colorMixResHalfSpan = resHalfW;
+            d.colorMixResKpRgb = kpRgb;
+            d.colorMixResKpA = kpA;
+            d.colorMixResDiffW = diffW;
+            d.colorMixResKLoad = kLoadBase;
+            d.colorMixResKDilute = kDilute;
+            d.colorMixResBlending = blending;
+            d.colorMixResMaxAlpha = maxAlpha;
+            d.colorMixResHalfH = resHalfH;
+            d.colorMixResBasisUx = resUx;
+            d.colorMixResBasisUy = resUy;
+            d.colorMixResFlags = (canCoalesceRes ? 1u : 0u) |
                              (tipFlipV ? 2u : 0u) |
                              (useWholeFootprint ? 4u : 0u) |
                              ((wWake15 & 0xFFFFu) << 16);
@@ -774,60 +774,60 @@ public:
                 const double distD = dabConsumedPickup_
                     ? 0.0
                     : wetCadence_.UnclampedDistanceD(curCx_, curCy_, curDiam_);
-                Sai2BlendMath::EvalSai2PredictiveColor(
+                ColorMixMath::EvalColorMixPredictiveColor(
                     smoother_, distD, effCadD,
                     exact_, lookahead_,
                     useR16, useG16, useB16, useA15);
             }
             trail_.Update(curCx_, curCy_, curDiam_, useR16, useG16, useB16);
-            // Disable per-pixel underlay hybridLocalW15 (0u) so GPU Scheme 1 matches CPU / SAI2
+            // Disable per-pixel underlay hybridLocalW15 (0u) so GPU Scheme 1 matches CPU / ColorMix
             // whole-footprint opaque mixing 1:1 without X-raying underlying stroke silhouettes!
             const uint32_t hybridLocalW15 = 0u;
-            d.sai2CarryRG = uint32_t(useR16) | (uint32_t(useG16) << 16);
-            d.sai2CarryBW = uint32_t(useB16) | (colorFlowQ15 << 16);
-            d.sai2Pad = (stW15 << 16) | (uint32_t(useA15) & 0xFFFFu);
-            d.sai2ExtraFlags |= 4u;
-            d.sai2TailRG = uint32_t(trail_.tailR16) | (uint32_t(trail_.tailG16) << 16);
-            d.sai2TailBK = uint32_t(trail_.tailB16) | (kLoadQ15 << 16);
-            d.sai2GradOriginX = static_cast<float>(curCx_);
-            d.sai2GradOriginY = static_cast<float>(curCy_);
-            d.sai2GradDirX = trail_.GradDirX(curDiam_);
-            d.sai2GradDirY = trail_.GradDirY(curDiam_);
-            d.sai2HybridLocalW15 = hybridLocalW15;
-            d.sai2HybridFlags = 0u;
+            d.colorMixCarryRG = uint32_t(useR16) | (uint32_t(useG16) << 16);
+            d.colorMixCarryBW = uint32_t(useB16) | (colorFlowQ15 << 16);
+            d.colorMixPad = (stW15 << 16) | (uint32_t(useA15) & 0xFFFFu);
+            d.colorMixExtraFlags |= 4u;
+            d.colorMixTailRG = uint32_t(trail_.tailR16) | (uint32_t(trail_.tailG16) << 16);
+            d.colorMixTailBK = uint32_t(trail_.tailB16) | (kLoadQ15 << 16);
+            d.colorMixGradOriginX = static_cast<float>(curCx_);
+            d.colorMixGradOriginY = static_cast<float>(curCy_);
+            d.colorMixGradDirX = trail_.GradDirX(curDiam_);
+            d.colorMixGradDirY = trail_.GradDirY(curDiam_);
+            d.colorMixHybridLocalW15 = hybridLocalW15;
+            d.colorMixHybridFlags = 0u;
             if (trail_.HasGradient(useR16, useG16, useB16)) {
-                d.sai2ExtraFlags |= 16u;
+                d.colorMixExtraFlags |= 16u;
             }
         } else {
-            float dilution = Sai2BlendMath::GetSai2Dilution01(dabExt_);
-            if ((dabExt_.extFlags & Sai2BlendMath::kExtFlagLiveAlphaAmt) != 0u &&
-                (dabState_.flags & Sai2BlendMath::kStateFlagLinkCspSliders) != 0u &&
-                (dabState_.flags & Sai2BlendMath::kStateFlagHasSubToolOvr) == 0u) {
+            float dilution = ColorMixMath::GetColorMixDilution01(dabExt_);
+            if ((dabExt_.extFlags & ColorMixMath::kExtFlagLiveAlphaAmt) != 0u &&
+                (dabState_.flags & ColorMixMath::kStateFlagLinkCspSliders) != 0u &&
+                (dabState_.flags & ColorMixMath::kStateFlagHasSubToolOvr) == 0u) {
                 if (alphaAmtFilter_.hasObs && alphaAmtFilter_.jitterEma > 0.05f) {
-                    dilution = Sai2BlendMath::Clamp01(1.0f - alphaAmtFilter_.slowEma);
+                    dilution = ColorMixMath::Clamp01(1.0f - alphaAmtFilter_.slowEma);
                 } else {
-                    const uint32_t liveAlphaAmt15 = Sai2BlendMath::UnpackWetM2AlphaAmt15(liveParams280);
+                    const uint32_t liveAlphaAmt15 = ColorMixMath::UnpackWetM2AlphaAmt15(liveParams280);
                     if (liveAlphaAmt15 <= 32768u) {
-                        dilution = Sai2BlendMath::Clamp01(1.0f - float(liveAlphaAmt15) * (1.0f / 32768.0f));
+                        dilution = ColorMixMath::Clamp01(1.0f - float(liveAlphaAmt15) * (1.0f / 32768.0f));
                     }
                 }
             }
-            const uint32_t outA15 = Sai2BlendMath::FloatToU15(
-                Sai2BlendMath::Clamp01(std::pow(1.0f - dilution, 1.6f) * (pDilute ? pEff : 1.0f)));
-            d.sai2CarryRG = 0u;
-            d.sai2CarryBW = kLoadQ15 & 0xFFFFu;
-            d.sai2Pad = (stW15 << 16) | (outA15 & 0xFFFFu);
-            d.sai2TailRG = 0u;
-            d.sai2TailBK = (kLoadQ15 << 16);
-            d.sai2GradOriginX = 0.0f;
-            d.sai2GradOriginY = 0.0f;
-            d.sai2GradDirX = 0.0f;
-            d.sai2GradDirY = 0.0f;
-            d.sai2HybridLocalW15 = 0u;
-            d.sai2HybridFlags = 0u;
+            const uint32_t outA15 = ColorMixMath::FloatToU15(
+                ColorMixMath::Clamp01(std::pow(1.0f - dilution, 1.6f) * (pDilute ? pEff : 1.0f)));
+            d.colorMixCarryRG = 0u;
+            d.colorMixCarryBW = kLoadQ15 & 0xFFFFu;
+            d.colorMixPad = (stW15 << 16) | (outA15 & 0xFFFFu);
+            d.colorMixTailRG = 0u;
+            d.colorMixTailBK = (kLoadQ15 << 16);
+            d.colorMixGradOriginX = 0.0f;
+            d.colorMixGradOriginY = 0.0f;
+            d.colorMixGradDirX = 0.0f;
+            d.colorMixGradDirY = 0.0f;
+            d.colorMixHybridLocalW15 = 0u;
+            d.colorMixHybridFlags = 0u;
         }
         if (microGlazeQ15 < 32768u) {
-            d.sai2ExtraFlags |= (microGlazeQ15 << 16);
+            d.colorMixExtraFlags |= (microGlazeQ15 << 16);
         }
     }
 
@@ -845,7 +845,7 @@ public:
 
     void OnWetM2Committed(
         const WetM2CommitSnapshot& snap,
-        bool isSai2Mode, bool isSai2Res2D,
+        bool isColorMixMode, bool isColorMixRes2D,
         bool colorPickupOnly, bool maxMode,
         uint32_t inkDensity15, uint32_t targetAlpha,
         uint32_t mainR8, uint32_t mainG8, uint32_t mainB8,
@@ -854,21 +854,21 @@ public:
         const BrushLabVram::SamplerAccumDelta& samplerDelta,
         bool inStrokeFlushFinish) noexcept
     {
-        if (!isSai2Mode) {
+        if (!isColorMixMode) {
             lastPaintMode_.store(0u, std::memory_order_relaxed);
             return;
         }
-        if (isSai2Res2D) {
-            const uint32_t livePaintAmt15 = Sai2BlendMath::UnpackWetM2LinearPaintAmt15(
+        if (isColorMixRes2D) {
+            const uint32_t livePaintAmt15 = ColorMixMath::UnpackWetM2LinearPaintAmt15(
                 liveParams280,
-                (snap.ext.extFlags & Sai2BlendMath::kExtFlagLivePaintAmt) != 0u,
+                (snap.ext.extFlags & ColorMixMath::kExtFlagLivePaintAmt) != 0u,
                 paintAmt);
             std::lock_guard<std::mutex> sl(mutex_);
             if (livePaintAmt15 <= 32768u) {
                 paintAmtFilter_.Observe(livePaintAmt15);
             }
-            if ((snap.ext.extFlags & Sai2BlendMath::kExtFlagLiveAlphaAmt) != 0u) {
-                const uint32_t liveAlphaAmt15 = Sai2BlendMath::UnpackWetM2AlphaAmt15(liveParams280);
+            if ((snap.ext.extFlags & ColorMixMath::kExtFlagLiveAlphaAmt) != 0u) {
+                const uint32_t liveAlphaAmt15 = ColorMixMath::UnpackWetM2AlphaAmt15(liveParams280);
                 if (liveAlphaAmt15 <= 32768u) {
                     alphaAmtFilter_.Observe(liveAlphaAmt15);
                 }
@@ -900,12 +900,12 @@ public:
             lastPaintRgb_.store(fgRgb24, std::memory_order_relaxed);
             lastPaintMode_.store(snap.st.paintMode, std::memory_order_relaxed);
             wetDabs_.fetch_add(1, std::memory_order_relaxed);
-            lastLinkSliders_.store((snap.st.flags & Sai2BlendMath::kStateFlagLinkCspSliders) != 0u, std::memory_order_relaxed);
+            lastLinkSliders_.store((snap.st.flags & ColorMixMath::kStateFlagLinkCspSliders) != 0u, std::memory_order_relaxed);
         } else if (colorPickupOnly) {
             std::lock_guard<std::mutex> sl(mutex_);
             lastPaintMode_.store(snap.st.paintMode, std::memory_order_relaxed);
             wetDabs_.fetch_add(1, std::memory_order_relaxed);
-            lastLinkSliders_.store((snap.st.flags & Sai2BlendMath::kStateFlagLinkCspSliders) != 0u, std::memory_order_relaxed);
+            lastLinkSliders_.store((snap.st.flags & ColorMixMath::kStateFlagLinkCspSliders) != 0u, std::memory_order_relaxed);
             pendingPickupValid_ = true;
             pendingPickupHasSample_ = snap.needSample;
             pendingPickupDelta_ = samplerDelta;
@@ -921,19 +921,19 @@ public:
         } else if (snap.consumedPickup) {
             lastPaintMode_.store(snap.st.paintMode, std::memory_order_relaxed);
             wetDabs_.fetch_add(1, std::memory_order_relaxed);
-            lastLinkSliders_.store((snap.st.flags & Sai2BlendMath::kStateFlagLinkCspSliders) != 0u, std::memory_order_relaxed);
+            lastLinkSliders_.store((snap.st.flags & ColorMixMath::kStateFlagLinkCspSliders) != 0u, std::memory_order_relaxed);
         } else {
-            const float inkF = Sai2BlendMath::Clamp01(float(inkDensity15) * (1.0f / 32768.0f));
-            const float taF  = Sai2BlendMath::Clamp01(float(targetAlpha) * (1.0f / 32768.0f));
-            const float livePress = maxMode ? inkF : Sai2BlendMath::Clamp01(inkF * taF);
+            const float inkF = ColorMixMath::Clamp01(float(inkDensity15) * (1.0f / 32768.0f));
+            const float taF  = ColorMixMath::Clamp01(float(targetAlpha) * (1.0f / 32768.0f));
+            const float livePress = maxMode ? inkF : ColorMixMath::Clamp01(inkF * taF);
             const float maxAlpha  = maxMode ? taF : 1.0f;
-            const uint32_t livePaintAmt15 = Sai2BlendMath::UnpackWetM2LinearPaintAmt15(
+            const uint32_t livePaintAmt15 = ColorMixMath::UnpackWetM2LinearPaintAmt15(
                 liveParams280,
-                (snap.ext.extFlags & Sai2BlendMath::kExtFlagLivePaintAmt) != 0u,
+                (snap.ext.extFlags & ColorMixMath::kExtFlagLivePaintAmt) != 0u,
                 paintAmt);
             const uint32_t liveAlphaAmt15 =
-                ((snap.ext.extFlags & Sai2BlendMath::kExtFlagLiveAlphaAmt) != 0u)
-                    ? Sai2BlendMath::UnpackWetM2AlphaAmt15(liveParams280)
+                ((snap.ext.extFlags & ColorMixMath::kExtFlagLiveAlphaAmt) != 0u)
+                    ? ColorMixMath::UnpackWetM2AlphaAmt15(liveParams280)
                     : 0xFFFFFFFFu;
             std::lock_guard<std::mutex> sl(mutex_);
             AdvanceWetFromDeltaLocked(
@@ -952,7 +952,7 @@ public:
 
 private:
     void SyncWetEpochLocked(
-        const Sai2BlendMath::Sai2BrushStateV2& st,
+        const ColorMixMath::ColorMixBrushStateV2& st,
         void* ctx, void* alphaImg, void* colorImg, void* underlayImg) noexcept
     {
         if (st.paintMode == 0u ||
@@ -992,8 +992,8 @@ private:
     }
 
     void AdvanceWetFromDeltaLocked(
-        const Sai2BlendMath::Sai2BrushStateV2& st,
-        const Sai2BlendMath::Sai2BrushStateExtV3& ext,
+        const ColorMixMath::ColorMixBrushStateV2& st,
+        const ColorMixMath::ColorMixBrushStateExtV3& ext,
         bool isWatercolorTool,
         int32_t cL, int32_t cT, int32_t cR, int32_t cB,
         bool hasExactGeom, double exactCx, double exactCy, double exactDiam,
@@ -1013,7 +1013,7 @@ private:
         if (countTelemetryDab) {
             lastPaintMode_.store(st.paintMode, std::memory_order_relaxed);
             wetDabs_.fetch_add(1, std::memory_order_relaxed);
-            lastLinkSliders_.store((st.flags & Sai2BlendMath::kStateFlagLinkCspSliders) != 0u, std::memory_order_relaxed);
+            lastLinkSliders_.store((st.flags & ColorMixMath::kStateFlagLinkCspSliders) != 0u, std::memory_order_relaxed);
         }
         const double cx = hasExactGeom ? exactCx : (0.5 * (double(cL) + double(cR)));
         const double cy = hasExactGeom ? exactCy : (0.5 * (double(cT) + double(cB)));
@@ -1061,58 +1061,58 @@ private:
             sumB = uint64_t(avgB) * delta.sumA;
         }
 
-        float blending = Sai2BlendMath::GetSai2Blending01(st);
-        if ((st.flags & Sai2BlendMath::kStateFlagLinkCspSliders) != 0u &&
-            (st.flags & Sai2BlendMath::kStateFlagHasSubToolOvr) == 0u &&
+        float blending = ColorMixMath::GetColorMixing01(st);
+        if ((st.flags & ColorMixMath::kStateFlagLinkCspSliders) != 0u &&
+            (st.flags & ColorMixMath::kStateFlagHasSubToolOvr) == 0u &&
             cspPaintAmt15 <= 32768u) {
             const float paintAmt01 = paintAmtFilter_.Consume(cspPaintAmt15);
-            blending = Sai2BlendMath::Clamp01(1.0f - paintAmt01);
+            blending = ColorMixMath::Clamp01(1.0f - paintAmt01);
         }
-        float dilution = Sai2BlendMath::GetSai2Dilution01(ext);
-        if ((ext.extFlags & Sai2BlendMath::kExtFlagLiveAlphaAmt) != 0u &&
-            (st.flags & Sai2BlendMath::kStateFlagLinkCspSliders) != 0u &&
-            (st.flags & Sai2BlendMath::kStateFlagHasSubToolOvr) == 0u &&
+        float dilution = ColorMixMath::GetColorMixDilution01(ext);
+        if ((ext.extFlags & ColorMixMath::kExtFlagLiveAlphaAmt) != 0u &&
+            (st.flags & ColorMixMath::kStateFlagLinkCspSliders) != 0u &&
+            (st.flags & ColorMixMath::kStateFlagHasSubToolOvr) == 0u &&
             cspAlphaAmt15 <= 32768u) {
             const float alphaAmt01 = alphaAmtFilter_.Consume(cspAlphaAmt15);
-            dilution = Sai2BlendMath::Clamp01(1.0f - alphaAmt01);
+            dilution = ColorMixMath::Clamp01(1.0f - alphaAmt01);
         }
-        const float persistence = Sai2BlendMath::GetSai2Persistence01(st);
+        const float persistence = ColorMixMath::GetColorMixPersistence01(st);
 
-        Sai2BlendMath::Sai2TipStepConfig cfg{};
-        cfg.softOpaqueCap    = Sai2BlendMath::ResolveSoftOpaqueCap(st, isWatercolorTool);
-        cfg.pressure         = Sai2BlendMath::Clamp01(livePressure);
-        cfg.minPressure      = Sai2BlendMath::GetSai2MinPressure01(ext);
-        cfg.pressureBlend    = (st.flags & Sai2BlendMath::kStateFlagPressureBlend) != 0u;
-        cfg.pressureDilute   = (st.flags & Sai2BlendMath::kStateFlagPressureDilute) != 0u;
+        ColorMixMath::ColorMixTipStepConfig cfg{};
+        cfg.softOpaqueCap    = ColorMixMath::ResolveSoftOpaqueCap(st, isWatercolorTool);
+        cfg.pressure         = ColorMixMath::Clamp01(livePressure);
+        cfg.minPressure      = ColorMixMath::GetColorMixMinPressure01(ext);
+        cfg.pressureBlend    = (st.flags & ColorMixMath::kStateFlagPressureBlend) != 0u;
+        cfg.pressureDilute   = (st.flags & ColorMixMath::kStateFlagPressureDilute) != 0u;
         cfg.preserveOpacity  = (lastAlphaWriteEnabled_.load(std::memory_order_acquire) == 0u);
-        cfg.keepOpacity      = (st.flags & Sai2BlendMath::kStateFlagKeepOpacity) != 0u;
-        cfg.wcD0Fill         = (ext.extFlags & Sai2BlendMath::kExtFlagWcD0Fill) != 0u;
-        cfg.transparentFg    = (st.flags & Sai2BlendMath::kStateFlagTransparentFg) != 0u;
-        cfg.strokeEndFlush   = ((ext.extFlags & Sai2BlendMath::kExtFlagStrokeEndFlush) != 0u) && inStrokeFlushFinish;
-        cfg.maxAlpha         = Sai2BlendMath::Clamp01(maxAlpha);
-        cfg.useSai2BatchPers = true;
+        cfg.keepOpacity      = (st.flags & ColorMixMath::kStateFlagKeepOpacity) != 0u;
+        cfg.wcD0Fill         = (ext.extFlags & ColorMixMath::kExtFlagWcD0Fill) != 0u;
+        cfg.transparentFg    = (st.flags & ColorMixMath::kStateFlagTransparentFg) != 0u;
+        cfg.strokeEndFlush   = ((ext.extFlags & ColorMixMath::kExtFlagStrokeEndFlush) != 0u) && inStrokeFlushFinish;
+        cfg.maxAlpha         = ColorMixMath::Clamp01(maxAlpha);
+        cfg.useColorMixBatchPers = true;
         cfg.defocusSoftness  = mixSoftness;
         const double travelD = useSelfOverlapGating ? wetOverlap_.TotalArcD(cx, cy, diam) : 1.0;
         float wakeLookaheadWeight = 0.0f;
         if (useSelfOverlapGating) {
             const float  f0    = (mixSoftness >= 0.0f)
-                ? Sai2BlendMath::ComputeSai2DefocusWakeBase(cfg.pressure, mixSoftness)
-                : Sai2BlendMath::ComputeSai2DiskWakeBase(cfg.pressure);
+                ? ColorMixMath::ComputeColorMixDefocusWakeBase(cfg.pressure, mixSoftness)
+                : ColorMixMath::ComputeColorMixDiskWakeBase(cfg.pressure);
             const double spanD = (mixSoftness >= 0.0f)
-                ? Sai2BlendMath::ComputeSai2DefocusBatchSpanD(mixSoftness)
-                : Sai2BlendMath::kSai2RefBatchSpanD;
+                ? ColorMixMath::ComputeColorMixDefocusBatchSpanD(mixSoftness)
+                : ColorMixMath::kColorMixRefBatchSpanD;
             const float  dt    = (std::max)(0.05f, (std::min)(21.0f, static_cast<float>((double(steps) * cadenceD) / spanD)));
-            const float  invOv = 1.0f - Sai2BlendMath::Clamp01(ovW);
+            const float  invOv = 1.0f - ColorMixMath::Clamp01(ovW);
             const float  startRamp = (mixSoftness >= 0.0f)
-                ? Sai2BlendMath::ComputeSai2StrokeStartWakeRamp(travelD)
+                ? ColorMixMath::ComputeColorMixStrokeStartWakeRamp(travelD)
                 : 1.0f;
             const float  nextRamp  = (mixSoftness >= 0.0f)
-                ? Sai2BlendMath::ComputeSai2StrokeStartWakeRamp(travelD + cadenceD)
+                ? ColorMixMath::ComputeColorMixStrokeStartWakeRamp(travelD + cadenceD)
                 : 1.0f;
             cfg.useBatchSubstep   = true;
             cfg.batchWakeBase     = f0;
             cfg.refStepRatio      = dt;
-            cfg.selfOverlapW      = Sai2BlendMath::Clamp01(ovW);
+            cfg.selfOverlapW      = ColorMixMath::Clamp01(ovW);
             cfg.virtualWakeWeight = invOv * f0 * startRamp;
             wakeLookaheadWeight   = invOv * f0 * nextRamp;
         }
@@ -1120,14 +1120,14 @@ private:
         exact_.AdvanceFromSamplerDelta16(
             fgR16, fgG16, fgB16,
             delta.sumA, sumR, sumG, sumB, delta.count,
-            Sai2BlendMath::SanitizePaintMode(st.paintMode),
+            ColorMixMath::SanitizePaintMode(st.paintMode),
             blending, dilution, persistence, steps, cfg);
         {
             constexpr float kInv65535 = 1.0f / 65535.0f;
             lookahead_.pr          = float(fgR16) * kInv65535;
             lookahead_.pg          = float(fgG16) * kInv65535;
             lookahead_.pb          = float(fgB16) * kInv65535;
-            lookahead_.mode        = Sai2BlendMath::SanitizePaintMode(st.paintMode);
+            lookahead_.mode        = ColorMixMath::SanitizePaintMode(st.paintMode);
             lookahead_.blending    = blending;
             lookahead_.dilution    = dilution;
             lookahead_.persistence = persistence;
@@ -1159,15 +1159,15 @@ private:
     }
 
     std::mutex mutex_;
-    Sai2BlendMath::Sai2CadenceTracker solidCadence_{};
-    Sai2BlendMath::Sai2CadenceTracker wetCadence_{};
-    Sai2BlendMath::Sai2SelfOverlapTracker wetOverlap_{};
-    Sai2BlendMath::Sai2PaintAmtFilter paintAmtFilter_{};
-    Sai2BlendMath::Sai2PaintAmtFilter alphaAmtFilter_{};
-    Sai2BlendMath::Sai2SubCadenceColorSmoother smoother_{};
-    Sai2BlendMath::Sai2LookaheadParams lookahead_{};
-    Sai2BlendMath::Sai2SpatialTrailTracker trail_{};
-    Sai2BlendMath::Sai2Exact0x32300State exact_{};
+    ColorMixMath::ColorMixCadenceTracker solidCadence_{};
+    ColorMixMath::ColorMixCadenceTracker wetCadence_{};
+    ColorMixMath::ColorMixSelfOverlapTracker wetOverlap_{};
+    ColorMixMath::ColorMixPaintAmtFilter paintAmtFilter_{};
+    ColorMixMath::ColorMixPaintAmtFilter alphaAmtFilter_{};
+    ColorMixMath::ColorMixSubCadenceColorSmoother smoother_{};
+    ColorMixMath::ColorMixLookaheadParams lookahead_{};
+    ColorMixMath::ColorMixSpatialTrailTracker trail_{};
+    ColorMixMath::ColorMixBristleCarryState exact_{};
     uint32_t strokeEpochTag_ = 1u;
     uint32_t lastSolidOpacity15_ = 32768u;
     std::atomic<uint32_t> lastAlphaWriteEnabled_{1u};
@@ -1211,8 +1211,8 @@ private:
     uint32_t dabResBlendingPct_ = 0u;
     uint32_t dabResPersistPct_ = 0u;
     bool     hasExactGeom_ = false;
-    Sai2BlendMath::Sai2BrushStateV2     dabState_{};
-    Sai2BlendMath::Sai2BrushStateExtV3  dabExt_{};
+    ColorMixMath::ColorMixBrushStateV2     dabState_{};
+    ColorMixMath::ColorMixBrushStateExtV3  dabExt_{};
     float    dabMixSoftness_ = -1.0f;
     bool     dabApplyMicroGlaze_ = false;
     double   dabInitSpacingD_ = 0.0;
@@ -1229,4 +1229,4 @@ private:
     std::atomic<uint64_t> reservoirCoalescedSkips_{0u};
 };
 
-} // namespace BrushLabSai2
+} // namespace BrushLabColorMix

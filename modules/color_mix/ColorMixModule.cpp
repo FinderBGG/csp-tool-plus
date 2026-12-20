@@ -1,9 +1,9 @@
 #ifndef NOMINMAX
 #define NOMINMAX
 #endif
-#include "Sai2BlendModule.h"
-#include "Sai2BlendMath.h"
-#include "Sai2BlendIcons.h"
+#include "ColorMixModule.h"
+#include "ColorMixMath.h"
+#include "ColorMixIcons.h"
 #include "ChannelBBindings.h"
 #include "CspPlus.h"
 #include "NativeBridge.h"
@@ -11,9 +11,9 @@
 #include "VhsvModule.h"
 #if defined(CSPPLUS_CORE_EXPORTS)
 #include "CspPlusExports.h"
-#define SAI2_C_EXPORT CSPPLUS_EXPORT
+#define COLOR_MIX_C_EXPORT CSPPLUS_EXPORT
 #else
-#define SAI2_C_EXPORT __declspec(dllexport)
+#define COLOR_MIX_C_EXPORT __declspec(dllexport)
 #endif
 #include <algorithm>
 #include <atomic>
@@ -25,10 +25,10 @@
 #include <unordered_map>
 #include <vector>
 
-namespace Sai2BlendModule {
+namespace ColorMixModule {
 namespace {
 
-using namespace Sai2BlendMath;
+using namespace ColorMixMath;
 
 // Native CSP OptionItem48 layout (48 bytes / 0x30) inside propDesc->enumOptions (propDesc + 0x98):
 struct OptionItem48 {
@@ -175,9 +175,9 @@ using StrokeToLayerFn            = void (*)(void* comp, const int32_t* rect);
 using AccessorMoveToFn           = void (*)(void* accessor, int32_t x, int32_t y);
 
 constexpr int32_t kSubToolMode = 1;
-constexpr int32_t kSai2NormTransGroupId   = kPropSai2NormTrans; // Shared non-zero +0xe0 groupId pairing 混合模式 (0x1e) & 通常化透明像素
-constexpr int32_t kSai2DefocusGroupId     = kPropSai2Defocus;   // Shared non-zero +0xe0 groupId pairing 硬度 (0x406) & 轮廓散焦 & 应用到素材笔尖
-constexpr wchar_t kIniSection[]           = L"Sai2Blend";
+constexpr int32_t kColorMixNormTransGroupId   = kPropColorMixNormTrans; // Shared non-zero +0xe0 groupId pairing 混合模式 (0x1e) & 通常化透明像素
+constexpr int32_t kColorMixDefocusGroupId     = kPropColorMixDefocus;   // Shared non-zero +0xe0 groupId pairing 硬度 (0x406) & 轮廓散焦 & 应用到素材笔尖
+constexpr wchar_t kIniSection[]           = L"ColorMix";
 constexpr wchar_t kIniEnabledKey[]        = L"Enabled";
 constexpr wchar_t kIniModesKey[]          = L"Modes";
 constexpr wchar_t kIniNormTransKey[]      = L"NormTrans";
@@ -193,7 +193,7 @@ constexpr wchar_t kIniCarryPersistKey[]   = L"CarryPersistence";
 
 // Global module state
 unsigned char*                 gHost = nullptr;
-CspProfileV2::Sai2BlendBinding gBinding{};
+CspProfileV2::ColorMixBinding gBinding{};
 std::wstring                   gIniPath;
 
 SRWLOCK           gStoreLock = SRWLOCK_INIT;
@@ -228,22 +228,22 @@ std::atomic<bool>     gActiveHasMixAlpha{false};
 std::atomic<uint32_t> gStrokeResetEpoch{1};
 std::atomic<DWORD>    gUiThreadId{0};
 
-// Global tuning knobs (loaded from [Sai2Blend] INI)
+// Global tuning knobs (loaded from [ColorMix] INI)
 std::atomic<bool>     gSelfMixEnabled{true};
 std::atomic<bool>     gCarryEnabled{true};
 std::atomic<uint32_t> gSelfMixGainQ15{32768u};
-std::atomic<uint32_t> gCarryPersistQ15{18022u}; // Default SAI2 0x32300 Persistence = 55%
-std::atomic<uint32_t> gBlendingQ15{14746u};     // Default SAI2 0x32300 Blending    = 45%
-std::atomic<uint32_t> gDilutionQ15{0u};         // Default SAI2 0x32300 Dilution    = 0%
-std::atomic<uint32_t> gMinPressureQ15{0u};      // Default SAI2 0x2c660 MinPressure = 0%
+std::atomic<uint32_t> gCarryPersistQ15{18022u}; // Default ColorMix bristle-carry Persistence = 55%
+std::atomic<uint32_t> gBlendingQ15{14746u};     // Default ColorMix bristle-carry Blending    = 45%
+std::atomic<uint32_t> gDilutionQ15{0u};         // Default ColorMix bristle-carry Dilution    = 0%
+std::atomic<uint32_t> gMinPressureQ15{0u};      // Default ColorMix 0x2c660 MinPressure = 0%
 std::atomic<int32_t>  gSoftOpaqueCapMode{-1};   // -1=auto (Brush OFF / WC ON), 0=OFF, 1=ON
 std::atomic<bool>     gPressureBlend{false};    // Default OFF (opt-in via INI PressureBlend=1; CSP native Amount-of-paint effector handles pressure)
-std::atomic<bool>     gPressureDilute{false};   // Default SAI2 0x4cb99 pressure->Dilution OFF
-std::atomic<bool>     gKeepOpacity{false};      // Default SAI2 0x3b5 Keep Opacity OFF
-std::atomic<bool>     gNormTransNonTs{false};   // Default strict Porter-Duff [TS] (1 = SAI2 non-[TS] 8 special modes)
+std::atomic<bool>     gPressureDilute{false};   // Default ColorMix pressure-dilution pressure->Dilution OFF
+std::atomic<bool>     gKeepOpacity{false};      // Default ColorMix 0x3b5 Keep Opacity OFF
+std::atomic<bool>     gNormTransNonTs{false};   // Default strict Porter-Duff [TS] (1 = ColorMix non-[TS] 8 special modes)
 std::atomic<bool>     gLinkCspSliders{true};    // Default ON: 1:1 map CSP Color Mixing sliders (颜料量->100-Blending, 色彩延伸->Persistence)
 std::atomic<uint32_t> gCadenceDQ15{4096u};      // Base spacing cadence (4096 = 0.125 D)
-std::atomic<uint32_t> gMinCadenceDQ15{4096u};   // Soft-brush min cadence for 0x2ead0
+std::atomic<uint32_t> gMinCadenceDQ15{4096u};   // Soft-brush min cadence for adaptive cadence
 std::atomic<uint32_t> gExtFlags{kExtFlagReservoir2D}; // kExtFlag* (default Scheme 2 GPU 2D Reservoir ON)
 std::atomic<uint32_t> gReservoirDiffQ15{11469u}; // Scheme 2 lateral diffusion (default 35%)
 
@@ -305,7 +305,7 @@ void PublishResolvedSubToolParams(
     if (hasOvr && ovr.persistencePct >= 0) {
         psQ15 = PctToQ15ZeroSentinel(ovr.persistencePct);
     } else if (linkSliders && hasCspColorExt) {
-        // Direct 1:1 CSP Color Mixing slider mapping: 色彩延伸 (0..100) -> Persistence (full 0..100% like SAI2!)
+        // Direct 1:1 CSP Color Mixing slider mapping: 色彩延伸 (0..100) -> Persistence (full 0..100% like ColorMix!)
         const int pct = (std::max)(0, (std::min)(100, static_cast<int>(cspColorExt)));
         psQ15 = PctToQ15ZeroSentinel(pct);
     }
@@ -680,7 +680,7 @@ struct CustomSynthPropDescBlock {
     alignas(16) uint8_t descBytes[0x200]{};
     NativeShared  labelSp{};
     NativeShared  tipSp{};
-    int32_t       eyePropId = kPropSai2NormTrans;
+    int32_t       eyePropId = kPropColorMixNormTrans;
 };
 
 void* CustomSynthPropDescScalarDtor(void* self, uint32_t flags) noexcept {
@@ -719,21 +719,21 @@ NativeShared MakeSynthNormTransPropDesc(const void* blendModePropDesc, int32_t s
     blk->vtable    = kCustomSynthPropDescVtable;
     blk->uses      = 1;
     blk->weaks     = 1;
-    blk->eyePropId = kPropSai2NormTrans;
+    blk->eyePropId = kPropColorMixNormTrans;
     std::memset(blk->descBytes, 0, sizeof(blk->descBytes));
 
     // Verified PropDesc layout across CSP 5.2.1 / 5.2.0 / 5.1.5 / UDM 4.0.5:
-    //   +0x00: int32_t propId      = kPropSai2NormTrans (0x005a1201, positive!)
+    //   +0x00: int32_t propId      = kPropColorMixNormTrans (0x005a1201, positive!)
     //   +0x04: int32_t widgetType  = 3 (PWCheckBox)
     //   +0x08: uint32_t flags0     = 0
     //   +0x0c: uint32_t flags1     = copied from 0x1e with bits 0..1 cleared (enables native Eye + CopyVal + CopyVis!)
     //   +0x18: NativeShared label  = PWString* L"通常化透明像素"
     //   +0x28: NativeShared tip    = PWString* bottom description bar text in Sub Tool Detail
-    //   +0x80: std::vector<int32_t> eyeCopyPropIds = { kPropSai2NormTrans } (creates native Eye + Copy buttons!)
+    //   +0x80: std::vector<int32_t> eyeCopyPropIds = { kPropColorMixNormTrans } (creates native Eye + Copy buttons!)
     //   +0xe0: int32_t groupId     = sharedGroupId (matches 0x1e so NO horizontal divider sits above 通常化透明像素!)
     //   +0xf0: int32_t subGroupId  = copied from 0x1e
     //   +0xf4: int32_t categoryId  = copied from 0x1e (places checkbox inside Ink category!)
-    const int32_t propId     = kPropSai2NormTrans;
+    const int32_t propId     = kPropColorMixNormTrans;
     const int32_t widgetType = 3;
     uint32_t flags1     = 0u;
     int32_t  subGroupId = 0;
@@ -776,28 +776,28 @@ NativeShared MakeSynthDefocusPropDesc(const void* hardnessPropDesc, int32_t shar
     blk->vtable    = kCustomSynthPropDescVtable;
     blk->uses      = 1;
     blk->weaks     = 1;
-    blk->eyePropId = kPropSai2Defocus;
+    blk->eyePropId = kPropColorMixDefocus;
     std::memset(blk->descBytes, 0, sizeof(blk->descBytes));
 
     // Verified wt=0 (Slider / 5-Stop Indicator) PropDesc layout across CSP 5.2.1 & UDM 4.0.5:
-    //   +0x00: int32_t propId       = kPropSai2Defocus (0x005a1202)
+    //   +0x00: int32_t propId       = kPropColorMixDefocus (0x005a1202)
     //   +0x04: int32_t widgetType   = 0 (PWSlider with native right-click Indicator<->Slider toggle)
     //   +0x08: uint32_t flags0      = copied from BrushHardness (0x0406), keeping native slider/input flags
     //   +0x0c: uint32_t flags1      = copied from 0x0406 with bits 0..1 cleared (enables native Eye + CopyVal + CopyVis)
-    //   +0x10: int32_t checkPropId  = kPropSai2DefocusEnable (0x005a1204 -> creates native leading CheckBox!)
+    //   +0x10: int32_t checkPropId  = kPropColorMixDefocusEnable (0x005a1204 -> creates native leading CheckBox!)
     //   +0x14: int32_t effectorId   = 0
     //   +0x18: NativeShared label   = PWString* L"轮廓散焦"
     //   +0x28: NativeShared tip     = PWString* bottom description bar text in Sub Tool Detail
     //   +0x50: double minVal        = 1.0 (matches native BrushHardness 0x0406 min=1..100)
     //   +0x58: double maxVal        = 100.0
     //   +0x60: int32_t decimals     = 0 (copied from 0x0406)
-    //   +0x80: std::vector<int32_t> eyeCopyPropIds = { kPropSai2Defocus }
+    //   +0x80: std::vector<int32_t> eyeCopyPropIds = { kPropColorMixDefocus }
     //   +0xe0: int32_t groupId      = sharedGroupId (same group as 硬度 & 应用到素材笔尖 -> no divider line!)
     //   +0xf0: int32_t subGroupId   = copied from 0x0406
     //   +0xf4: int32_t categoryId   = copied from 0x0406 (Brush tip category)
-    const int32_t propId      = kPropSai2Defocus;
+    const int32_t propId      = kPropColorMixDefocus;
     const int32_t widgetType  = 0;
-    const int32_t checkPropId = kPropSai2DefocusEnable;
+    const int32_t checkPropId = kPropColorMixDefocusEnable;
     uint32_t flags0     = 0u;
     uint32_t flags1     = 0u;
     int32_t  decimals   = 0;
@@ -853,10 +853,10 @@ NativeShared MakeSynthDefocusMaterialPropDesc(const void* hardnessPropDesc, int3
     blk->vtable    = kCustomSynthPropDescVtable;
     blk->uses      = 1;
     blk->weaks     = 1;
-    blk->eyePropId = kPropSai2DefocusMaterial;
+    blk->eyePropId = kPropColorMixDefocusMaterial;
     std::memset(blk->descBytes, 0, sizeof(blk->descBytes));
 
-    const int32_t propId     = kPropSai2DefocusMaterial;
+    const int32_t propId     = kPropColorMixDefocusMaterial;
     const int32_t widgetType = 3; // PWCheckBox
     uint32_t flags1     = 0u;
     int32_t  subGroupId = 0;
@@ -917,11 +917,11 @@ void RestorePatchedHardnessDescsOnUiThread() noexcept {
         NativeShared alive = LockWeak(e.weak);
         if (alive.object && NativeReadable(alive.object, 0xe8u)) {
             int32_t curCheck = 0;
-            if (SafeRead(alive.object, 0x10u, curCheck) && curCheck == kPropSai2HardnessEnable) {
+            if (SafeRead(alive.object, 0x10u, curCheck) && curCheck == kPropColorMixHardnessEnable) {
                 SafeWrite<int32_t>(alive.object, 0x10u, e.origCheckPropId);
             }
             int32_t curGroup = 0;
-            if (SafeRead(alive.object, 0xe0u, curGroup) && curGroup == kSai2DefocusGroupId) {
+            if (SafeRead(alive.object, 0xe0u, curGroup) && curGroup == kColorMixDefocusGroupId) {
                 SafeWrite<int32_t>(alive.object, 0xe0u, e.origGroupId);
             }
         }
@@ -957,7 +957,7 @@ void RestorePatchedBlendDescsOnUiThread() noexcept {
         NativeShared alive = LockWeak(w);
         if (alive.object && NativeReadable(alive.object, 0xe8u)) {
             int32_t curGroup = 0;
-            if (SafeRead(alive.object, 0xe0u, curGroup) && curGroup == kSai2NormTransGroupId) {
+            if (SafeRead(alive.object, 0xe0u, curGroup) && curGroup == kColorMixNormTransGroupId) {
                 SafeWrite<int32_t>(alive.object, 0xe0u, 0);
             }
         }
@@ -1820,8 +1820,8 @@ bool QueryActiveSubToolOnUiThread(ActiveSubToolInfo& out, bool forceKeyRefresh) 
             hasMixAlphaPressure, mixAlphaPressMinPct);
         const bool enabled = gEnabled.load(std::memory_order_acquire);
         const bool waterColorOn = (!out.hasUseWaterColor || out.useWaterColor != 0);
-        const bool nativeIsSai2Base = (!out.hasNativeWaterColorType || out.nativeWaterColorType == kSai2NativeWaterColorType);
-        out.effectiveMode = (enabled && waterColorOn && nativeIsSai2Base) ? out.storedMode : PaintMode::Normal;
+        const bool nativeIsColorMixBase = (!out.hasNativeWaterColorType || out.nativeWaterColorType == kColorMixNativeWaterColorType);
+        out.effectiveMode = (enabled && waterColorOn && nativeIsColorMixBase) ? out.storedMode : PaintMode::Normal;
         gActiveMode.store(static_cast<uint32_t>(out.effectiveMode), std::memory_order_release);
         gActiveNormTrans.store(enabled && out.storedNormTrans, std::memory_order_release);
         const bool prevDefOn = gActiveDefocusEnabled.exchange(enabled && out.storedDefocus.enabled, std::memory_order_acq_rel);
@@ -1851,7 +1851,7 @@ void SyncAllTrackedDefocusRowsOnUiThread(void* skipCtrlObj);
 // Lightweight 80ms UI-thread timer so dragging CSP Color Mixing sliders (颜料量 / 颜料浓度 / 色彩延伸)
 // or switching subtools via hotkeys (even when 基色混合 is hidden in Tool Property) immediately
 // updates gActiveMode / gActiveDefocus* / gActiveBlendingQ15 for background brush threads!
-LRESULT CALLBACK Sai2UiSyncTimerProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
+LRESULT CALLBACK ColorMixUiSyncTimerProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     if (msg == WM_TIMER && wParam == kIniSaveTimerId) {
         KillTimer(hwnd, kIniSaveTimerId);
         QueueAsyncIniFlush();
@@ -1899,13 +1899,13 @@ void EnsureUiSyncTimerOnUiThread() noexcept {
     HMODULE self = nullptr;
     if (!GetModuleHandleExW(
             GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
-            reinterpret_cast<LPCWSTR>(&Sai2UiSyncTimerProc), &self)) {
+            reinterpret_cast<LPCWSTR>(&ColorMixUiSyncTimerProc), &self)) {
         return;
     }
     WNDCLASSW cls{};
-    cls.lpfnWndProc   = Sai2UiSyncTimerProc;
+    cls.lpfnWndProc   = ColorMixUiSyncTimerProc;
     cls.hInstance     = self;
-    cls.lpszClassName = L"CSPToolPLUS.Sai2UiSyncTimer.1";
+    cls.lpszClassName = L"CSPToolPLUS.ColorMixUiSyncTimer.1";
     if (!RegisterClassW(&cls) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
         return;
     }
@@ -2169,8 +2169,8 @@ void SyncAllTrackedDefocusRowsOnUiThread(void* skipCtrlObj) {
         NativeShared hardRowSp{}, defRowSp{}, defMatRowSp{};
         if (rowMapSp.object) {
             LookupNativePropMap(rowMapSp.object, kPropBrushHardness, hardRowSp, true);
-            LookupNativePropMap(rowMapSp.object, kPropSai2Defocus, defRowSp, true);
-            LookupNativePropMap(rowMapSp.object, kPropSai2DefocusMaterial, defMatRowSp, true);
+            LookupNativePropMap(rowMapSp.object, kPropColorMixDefocus, defRowSp, true);
+            LookupNativePropMap(rowMapSp.object, kPropColorMixDefocusMaterial, defMatRowSp, true);
         }
         ReleaseNative(rowMapSp);
 
@@ -2239,9 +2239,9 @@ void SyncAllTrackedNormTransCheckboxesOnUiThread(void* skipCtrlObj) {
 
     const bool wantEnabled = gEnabled.load(std::memory_order_acquire);
     const bool wantChecked = wantEnabled && gActiveNormTrans.load(std::memory_order_acquire);
-    const bool sai2ModeActive = wantEnabled && (gActiveMode.load(std::memory_order_acquire) != 0u);
+    const bool colorMixModeActive = wantEnabled && (gActiveMode.load(std::memory_order_acquire) != 0u);
     const bool mixAlphaShouldDisable = ShouldDisableMixAlphaRow(
-        sai2ModeActive, gLastNativeWaterColorType, gLastHasUseWaterColor, gLastUseWaterColor);
+        colorMixModeActive, gLastNativeWaterColorType, gLastHasUseWaterColor, gLastUseWaterColor);
     const bool compositeDisabledByMix =
         (gLastHasUseWaterColor && gLastUseWaterColor != 0) &&
         (gLastNativeWaterColorType == 0 || gLastNativeWaterColorType == 1);
@@ -2253,7 +2253,7 @@ void SyncAllTrackedNormTransCheckboxesOnUiThread(void* skipCtrlObj) {
         NativeShared mixAlphaRowSp{};
         if (rowMapSp.object) {
             LookupNativePropMap(rowMapSp.object, kPropBrushCompositeMode, compRowSp, false);
-            LookupNativePropMap(rowMapSp.object, kPropSai2NormTrans, rowSp, true);
+            LookupNativePropMap(rowMapSp.object, kPropColorMixNormTrans, rowSp, true);
             LookupNativePropMap(rowMapSp.object, kPropBrushMixAlpha, mixAlphaRowSp, true);
         }
         ReleaseNative(rowMapSp);
@@ -2276,7 +2276,7 @@ void SyncAllTrackedNormTransCheckboxesOnUiThread(void* skipCtrlObj) {
             if (std::find(gMixAlphaRowObjs.begin(), gMixAlphaRowObjs.end(), mixAlphaRowSp.object) == gMixAlphaRowObjs.end()) {
                 gMixAlphaRowObjs.push_back(mixAlphaRowSp.object);
             }
-            if (sai2ModeActive) {
+            if (colorMixModeActive) {
                 CallRowSetEnabledBoth(mixAlphaRowSp, 1);
                 CallToolPropRowSetEffectorEnabled(mixAlphaRowSp, 1);
             } else if (mixAlphaShouldDisable) {
@@ -2329,7 +2329,7 @@ void RefreshTrackedNormTransRowsOnUiThread() {
                 }
             }
             NativeShared rowSp{};
-            if (LookupNativePropMap(rowMapSp.object, kPropSai2NormTrans, rowSp, false) && rowSp.object) {
+            if (LookupNativePropMap(rowMapSp.object, kPropColorMixNormTrans, rowSp, false) && rowSp.object) {
                 triple.normTransRowObj = rowSp.object;
                 if (std::find(gNormTransRowObjs.begin(), gNormTransRowObjs.end(), rowSp.object) == gNormTransRowObjs.end()) {
                     gNormTransRowObjs.push_back(rowSp.object);
@@ -2350,14 +2350,14 @@ void RefreshTrackedNormTransRowsOnUiThread() {
                 }
             }
             NativeShared defRowSp{};
-            if (LookupNativePropMap(rowMapSp.object, kPropSai2Defocus, defRowSp, false) && defRowSp.object) {
+            if (LookupNativePropMap(rowMapSp.object, kPropColorMixDefocus, defRowSp, false) && defRowSp.object) {
                 triple.defocusRowObj = defRowSp.object;
                 if (std::find(gDefocusRowObjs.begin(), gDefocusRowObjs.end(), defRowSp.object) == gDefocusRowObjs.end()) {
                     gDefocusRowObjs.push_back(defRowSp.object);
                 }
             }
             NativeShared defMatRowSp{};
-            if (LookupNativePropMap(rowMapSp.object, kPropSai2DefocusMaterial, defMatRowSp, false) && defMatRowSp.object) {
+            if (LookupNativePropMap(rowMapSp.object, kPropColorMixDefocusMaterial, defMatRowSp, false) && defMatRowSp.object) {
                 triple.defocusMatRowObj = defMatRowSp.object;
                 if (std::find(gDefocusMatRowObjs.begin(), gDefocusMatRowObjs.end(), defMatRowSp.object) == gDefocusMatRowObjs.end()) {
                     gDefocusMatRowObjs.push_back(defMatRowSp.object);
@@ -2490,7 +2490,7 @@ void MirrorCompositeEnabledToPairedNormTransOnUiThread(void* compRowObj, bool co
     NativeShared rowMapSp = CallToolPropRowMapGet(panelSp);
     NativeShared ntRowSp{};
     if (rowMapSp.object) {
-        LookupNativePropMap(rowMapSp.object, kPropSai2NormTrans, ntRowSp, true);
+        LookupNativePropMap(rowMapSp.object, kPropColorMixNormTrans, ntRowSp, true);
     }
     ReleaseNative(rowMapSp);
     ReleaseNative(panelSp);
@@ -2754,16 +2754,16 @@ void HookUpdateEyeButton(NativeShared* panelSp, int32_t propId, int32_t visible)
             if (gPanelIsSubToolDetail.size() > 64u) gPanelIsSubToolDetail.clear();
             gPanelIsSubToolDetail[panelSp->object] = true;
         }
-        if (propId == kPropSai2NormTrans || propId == kPropSai2Defocus || propId == kPropSai2DefocusMaterial) {
+        if (propId == kPropColorMixNormTrans || propId == kPropColorMixDefocus || propId == kPropColorMixDefocusMaterial) {
             gUiThreadId.store(GetCurrentThreadId(), std::memory_order_release);
             const ULONGLONG now = GetTickCount64();
             if (gCachedSubToolKey.empty() || now - gLastUiRefreshTick >= 16ull) {
                 ActiveSubToolInfo info{};
                 QueryActiveSubToolOnUiThread(info, false);
             }
-            if (propId == kPropSai2NormTrans) {
+            if (propId == kPropColorMixNormTrans) {
                 visible = LookupStoredNormTransVisible(gCachedSubToolKey) ? 1 : 0;
-            } else if (propId == kPropSai2Defocus) {
+            } else if (propId == kPropColorMixDefocus) {
                 visible = LookupStoredDefocusVisible(gCachedSubToolKey) ? 1 : 0;
             } else {
                 visible = LookupStoredDefocusMatVisible(gCachedSubToolKey) ? 1 : 0;
@@ -2785,7 +2785,7 @@ int32_t EntryFindSynthPropId(const void* entryObj) noexcept {
     for (ptrdiff_t i = 0; i < n; ++i) {
         int32_t id = 0;
         if (SafeCopyBytes(&id, pBegin + i, sizeof(id)) &&
-            (id == kPropSai2NormTrans || id == kPropSai2Defocus || id == kPropSai2DefocusMaterial)) {
+            (id == kPropColorMixNormTrans || id == kPropColorMixDefocus || id == kPropColorMixDefocusMaterial)) {
             return id;
         }
     }
@@ -2803,7 +2803,7 @@ void SafeCallUpdateEyeButtonForProp(const NativeShared& panelSnap, int32_t propI
 }
 
 void SafeCallUpdateEyeButton(const NativeShared& panelSnap, bool newVis) noexcept {
-    SafeCallUpdateEyeButtonForProp(panelSnap, kPropSai2NormTrans, newVis);
+    SafeCallUpdateEyeButtonForProp(panelSnap, kPropColorMixNormTrans, newVis);
 }
 
 bool ExtractNodeKeyFromNodeObj(const void* nodeObj, std::wstring& outKey) {
@@ -2925,7 +2925,7 @@ void HookCopyVisibility(void* self, int32_t cmdAtom, int32_t propId) {
     const bool isSynth =
         !gShuttingDown.load(std::memory_order_acquire) &&
         gEnabled.load(std::memory_order_acquire) &&
-        (propId == kPropSai2NormTrans || propId == kPropSai2Defocus || propId == kPropSai2DefocusMaterial);
+        (propId == kPropColorMixNormTrans || propId == kPropColorMixDefocus || propId == kPropColorMixDefocusMaterial);
     if (!isSynth) {
         gOrigCopyVisibility(self, cmdAtom, propId);
         return;
@@ -2942,9 +2942,9 @@ void HookCopyVisibility(void* self, int32_t cmdAtom, int32_t propId) {
     }
 
     bool curVis = true;
-    if (propId == kPropSai2NormTrans) {
+    if (propId == kPropColorMixNormTrans) {
         curVis = LookupStoredNormTransVisible(info.key);
-    } else if (propId == kPropSai2Defocus) {
+    } else if (propId == kPropColorMixDefocus) {
         curVis = LookupStoredDefocusVisible(info.key);
     } else {
         curVis = LookupStoredDefocusMatVisible(info.key);
@@ -2962,9 +2962,9 @@ void HookCopyVisibility(void* self, int32_t cmdAtom, int32_t propId) {
     }
     for (const auto& k : keys) {
         if (k.empty()) continue;
-        if (propId == kPropSai2NormTrans) {
+        if (propId == kPropColorMixNormTrans) {
             if (gNormTransHiddenStore.Set(k, !curVis)) anyChanged = true;
-        } else if (propId == kPropSai2Defocus) {
+        } else if (propId == kPropColorMixDefocus) {
             if (gDefocusHiddenStore.Set(k, !curVis)) anyChanged = true;
         } else {
             if (gDefocusMatHiddenStore.Set(k, !curVis)) anyChanged = true;
@@ -2972,8 +2972,8 @@ void HookCopyVisibility(void* self, int32_t cmdAtom, int32_t propId) {
     }
     ReleaseSRWLockExclusive(&gStoreLock);
     if (anyChanged) {
-        if (propId == kPropSai2NormTrans) SaveNormTransHiddenToIni();
-        else if (propId == kPropSai2Defocus) SaveDefocusHiddenToIni();
+        if (propId == kPropColorMixNormTrans) SaveNormTransHiddenToIni();
+        else if (propId == kPropColorMixDefocus) SaveDefocusHiddenToIni();
         else SaveDefocusMatHiddenToIni();
     }
     // Caller immediately invokes NotifyToolPropLayoutChanged after CopyVisibility returns!
@@ -2985,7 +2985,7 @@ void HookCopyValue(int32_t cmdAtom, int32_t propId) {
     const bool isSynth =
         !gShuttingDown.load(std::memory_order_acquire) &&
         gEnabled.load(std::memory_order_acquire) &&
-        (propId == kPropSai2NormTrans || propId == kPropSai2Defocus || propId == kPropSai2DefocusMaterial);
+        (propId == kPropColorMixNormTrans || propId == kPropColorMixDefocus || propId == kPropColorMixDefocusMaterial);
     if (!isSynth) {
         gOrigCopyValue(cmdAtom, propId);
         return;
@@ -3015,11 +3015,11 @@ void HookCopyValue(int32_t cmdAtom, int32_t propId) {
     }
     for (const auto& k : keys) {
         if (k.empty()) continue;
-        if (propId == kPropSai2NormTrans) {
+        if (propId == kPropColorMixNormTrans) {
             if (gNormTransStore.Set(k, curNormTrans)) anyChanged = true;
         } else {
             DefocusConfig dst = gDefocusStore.Get(k);
-            if (propId == kPropSai2DefocusMaterial) {
+            if (propId == kPropColorMixDefocusMaterial) {
                 dst.applyToMaterial = curDef.applyToMaterial;
             } else {
                 dst.enabled       = curDef.enabled;
@@ -3037,10 +3037,10 @@ void HookCopyValue(int32_t cmdAtom, int32_t propId) {
 
     if (anyChanged) {
         gStrokeResetEpoch.fetch_add(1u, std::memory_order_acq_rel);
-        if (propId == kPropSai2NormTrans) SaveNormTransToIni();
+        if (propId == kPropColorMixNormTrans) SaveNormTransToIni();
         else SaveDefocusToIni();
     }
-    if (propId == kPropSai2NormTrans) {
+    if (propId == kPropColorMixNormTrans) {
         SyncAllTrackedNormTransCheckboxesOnUiThread(nullptr);
     } else {
         SyncAllTrackedDefocusRowsOnUiThread(nullptr);
@@ -3069,13 +3069,13 @@ NativeShared* HookFindEyeCopyEntry(
         ActiveSubToolInfo info{};
         QueryActiveSubToolOnUiThread(info, true);
         bool newVis = true;
-        if (synthId == kPropSai2NormTrans) {
+        if (synthId == kPropColorMixNormTrans) {
             newVis = !LookupStoredNormTransVisible(info.key);
             if (!info.key.empty()) UpdateStoredNormTransVisible(info.key, newVis);
-        } else if (synthId == kPropSai2Defocus) {
+        } else if (synthId == kPropColorMixDefocus) {
             newVis = !LookupStoredDefocusVisible(info.key);
             if (!info.key.empty()) UpdateStoredDefocusVisible(info.key, newVis);
-        } else if (synthId == kPropSai2DefocusMaterial) {
+        } else if (synthId == kPropColorMixDefocusMaterial) {
             newVis = !LookupStoredDefocusMatVisible(info.key);
             if (!info.key.empty()) UpdateStoredDefocusMatVisible(info.key, newVis);
         }
@@ -3234,9 +3234,9 @@ NativeShared* HookGetOrderedPropList(NativeShared* outVecSp, NativeShared* panel
                     if (e.propId == kPropBrushCompositeMode && blendIdx < 0) blendIdx = static_cast<ptrdiff_t>(i);
                     if (e.propId == kPropBrushHardness && hardIdx < 0)       hardIdx  = static_cast<ptrdiff_t>(i);
                     if (e.propId == kPropBrushUsePatternImage && patIdx < 0) patIdx   = static_cast<ptrdiff_t>(i);
-                    if (e.propId == kPropSai2NormTrans)       alreadyHasNormTrans  = true;
-                    if (e.propId == kPropSai2Defocus)         alreadyHasDefocus    = true;
-                    if (e.propId == kPropSai2DefocusMaterial) alreadyHasDefocusMat = true;
+                    if (e.propId == kPropColorMixNormTrans)       alreadyHasNormTrans  = true;
+                    if (e.propId == kPropColorMixDefocus)         alreadyHasDefocus    = true;
+                    if (e.propId == kPropColorMixDefocusMaterial) alreadyHasDefocusMat = true;
                 }
             }
             const ptrdiff_t defAnchorIdx = (hardIdx >= 0) ? hardIdx : patIdx;
@@ -3277,20 +3277,20 @@ NativeShared* HookGetOrderedPropList(NativeShared* outVecSp, NativeShared* panel
                             if (injectNormTrans && static_cast<ptrdiff_t>(i) == blendIdx) {
                                 NativePropListEntry32 synth{};
                                 synth.flags  = copy[i].flags;
-                                synth.propId = kPropSai2NormTrans;
+                                synth.propId = kPropColorMixNormTrans;
                                 blk->entries.push_back(synth);
                             }
                             if (static_cast<ptrdiff_t>(i) == defAnchorIdx) {
                                 if (injectDefocus) {
                                     NativePropListEntry32 synthDef{};
                                     synthDef.flags  = copy[i].flags;
-                                    synthDef.propId = kPropSai2Defocus;
+                                    synthDef.propId = kPropColorMixDefocus;
                                     blk->entries.push_back(synthDef);
                                 }
                                 if (injectDefocusMat) {
                                     NativePropListEntry32 synthMat{};
                                     synthMat.flags  = copy[i].flags;
-                                    synthMat.propId = kPropSai2DefocusMaterial;
+                                    synthMat.propId = kPropColorMixDefocusMaterial;
                                     blk->entries.push_back(synthMat);
                                 }
                             }
@@ -3371,9 +3371,9 @@ void HookSetCategorySliceRange(NativeShared* panelSp, uint64_t packedRange) {
                                 if (e.propId == kPropBrushCompositeMode && blendIdx < 0) blendIdx = static_cast<ptrdiff_t>(i);
                                 if (e.propId == kPropBrushHardness && hardIdx < 0)       hardIdx  = static_cast<ptrdiff_t>(i);
                                 if (e.propId == kPropBrushUsePatternImage && patIdx < 0) patIdx   = static_cast<ptrdiff_t>(i);
-                                if (e.propId == kPropSai2NormTrans)       alreadyHasNormTrans  = true;
-                                if (e.propId == kPropSai2Defocus)         alreadyHasDefocus    = true;
-                                if (e.propId == kPropSai2DefocusMaterial) alreadyHasDefocusMat = true;
+                                if (e.propId == kPropColorMixNormTrans)       alreadyHasNormTrans  = true;
+                                if (e.propId == kPropColorMixDefocus)         alreadyHasDefocus    = true;
+                                if (e.propId == kPropColorMixDefocusMaterial) alreadyHasDefocusMat = true;
                             }
                         }
                         const ptrdiff_t effBlendIdx  = alreadyHasNormTrans ? -1 : blendIdx;
@@ -3433,9 +3433,9 @@ void HookComputeCategoryPageSlices(
                         if (e.propId == kPropBrushCompositeMode && blendIdx < 0) blendIdx = static_cast<ptrdiff_t>(i);
                         if (e.propId == kPropBrushHardness && hardIdx < 0)       hardIdx  = static_cast<ptrdiff_t>(i);
                         if (e.propId == kPropBrushUsePatternImage && patIdx < 0) patIdx   = static_cast<ptrdiff_t>(i);
-                        if (e.propId == kPropSai2NormTrans)       alreadyHasNormTrans  = true;
-                        if (e.propId == kPropSai2Defocus)         alreadyHasDefocus    = true;
-                        if (e.propId == kPropSai2DefocusMaterial) alreadyHasDefocusMat = true;
+                        if (e.propId == kPropColorMixNormTrans)       alreadyHasNormTrans  = true;
+                        if (e.propId == kPropColorMixDefocus)         alreadyHasDefocus    = true;
+                        if (e.propId == kPropColorMixDefocusMaterial) alreadyHasDefocusMat = true;
                     }
                 }
                 const ptrdiff_t defAnchorIdx = (hardIdx >= 0) ? hardIdx : patIdx;
@@ -3466,14 +3466,14 @@ void HookComputeCategoryPageSlices(
                     if (hasBlend) {
                         int32_t grp = 0;
                         SafeRead(blendDesc.object, 0xe0u, grp);
-                        if (grp == 0) grp = kSai2NormTransGroupId;
+                        if (grp == 0) grp = kColorMixNormTransGroupId;
                         NativeShared ex{};
-                        if (LookupNativePropMap(propMapSp->object, kPropSai2NormTrans, ex, false)) {
+                        if (LookupNativePropMap(propMapSp->object, kPropColorMixNormTrans, ex, false)) {
                             mapHasNormTrans = true;
                         } else {
                             NativeShared sp = MakeSynthNormTransPropDesc(blendDesc.object, grp);
                             if (sp.object) {
-                                synthToInsert.emplace_back(kPropSai2NormTrans, sp);
+                                synthToInsert.emplace_back(kPropColorMixNormTrans, sp);
                                 mapHasNormTrans = true;
                             }
                         }
@@ -3481,27 +3481,27 @@ void HookComputeCategoryPageSlices(
                     if (hasDefTpl) {
                         int32_t grp = 0;
                         SafeRead(defTplDesc.object, 0xe0u, grp);
-                        if (grp == 0) grp = kSai2DefocusGroupId;
+                        if (grp == 0) grp = kColorMixDefocusGroupId;
                         if (wantDefocus) {
                             NativeShared ex{};
-                            if (LookupNativePropMap(propMapSp->object, kPropSai2Defocus, ex, false)) {
+                            if (LookupNativePropMap(propMapSp->object, kPropColorMixDefocus, ex, false)) {
                                 mapHasDefocus = true;
                             } else {
                                 NativeShared sp = MakeSynthDefocusPropDesc(defTplDesc.object, grp);
                                 if (sp.object) {
-                                    synthToInsert.emplace_back(kPropSai2Defocus, sp);
+                                    synthToInsert.emplace_back(kPropColorMixDefocus, sp);
                                     mapHasDefocus = true;
                                 }
                             }
                         }
                         if (wantDefocusMat) {
                             NativeShared ex{};
-                            if (LookupNativePropMap(propMapSp->object, kPropSai2DefocusMaterial, ex, false)) {
+                            if (LookupNativePropMap(propMapSp->object, kPropColorMixDefocusMaterial, ex, false)) {
                                 mapHasDefocusMat = true;
                             } else {
                                 NativeShared sp = MakeSynthDefocusMaterialPropDesc(defTplDesc.object, grp);
                                 if (sp.object) {
-                                    synthToInsert.emplace_back(kPropSai2DefocusMaterial, sp);
+                                    synthToInsert.emplace_back(kPropColorMixDefocusMaterial, sp);
                                     mapHasDefocusMat = true;
                                 }
                             }
@@ -3575,20 +3575,20 @@ void HookComputeCategoryPageSlices(
                                 if (doNormTrans && static_cast<ptrdiff_t>(i) == blendIdx) {
                                     NativePropListEntry32 synth{};
                                     synth.flags  = copy[i].flags;
-                                    synth.propId = kPropSai2NormTrans;
+                                    synth.propId = kPropColorMixNormTrans;
                                     vecBlk->entries.push_back(synth);
                                 }
                                 if (static_cast<ptrdiff_t>(i) == defAnchorIdx) {
                                     if (doDefocus) {
                                         NativePropListEntry32 synthDef{};
                                         synthDef.flags  = copy[i].flags;
-                                        synthDef.propId = kPropSai2Defocus;
+                                        synthDef.propId = kPropColorMixDefocus;
                                         vecBlk->entries.push_back(synthDef);
                                     }
                                     if (doDefocusMat) {
                                         NativePropListEntry32 synthMat{};
                                         synthMat.flags  = copy[i].flags;
-                                        synthMat.propId = kPropSai2DefocusMaterial;
+                                        synthMat.propId = kPropColorMixDefocusMaterial;
                                         vecBlk->entries.push_back(synthMat);
                                     }
                                 }
@@ -3631,7 +3631,7 @@ void HookComputeCategoryPageSlices(
             if (ptrValid && nPages >= 1u && NativeReadable(pBeg, sizeof(int32_t))) p0 = pBeg[0];
             if (ptrValid && nPages >= 2u && NativeReadable(pBeg + 1, sizeof(int32_t))) p1 = pBeg[1];
             char msg[200]{};
-            sprintf_s(msg, "Sai2Blend v2: pageSlices injected%s (%zu->%zu, availH=%d, pages=%zu [%d,%d]).",
+            sprintf_s(msg, "ColorMix v2: pageSlices injected%s (%zu->%zu, availH=%d, pages=%zu [%d,%d]).",
                       isAnomaly ? " [ANOMALY]" : "", origCount, injCount, availHeight, nPages, p0, p1);
             CspIdleLog(msg);
         }
@@ -3665,7 +3665,7 @@ void HookBuildPropHelpWidgets(void* helpBoxSelf, int32_t propId) {
 
     const wchar_t* customTitle = nullptr;
     const wchar_t* customBody  = nullptr;
-    if (!LookupSai2PropHelpText(propId, customTitle, customBody)) {
+    if (!LookupColorMixPropHelpText(propId, customTitle, customBody)) {
         return;
     }
 
@@ -3785,15 +3785,15 @@ NativeShared* HookGetPropDescMap(NativeShared* outMapSp, NativeShared* panelSp) 
                 SafeRead(blendDesc.object, 0xe0u, blendGroupId);
                 int32_t sharedGroupId = blendGroupId;
                 if (sharedGroupId == 0) {
-                    if (SafeWrite<int32_t>(blendDesc.object, 0xe0u, kSai2NormTransGroupId)) {
+                    if (SafeWrite<int32_t>(blendDesc.object, 0xe0u, kColorMixNormTransGroupId)) {
                         TrackPatchedBlendDescOnUiThread(blendDesc);
-                        sharedGroupId = kSai2NormTransGroupId;
+                        sharedGroupId = kColorMixNormTransGroupId;
                     }
                 }
                 NativeShared existingSynth{};
-                if (!LookupNativePropMap(outMapSp->object, kPropSai2NormTrans, existingSynth, false)) {
+                if (!LookupNativePropMap(outMapSp->object, kPropColorMixNormTrans, existingSynth, false)) {
                     NativeShared sp = MakeSynthNormTransPropDesc(blendDesc.object, sharedGroupId);
-                    if (sp.object) synthToInsert.emplace_back(kPropSai2NormTrans, sp);
+                    if (sp.object) synthToInsert.emplace_back(kPropColorMixNormTrans, sp);
                 }
             }
 
@@ -3803,7 +3803,7 @@ NativeShared* HookGetPropDescMap(NativeShared* outMapSp, NativeShared* panelSp) 
                 const void* defTemplateObj = hasHard ? hardnessDesc.object : patDesc.object;
                 int32_t origGroup = 0;
                 SafeRead(defTemplateObj, 0xe0u, origGroup);
-                int32_t sharedDefGroupId = (origGroup != 0) ? origGroup : kSai2DefocusGroupId;
+                int32_t sharedDefGroupId = (origGroup != 0) ? origGroup : kColorMixDefocusGroupId;
                 if (hasHard) {
                     // Patch native 硬度 (0x0406) with a mutually-exclusive leading CheckBox (+0x10) and shared
                     // non-zero +0xe0 groupId so 硬度, 轮廓散焦, and 应用到素材笔尖 form ONE cohesive group!
@@ -3814,24 +3814,24 @@ NativeShared* HookGetPropDescMap(NativeShared* outMapSp, NativeShared* panelSp) 
                     if (needCheckPatch || needGroupPatch) {
                         TrackPatchedHardnessDescOnUiThread(hardnessDesc, origCheck, origGroup);
                         if (needCheckPatch) {
-                            SafeWrite<int32_t>(hardnessDesc.object, 0x10u, kPropSai2HardnessEnable);
+                            SafeWrite<int32_t>(hardnessDesc.object, 0x10u, kPropColorMixHardnessEnable);
                         }
                         if (needGroupPatch) {
-                            if (!SafeWrite<int32_t>(hardnessDesc.object, 0xe0u, kSai2DefocusGroupId)) {
+                            if (!SafeWrite<int32_t>(hardnessDesc.object, 0xe0u, kColorMixDefocusGroupId)) {
                                 sharedDefGroupId = origGroup;
                             }
                         }
                     }
                 }
                 NativeShared existingDef{};
-                if (!LookupNativePropMap(outMapSp->object, kPropSai2Defocus, existingDef, false)) {
+                if (!LookupNativePropMap(outMapSp->object, kPropColorMixDefocus, existingDef, false)) {
                     NativeShared sp = MakeSynthDefocusPropDesc(defTemplateObj, sharedDefGroupId);
-                    if (sp.object) synthToInsert.emplace_back(kPropSai2Defocus, sp);
+                    if (sp.object) synthToInsert.emplace_back(kPropColorMixDefocus, sp);
                 }
                 NativeShared existingMat{};
-                if (!LookupNativePropMap(outMapSp->object, kPropSai2DefocusMaterial, existingMat, false)) {
+                if (!LookupNativePropMap(outMapSp->object, kPropColorMixDefocusMaterial, existingMat, false)) {
                     NativeShared sp = MakeSynthDefocusMaterialPropDesc(defTemplateObj, sharedDefGroupId);
-                    if (sp.object) synthToInsert.emplace_back(kPropSai2DefocusMaterial, sp);
+                    if (sp.object) synthToInsert.emplace_back(kPropColorMixDefocusMaterial, sp);
                 }
             }
 
@@ -3896,7 +3896,7 @@ NativeShared* HookGetPropDescMap(NativeShared* outMapSp, NativeShared* panelSp) 
 }
 
 // ============================================================================
-// SAI2 Contour Defocus Indicator Map, Right-Click Toggle & Slider Hooks
+// ColorMix Contour Defocus Indicator Map, Right-Click Toggle & Slider Hooks
 // ============================================================================
 thread_local NativeIndicatorNode* gLiveContextMenuDefocusNode = nullptr;
 
@@ -4016,14 +4016,14 @@ NativeShared CloneIndicatorMapWithDefocus(
     defCfg.padTail = 0;
 
     auto pos = std::lower_bound(
-        sorted.begin(), sorted.end(), kPropSai2Defocus,
+        sorted.begin(), sorted.end(), kPropColorMixDefocus,
         [](const std::pair<int32_t, NativeIndicatorConfig48>& kv, int32_t k) {
             return kv.first < k;
         });
-    if (pos != sorted.end() && pos->first == kPropSai2Defocus) {
+    if (pos != sorted.end() && pos->first == kPropColorMixDefocus) {
         pos->second = defCfg;
     } else {
-        sorted.insert(pos, std::make_pair(kPropSai2Defocus, defCfg));
+        sorted.insert(pos, std::make_pair(kPropColorMixDefocus, defCfg));
     }
 
     auto* blk = new (std::nothrow) CustomIndicatorMapBlock{};
@@ -4046,7 +4046,7 @@ NativeShared CloneIndicatorMapWithDefocus(
 
     if (outDefocusNode) {
         for (auto& node : blk->nodes) {
-            if (node.key == kPropSai2Defocus) {
+            if (node.key == kPropColorMixDefocus) {
                 *outDefocusNode = &node;
                 break;
             }
@@ -4104,7 +4104,7 @@ void HookOnSliderRowContextMenu(
         !gShuttingDown.load(std::memory_order_acquire) &&
         gEnabled.load(std::memory_order_acquire) &&
         indicatorMapSp && indicatorMapSp->object &&
-        propId == kPropSai2Defocus;
+        propId == kPropColorMixDefocus;
     if (!isDefocusRow) {
         gOrigOnSliderRowContextMenu(cmdEvent, panelSp, propId, subToolSp, indicatorMapSp);
         return;
@@ -4163,7 +4163,7 @@ void HookToolPropSliderOnChanged(
         (!gShuttingDown.load(std::memory_order_acquire) && propDescSp && propDescSp->object)
             ? SafeLoadOr<int32_t>(propDescSp->object, 0u, 0)
             : 0;
-    const bool isDefocus = gDefocusUiReady && (changedPropId == kPropSai2Defocus);
+    const bool isDefocus = gDefocusUiReady && (changedPropId == kPropColorMixDefocus);
     if (isDefocus) {
         gUiThreadId.store(GetCurrentThreadId(), std::memory_order_release);
         void* movedCtrlObj = ctrlSp ? ctrlSp->object : nullptr;
@@ -4204,7 +4204,7 @@ void HookToolPropSliderOnChanged(
 
 void HookToolPropCheckBoxOnChanged(void* panelCtrl, NativeShared* cbSp, int32_t propId) {
     if (!gOrigCheckBoxOnChanged) return;
-    if (!gShuttingDown.load(std::memory_order_acquire) && propId == kPropSai2NormTrans) {
+    if (!gShuttingDown.load(std::memory_order_acquire) && propId == kPropColorMixNormTrans) {
         gUiThreadId.store(GetCurrentThreadId(), std::memory_order_release);
         void* clickedCtrlObj = cbSp ? cbSp->object : nullptr;
         const bool isChecked = (cbSp && cbSp->object) ? (CallCheckBoxGetChecked(*cbSp) != 0) : false;
@@ -4225,7 +4225,7 @@ void HookToolPropCheckBoxOnChanged(void* panelCtrl, NativeShared* cbSp, int32_t 
         return;
     }
     if (!gShuttingDown.load(std::memory_order_acquire) && gDefocusUiReady &&
-        (propId == kPropSai2DefocusEnable || propId == kPropSai2HardnessEnable || propId == kPropSai2DefocusMaterial)) {
+        (propId == kPropColorMixDefocusEnable || propId == kPropColorMixHardnessEnable || propId == kPropColorMixDefocusMaterial)) {
         gUiThreadId.store(GetCurrentThreadId(), std::memory_order_release);
         void* clickedCtrlObj = cbSp ? cbSp->object : nullptr;
         const bool isChecked = (cbSp && cbSp->object) ? (CallCheckBoxGetChecked(*cbSp) != 0) : false;
@@ -4233,9 +4233,9 @@ void HookToolPropCheckBoxOnChanged(void* panelCtrl, NativeShared* cbSp, int32_t 
         ActiveSubToolInfo info{};
         QueryActiveSubToolOnUiThread(info, true);
         DefocusConfig next = LookupStoredDefocus(info.key);
-        if (propId == kPropSai2DefocusEnable) {
+        if (propId == kPropColorMixDefocusEnable) {
             next.enabled = isChecked;
-        } else if (propId == kPropSai2HardnessEnable) {
+        } else if (propId == kPropColorMixHardnessEnable) {
             // Mutually exclusive 2-choose-1 with 轮廓散焦: checking 硬度 turns OFF 轮廓散焦!
             next.enabled = !isChecked;
         } else {
@@ -4389,9 +4389,9 @@ NativeShared BuildMonoIconSurface(int32_t w, int32_t h, const uint8_t* alpha) no
                             aRow[x] = a;
                             if (a > 0u) {
                                 const size_t ci = static_cast<size_t>(x) * 4u;
-                                cRow[ci + 0u] = Sai2BlendIcons::kMonoIconRgb; // B
-                                cRow[ci + 1u] = Sai2BlendIcons::kMonoIconRgb; // G
-                                cRow[ci + 2u] = Sai2BlendIcons::kMonoIconRgb; // R
+                                cRow[ci + 0u] = ColorMixIcons::kMonoIconRgb; // B
+                                cRow[ci + 1u] = ColorMixIcons::kMonoIconRgb; // G
+                                cRow[ci + 2u] = ColorMixIcons::kMonoIconRgb; // R
                                 cRow[ci + 3u] = 0u;
                             }
                         }
@@ -4414,7 +4414,7 @@ NativeShared BuildMonoIconSurface(int32_t w, int32_t h, const uint8_t* alpha) no
     return surf;
 }
 
-NativeShared CreateCustomC1IconHandleNoLock(const Sai2BlendIcons::IconMipRef (&mips)[3]) noexcept {
+NativeShared CreateCustomC1IconHandleNoLock(const ColorMixIcons::IconMipRef (&mips)[3]) noexcept {
     NativeShared outIcon{};
     if (!gCreateIconHandleFn) return outIcon;
     NativeScaledBitmapEntry32 entries[3]{};
@@ -4470,7 +4470,7 @@ NativeShared* HookLoadIcon(NativeShared* outIconSp, uint32_t iconResId, NativeSh
             NativeShared& slot = (iconResId == kSynthIconResVivid) ? gCachedVividIcon : gCachedDeepIcon;
             if (!slot.object || !slot.control) {
                 slot = CreateCustomC1IconHandleNoLock(
-                    iconResId == kSynthIconResVivid ? Sai2BlendIcons::kVividMips : Sai2BlendIcons::kDeepMips);
+                    iconResId == kSynthIconResVivid ? ColorMixIcons::kVividMips : ColorMixIcons::kDeepMips);
             }
             if (slot.object && slot.control) {
                 resolved = RetainNative(slot);
@@ -4506,7 +4506,7 @@ bool SyncSyntheticOptions(void* propDesc, bool wantInject) noexcept {
     uint32_t fallbackIconResId = 0u;
     NativeShared fallbackIconSp{};
     for (OptionItem48* it = vec->begin; it < vec->end; ++it) {
-        if (it->value == kSai2NativeWaterColorType && baseIconResId == 0u &&
+        if (it->value == kColorMixNativeWaterColorType && baseIconResId == 0u &&
             it->iconResId != 0u && it->icon.object && it->icon.control) {
             // Retain a local copy of option 2 ("叠色") icon BEFORE any possible vector reallocation!
             baseIconResId = it->iconResId;
@@ -4782,7 +4782,7 @@ void HookToolPropPopupSetSelected(NativeShared* popupBtnSp, NativeShared* propDe
     if (enabled && info.storedMode != PaintMode::Normal && boxedAny && NativeReadable(boxedAny, sizeof(void*))) {
         SafeRead(boxedAny, 0, holder);
         if (holder && NativeReadable(holder, 12)) {
-            if (SafeRead(holder, 8, origBoxVal) && origBoxVal == kSai2NativeWaterColorType) {
+            if (SafeRead(holder, 8, origBoxVal) && origBoxVal == kColorMixNativeWaterColorType) {
                 const int32_t synthVal = SynthValueFromPaintMode(info.storedMode);
                 if (FindOptionIndexByValue(propDescSp->object, synthVal) >= 0) {
                     if (SafeWrite(holder, 8, synthVal)) {
@@ -4829,7 +4829,7 @@ void HookToolPropPopupGetSelected(void* panelCtrl, NativeShared* popupBtnSp, Nat
             gCachedSubToolObj = info.subToolObj;
             gCachedSubToolKey = info.key;
             gCachedStoredMode = chosen;
-            gLastNativeWaterColorType = kSai2NativeWaterColorType;
+            gLastNativeWaterColorType = kColorMixNativeWaterColorType;
         }
         // Suppress in-flight WetM3/WetM1/prior-mode previews while gOrigGetSelected switches 0x0438 -> 2!
         gActiveMode.store(0u, std::memory_order_release);
@@ -4838,7 +4838,7 @@ void HookToolPropPopupGetSelected(void* panelCtrl, NativeShared* popupBtnSp, Nat
         // Underlying native 0x0438 = 2 (叠色 / WetM2) so 合成模式 (0x001e) stays 100% ENABLED,
         // 不透明度 (0x001d) replaces 颜料浓度 (0x043b) cap, and all 3 tip formats work on GPU!
         NativeShared savedPopup = RetainNative(*popupBtnSp);
-        const int32_t smearIdx = FindOptionIndexByValue(propDescSp->object, kSai2NativeWaterColorType);
+        const int32_t smearIdx = FindOptionIndexByValue(propDescSp->object, kColorMixNativeWaterColorType);
         if (smearIdx >= 0) {
             CallPopupButtonSetSelected(savedPopup, smearIdx);
         }
@@ -4871,14 +4871,14 @@ void HookToolPropPopupGetSelected(void* panelCtrl, NativeShared* popupBtnSp, Nat
         gStrokeResetEpoch.fetch_add(1u, std::memory_order_acq_rel);
     }
 
-    NativeShared savedPopup = (haveVal && selectedVal == kSai2NativeWaterColorType && hadCustom)
+    NativeShared savedPopup = (haveVal && selectedVal == kColorMixNativeWaterColorType && hadCustom)
         ? RetainNative(*popupBtnSp)
         : NativeShared{};
 
     gOrigGetSelected(panelCtrl, popupBtnSp, propDescSp);
 
     if (savedPopup.object) {
-        SyncAllTrackedPopupsOnUiThread(savedPopup.object, false, kSai2NativeWaterColorType);
+        SyncAllTrackedPopupsOnUiThread(savedPopup.object, false, kColorMixNativeWaterColorType);
         ReleaseNative(savedPopup);
     }
     SyncAllTrackedNormTransCheckboxesOnUiThread(nullptr);
@@ -4886,11 +4886,11 @@ void HookToolPropPopupGetSelected(void* panelCtrl, NativeShared* popupBtnSp, Nat
 }
 
 // ============================================================================
-// CPU Wet-Mix Row Hooks (MixMode2 & MixMode3 — Exact sai2.exe @ 0x32300 Bristle Engine)
+// CPU Wet-Mix Row Hooks (MixMode2 & MixMode3 — Exact bristle-carry model Bristle Engine)
 // ============================================================================
 std::atomic<uint32_t> gCpuWetStrokeSeq{1u};
 
-struct CpuSai2ExactDabTracker {
+struct CpuColorMixExactDabTracker {
     void*     lastCtx   = nullptr;
     void*     lastAlphaImg = nullptr;
     void*     lastColorImg = nullptr;
@@ -4936,15 +4936,15 @@ struct CpuSai2ExactDabTracker {
     double    emaStepD = 0.10;
     bool      hasEmaStepD = false;
     uint32_t  dabMicroGlaze15 = 32768u;
-    Sai2BrushStateV2            lastSt{};
-    Sai2BrushStateExtV3         lastExt{};
-    Sai2CadenceTracker          cadence{};
-    Sai2SelfOverlapTracker      overlap{};
-    Sai2PaintAmtFilter          paintAmtFilter{};
-    Sai2PaintAmtFilter          alphaAmtFilter{};
-    Sai2SubCadenceColorSmoother smoother{};
-    Sai2LookaheadParams         lookahead{};
-    Sai2Exact0x32300State       exact{};
+    ColorMixBrushStateV2            lastSt{};
+    ColorMixBrushStateExtV3         lastExt{};
+    ColorMixCadenceTracker          cadence{};
+    ColorMixSelfOverlapTracker      overlap{};
+    ColorMixPaintAmtFilter          paintAmtFilter{};
+    ColorMixPaintAmtFilter          alphaAmtFilter{};
+    ColorMixSubCadenceColorSmoother smoother{};
+    ColorMixLookaheadParams         lookahead{};
+    ColorMixBristleCarryState       exact{};
 
     uint16_t DisplayR16() const noexcept { return dabDispLocked ? dabDispR16 : (smoother.valid ? smoother.dispR16 : exact.paintR16); }
     uint16_t DisplayG16() const noexcept { return dabDispLocked ? dabDispG16 : (smoother.valid ? smoother.dispG16 : exact.paintG16); }
@@ -4966,8 +4966,8 @@ struct CpuSai2ExactDabTracker {
         return dy >= stride;
     }
 
-    static float ResolveBlending01(const Sai2BrushStateV2& st, uint32_t cspPaintAmt15) noexcept {
-        float blending = GetSai2Blending01(st);
+    static float ResolveBlending01(const ColorMixBrushStateV2& st, uint32_t cspPaintAmt15) noexcept {
+        float blending = GetColorMixing01(st);
         if ((st.flags & kStateFlagLinkCspSliders) != 0u &&
             (st.flags & kStateFlagHasSubToolOvr) == 0u &&
             cspPaintAmt15 <= 32768u) {
@@ -4976,8 +4976,8 @@ struct CpuSai2ExactDabTracker {
         return blending;
     }
 
-    static float ResolveDilution01(const Sai2BrushStateV2& st, const Sai2BrushStateExtV3& ext, uint32_t cspAlphaAmt15) noexcept {
-        float dilution = GetSai2Dilution01(ext);
+    static float ResolveDilution01(const ColorMixBrushStateV2& st, const ColorMixBrushStateExtV3& ext, uint32_t cspAlphaAmt15) noexcept {
+        float dilution = GetColorMixDilution01(ext);
         if ((ext.extFlags & kExtFlagLiveAlphaAmt) != 0u &&
             (st.flags & kStateFlagLinkCspSliders) != 0u &&
             (st.flags & kStateFlagHasSubToolOvr) == 0u &&
@@ -4991,7 +4991,7 @@ struct CpuSai2ExactDabTracker {
         if (outApplyMicroGlaze) *outApplyMicroGlaze = false;
         if (outInitSpacingD)    *outInitSpacingD    = 0.0;
         if (!gEnabled.load(std::memory_order_acquire)) return -1.0f;
-        Sai2DefocusStateV1 ds{};
+        ColorMixDefocusStateV1 ds{};
         const bool defOn    = gDefocusNonEmpty.load(std::memory_order_acquire) &&
                               gActiveDefocusEnabled.load(std::memory_order_acquire);
         const bool applyMat = defOn && gActiveDefocusApplyMat.load(std::memory_order_acquire);
@@ -5002,39 +5002,39 @@ struct CpuSai2ExactDabTracker {
         if (defOn)    flags |= kDefocusFlagEnabled;
         if (applyMat) flags |= kDefocusFlagApplyToMaterial;
         if (isMatTip) flags |= kDefocusFlagIsMaterialTip;
-        flags = PackSai2NativeSoftnessFlags(flags, hasHard, hardPct);
+        flags = PackColorMixNativeSoftnessFlags(flags, hasHard, hardPct);
         const uint32_t spQ15 = gActiveEffectiveSpacingQ15.load(std::memory_order_acquire);
         if (spQ15 > 0u && spQ15 <= 32768u) {
             flags = (flags & ~kDefocusSpacingQ15Mask) | ((spQ15 & 0xFFFFu) << kDefocusSpacingQ15Shift);
         }
         ds.flags      = flags;
         ds.defocusPct = defOn ? (std::min)(100u, gActiveDefocusPct.load(std::memory_order_acquire)) : 0u;
-        if (outApplyMicroGlaze) *outApplyMicroGlaze = ShouldApplySai2MicroGlaze(ds);
-        if (outInitSpacingD)    *outInitSpacingD    = ExtractSai2DefocusSpacingD(ds);
-        return ExtractSai2MixSoftness01(ds);
+        if (outApplyMicroGlaze) *outApplyMicroGlaze = ShouldApplyColorMixMicroGlaze(ds);
+        if (outInitSpacingD)    *outInitSpacingD    = ExtractColorMixDefocusSpacingD(ds);
+        return ExtractColorMixMixSoftness01(ds);
     }
 
-    static Sai2TipStepConfig MakeStepCfg(
-        const Sai2BrushStateV2& st, const Sai2BrushStateExtV3& ext,
+    static ColorMixTipStepConfig MakeStepCfg(
+        const ColorMixBrushStateV2& st, const ColorMixBrushStateExtV3& ext,
         bool isWatercolorTool, float pressure, float maxAlpha) noexcept
     {
-        Sai2TipStepConfig cfg{};
+        ColorMixTipStepConfig cfg{};
         cfg.softOpaqueCap    = ResolveSoftOpaqueCap(st, isWatercolorTool);
         cfg.pressure         = Clamp01(pressure);
-        cfg.minPressure      = GetSai2MinPressure01(ext);
+        cfg.minPressure      = GetColorMixMinPressure01(ext);
         cfg.pressureBlend    = (st.flags & kStateFlagPressureBlend) != 0u;
         cfg.pressureDilute   = (st.flags & kStateFlagPressureDilute) != 0u;
         cfg.keepOpacity      = (st.flags & kStateFlagKeepOpacity) != 0u;
         cfg.wcD0Fill         = (ext.extFlags & kExtFlagWcD0Fill) != 0u;
         cfg.transparentFg    = (st.flags & kStateFlagTransparentFg) != 0u;
         cfg.maxAlpha         = Clamp01(maxAlpha);
-        cfg.useSai2BatchPers = true;
+        cfg.useColorMixBatchPers = true;
         return cfg;
     }
 
-    static double ResolveCadenceD(const Sai2BrushStateExtV3& ext, double diamPx, float overlapW = 0.0f) noexcept {
+    static double ResolveCadenceD(const ColorMixBrushStateExtV3& ext, double diamPx, float overlapW = 0.0f) noexcept {
         (void)overlapW;
-        return ComputeSai2EffectiveCadenceD(ext, diamPx);
+        return ComputeColorMixEffectiveCadenceD(ext, diamPx);
     }
 
     void AdvanceTrackedDab(
@@ -5042,7 +5042,7 @@ struct CpuSai2ExactDabTracker {
         bool hasExactCenter, double exactCx, double exactCy,
         bool hasExactDiam, double exactDiam,
         uint64_t sumA, uint64_t sumR, uint64_t sumG, uint64_t sumB, uint32_t cnt,
-        const Sai2BrushStateV2& st, const Sai2BrushStateExtV3& ext,
+        const ColorMixBrushStateV2& st, const ColorMixBrushStateExtV3& ext,
         bool isWcTool, PaintMode mode,
         uint16_t fgR16, uint16_t fgG16, uint16_t fgB16,
         float pressure, float maxAlpha, uint32_t paintAmt15, uint32_t alphaAmt15,
@@ -5077,36 +5077,36 @@ struct CpuSai2ExactDabTracker {
         const bool forceStep = useSelfOverlapGating && !exact.valid;
         if (cadence.CheckDab(static_cast<uint32_t>(mode), st.strokeResetEpoch, cx, cy, diam, doReset, steps, cadenceD, forceStep)) {
             if (doReset || dab0Partial) exact.Reset();
-            float blending = GetSai2Blending01(st);
+            float blending = GetColorMixing01(st);
             if ((st.flags & kStateFlagLinkCspSliders) != 0u &&
                 (st.flags & kStateFlagHasSubToolOvr) == 0u &&
                 paintAmt15 <= 32768u) {
                 blending = Clamp01(1.0f - paintAmtFilter.Consume(paintAmt15));
             }
-            float dilution = GetSai2Dilution01(ext);
+            float dilution = GetColorMixDilution01(ext);
             if ((ext.extFlags & kExtFlagLiveAlphaAmt) != 0u &&
                 (st.flags & kStateFlagLinkCspSliders) != 0u &&
                 (st.flags & kStateFlagHasSubToolOvr) == 0u &&
                 alphaAmt15 <= 32768u) {
                 dilution = Clamp01(1.0f - alphaAmtFilter.Consume(alphaAmt15));
             }
-            const float persistence = GetSai2Persistence01(st);
+            const float persistence = GetColorMixPersistence01(st);
             const float mixSoftness = GetActiveMixSoftness01Fast();
-            Sai2TipStepConfig cfg = MakeStepCfg(st, ext, isWcTool, pressure, maxAlpha);
+            ColorMixTipStepConfig cfg = MakeStepCfg(st, ext, isWcTool, pressure, maxAlpha);
             cfg.defocusSoftness = mixSoftness;
             const double travelD = useSelfOverlapGating ? overlap.TotalArcD(cx, cy, diam) : 1.0;
             float wakeLookaheadWeight = 0.0f;
             if (useSelfOverlapGating) {
                 const float  f0    = (mixSoftness >= 0.0f)
-                    ? ComputeSai2DefocusWakeBase(cfg.pressure, mixSoftness)
-                    : ComputeSai2DiskWakeBase(cfg.pressure);
+                    ? ComputeColorMixDefocusWakeBase(cfg.pressure, mixSoftness)
+                    : ComputeColorMixDiskWakeBase(cfg.pressure);
                 const double spanD = (mixSoftness >= 0.0f)
-                    ? ComputeSai2DefocusBatchSpanD(mixSoftness)
-                    : kSai2RefBatchSpanD;
+                    ? ComputeColorMixDefocusBatchSpanD(mixSoftness)
+                    : kColorMixRefBatchSpanD;
                 const float  dt    = (std::max)(0.05f, (std::min)(21.0f, static_cast<float>((double(steps) * cadenceD) / spanD)));
                 const float  invOv = 1.0f - Clamp01(ovW);
-                const float  startRamp = (mixSoftness >= 0.0f) ? ComputeSai2StrokeStartWakeRamp(travelD) : 1.0f;
-                const float  nextRamp  = (mixSoftness >= 0.0f) ? ComputeSai2StrokeStartWakeRamp(travelD + cadenceD) : 1.0f;
+                const float  startRamp = (mixSoftness >= 0.0f) ? ComputeColorMixStrokeStartWakeRamp(travelD) : 1.0f;
+                const float  nextRamp  = (mixSoftness >= 0.0f) ? ComputeColorMixStrokeStartWakeRamp(travelD + cadenceD) : 1.0f;
                 cfg.useBatchSubstep   = true;
                 cfg.batchWakeBase     = f0;
                 cfg.refStepRatio      = dt;
@@ -5204,7 +5204,7 @@ struct CpuSai2ExactDabTracker {
     }
 
     void BeginRow(void* ctx, int32_t x0, int32_t x1, int32_t y,
-                  const Sai2BrushStateV2& st, const Sai2BrushStateExtV3& ext,
+                  const ColorMixBrushStateV2& st, const ColorMixBrushStateExtV3& ext,
                   bool isWatercolorTool, uint32_t strokeSeq, PaintMode mode,
                   uint16_t fgR16, uint16_t fgG16, uint16_t fgB16,
                   float pressure, float maxAlpha, uint32_t paintAmt15 = 0xFFFFFFFFu,
@@ -5302,14 +5302,14 @@ struct CpuSai2ExactDabTracker {
                             : (hasEmaStepD ? (0.5 * emaStepD + 0.5 * stepD) : stepD);
                         emaStepD = effStepD;
                         hasEmaStepD = (stepD < 0.45);
-                        dabMicroGlaze15 = ComputeSai2MicroGlazeScaleQ15(mixSoft, effStepD, inkDensity01);
+                        dabMicroGlaze15 = ComputeColorMixMicroGlazeScaleQ15(mixSoft, effStepD, inkDensity01);
                     } else {
                         // Seed Dab 0 directly with the stroke's effective spacing Micro-Glaze alpha
-                        // (matches sai2.exe 0x2e810; eliminates the 1.0 -> a_sol solid start-circle cliff!).
-                        const double stepD0 = (initSpD > 1e-4) ? initSpD : ComputeSai2DefocusSpacingD(mixSoft);
+                        // (matches bristle-carry model; eliminates the 1.0 -> a_sol solid start-circle cliff!).
+                        const double stepD0 = (initSpD > 1e-4) ? initSpD : ComputeColorMixDefocusSpacingD(mixSoft);
                         emaStepD = stepD0;
                         hasEmaStepD = (stepD0 < 0.45);
-                        dabMicroGlaze15 = ComputeSai2MicroGlazeScaleQ15(mixSoft, stepD0, inkDensity01);
+                        dabMicroGlaze15 = ComputeColorMixMicroGlazeScaleQ15(mixSoft, stepD0, inkDensity01);
                     }
                 } else {
                     hasEmaStepD = false;
@@ -5330,7 +5330,7 @@ struct CpuSai2ExactDabTracker {
                             : 0.0f;
                         const double curCadD = ResolveCadenceD(ext, curDiam, curOvW);
                         const double distD = cadence.UnclampedDistanceD(curCx, curCy, curDiam);
-                        EvalSai2PredictiveColor(
+                        EvalColorMixPredictiveColor(
                             smoother, distD, curCadD, exact, lookahead,
                             dabDispR16, dabDispG16, dabDispB16, dabDispA15);
                     }
@@ -5361,7 +5361,7 @@ struct CpuSai2ExactDabTracker {
     }
 
     void AccumRowSample(int32_t y, uint64_t rowSumA, uint64_t rowSumR, uint64_t rowSumG, uint64_t rowSumB, uint32_t rowCnt,
-                        const Sai2BrushStateV2& st, const Sai2BrushStateExtV3& ext,
+                        const ColorMixBrushStateV2& st, const ColorMixBrushStateExtV3& ext,
                         bool isWatercolorTool, PaintMode mode,
                         uint16_t fgR16, uint16_t fgG16, uint16_t fgB16,
                         float pressure, float maxAlpha, uint32_t paintAmt15 = 0xFFFFFFFFu,
@@ -5376,24 +5376,24 @@ struct CpuSai2ExactDabTracker {
         // with HookPrepareWetMix active, NEVER mutate paintRGB mid-dab across 256px tile seams!
         if (allowProgressiveDab0 && (!exact.valid || dab0Partial) && dabCount > 0u) {
             exact.Reset();
-            const Sai2TipStepConfig cfg = MakeStepCfg(st, ext, isWatercolorTool, pressure, maxAlpha);
+            const ColorMixTipStepConfig cfg = MakeStepCfg(st, ext, isWatercolorTool, pressure, maxAlpha);
             exact.AdvanceFromSamplerDelta16(
                 fgR16, fgG16, fgB16,
                 dabSumA, dabSumR, dabSumG, dabSumB, dabCount,
-                mode, ResolveBlending01(st, paintAmt15), ResolveDilution01(st, ext, alphaAmt15), GetSai2Persistence01(st), 1.0f, cfg);
+                mode, ResolveBlending01(st, paintAmt15), ResolveDilution01(st, ext, alphaAmt15), GetColorMixPersistence01(st), 1.0f, cfg);
             dab0Partial = true;
         }
     }
 
     // Immediate Dab-0 underlay seeding when CSP skips Pass A (colorPickupOnly) before Dab 0
     // (e.g. Color Stretch == 0% or Amount of Paint == 100%). Runs ONCE on Row 0 of Dab 0 BEFORE
-    // painting a single pixel so Dab 0 immediately renders exact modulated 0x32300 paint color
+    // painting a single pixel so Dab 0 immediately renders exact modulated bristle-carry paint color
     // uniformly across every row & 256px tile — zero bright pure-FG circular start cap!
     void SeedDab0FromUnderlay(
         int32_t minX, int32_t maxX, int32_t minY, int32_t maxY,
         bool hasExactCenter, double cx, double cy, bool hasExactDiam, double diam,
         uint64_t sumA, uint64_t sumR, uint64_t sumG, uint64_t sumB, uint32_t cnt,
-        const Sai2BrushStateV2& st, const Sai2BrushStateExtV3& ext,
+        const ColorMixBrushStateV2& st, const ColorMixBrushStateExtV3& ext,
         bool isWatercolorTool, PaintMode mode,
         uint16_t fgR16, uint16_t fgG16, uint16_t fgB16,
         float pressure, float maxAlpha, uint32_t paintAmt15, uint32_t alphaAmt15) noexcept
@@ -5418,20 +5418,20 @@ struct CpuSai2ExactDabTracker {
     }
 };
 
-struct DabSai2StateCache {
+struct DabColorMixStateCache {
     void*               ctx = nullptr;
-    Sai2BrushStateV2    st{};
-    Sai2BrushStateExtV3 ext{};
+    ColorMixBrushStateV2    st{};
+    ColorMixBrushStateExtV3 ext{};
 };
 
-thread_local CpuSai2ExactDabTracker gCpuM2Tracker{};
-thread_local CpuSai2ExactDabTracker gCpuCircleM2Tracker{};
-thread_local DabSai2StateCache      gDabStateCache{};
+thread_local CpuColorMixExactDabTracker gCpuM2Tracker{};
+thread_local CpuColorMixExactDabTracker gCpuCircleM2Tracker{};
+thread_local DabColorMixStateCache      gDabStateCache{};
 
 // ============================================================================
-// SAI2 Contour Defocus Circle-Tip Hooks (SetStrokeConfig & FlatCircleSetHardness)
+// ColorMix Contour Defocus Circle-Tip Hooks (SetStrokeConfig & FlatCircleSetHardness)
 // ============================================================================
-void ApplySai2DefocusToMaskObj(void* maskObj, uint32_t defocusPct) noexcept {
+void ApplyColorMixDefocusToMaskObj(void* maskObj, uint32_t defocusPct) noexcept {
     if (!maskObj || defocusPct == 0u) return;
     int32_t dim = 0;
     int32_t mode = 0;
@@ -5441,12 +5441,12 @@ void ApplySai2DefocusToMaskObj(void* maskObj, uint32_t defocusPct) noexcept {
         if (mode == 0) {
             uint16_t* lut16 = SafeLoadOr<uint16_t*>(maskObj, 0x08u, nullptr);
             if (lut16 && NativeReadable(lut16, size_t(dim) * size_t(dim) * sizeof(uint16_t))) {
-                FillSai2SoftCircleLut16(lut16, dim, defocusPct);
+                FillColorMixSoftCircleLut16(lut16, dim, defocusPct);
             }
         } else {
             uint32_t* lut32 = SafeLoadOr<uint32_t*>(maskObj, 0x28u, nullptr);
             if (lut32 && NativeReadable(lut32, size_t(dim) * size_t(dim) * sizeof(uint32_t))) {
-                FillSai2SoftCircleLut32(lut32, dim, defocusPct);
+                FillColorMixSoftCircleLut32(lut32, dim, defocusPct);
             }
         }
     } __except (EXCEPTION_EXECUTE_HANDLER) {}
@@ -5464,7 +5464,7 @@ void HookSetStrokeConfig(
         return;
     }
     const uint32_t pct = (std::min)(100u, gActiveDefocusPct.load(std::memory_order_acquire));
-    const double synthH = EncodeSai2SyntheticHardness(pct);
+    const double synthH = EncodeColorMixSyntheticHardness(pct);
     void* maskObj = SafeLoadOr<void*>(ctx, 0x08u, nullptr);
     double prevH = -1.0;
     int32_t prevMode = -1;
@@ -5478,7 +5478,7 @@ void HookSetStrokeConfig(
         if (maskObj) {
             const int32_t curMode = SafeLoadOr<int32_t>(maskObj, 0x20u, 0);
             if (std::fabs(prevH - synthH) > 1e-8 || prevMode != curMode) {
-                ApplySai2DefocusToMaskObj(maskObj, pct);
+                ApplyColorMixDefocusToMaskObj(maskObj, pct);
             }
         }
     }
@@ -5492,7 +5492,7 @@ void HookFlatCircleSetHardness(void* ctx, double hardness, int32_t a3, int32_t a
         return;
     }
     const uint32_t pct = (std::min)(100u, gActiveDefocusPct.load(std::memory_order_acquire));
-    const double synthH = EncodeSai2SyntheticHardness(pct);
+    const double synthH = EncodeColorMixSyntheticHardness(pct);
     void* maskObj = SafeLoadOr<void*>(ctx, 0x08u, nullptr);
     double prevH = -1.0;
     int32_t prevMode = -1;
@@ -5506,7 +5506,7 @@ void HookFlatCircleSetHardness(void* ctx, double hardness, int32_t a3, int32_t a
         if (maskObj) {
             const int32_t curMode = SafeLoadOr<int32_t>(maskObj, 0x20u, 0);
             if (std::fabs(prevH - synthH) > 1e-8 || prevMode != curMode) {
-                ApplySai2DefocusToMaskObj(maskObj, pct);
+                ApplyColorMixDefocusToMaskObj(maskObj, pct);
             }
         }
     }
@@ -5549,17 +5549,17 @@ void HookBuildBrushProp(
                           gActiveDefocusEnabled.load(std::memory_order_acquire);
     const bool applyMat = defOn && gActiveDefocusApplyMat.load(std::memory_order_acquire);
     const bool isMatTip = gActiveIsMaterialTip.load(std::memory_order_acquire);
-    Sai2DefocusStateV1 ds{};
+    ColorMixDefocusStateV1 ds{};
     if (defOn)    ds.flags |= kDefocusFlagEnabled;
     if (applyMat) ds.flags |= kDefocusFlagApplyToMaterial;
     if (isMatTip) ds.flags |= kDefocusFlagIsMaterialTip;
     ds.defocusPct = defOn ? (std::min)(100u, gActiveDefocusPct.load(std::memory_order_acquire)) : 0u;
 
     const bool vividOrDeep = (gActiveMode.load(std::memory_order_acquire) != 0u);
-    Sai2DefocusStateV1 evalDs = vividOrDeep ? ds : Sai2DefocusStateV1{};
+    ColorMixDefocusStateV1 evalDs = vividOrDeep ? ds : ColorMixDefocusStateV1{};
     bool wantOverride = false;
     double newFrac = intervalFrac;
-    const double effSpD = ComputeSai2EffectiveStrokeSpacingD(
+    const double effSpD = ComputeColorMixEffectiveStrokeSpacingD(
         intervalType, intervalFrac, hardness01, evalDs, wantOverride, newFrac);
     if (effSpD > 1e-4 && effSpD <= 1.0) {
         uint32_t q15 = static_cast<uint32_t>(effSpD * 32768.0 + 0.5);
@@ -5637,11 +5637,11 @@ void HookPrepareWetMix(void* ctx) {
     }
     gCpuCircleM2Tracker.OnPrepareWetMix(ctx);
     gCpuM2Tracker.OnPrepareWetMix(ctx);
-    Sai2BrushStateV2 st{};
+    ColorMixBrushStateV2 st{};
     if (QueryBrushStateV2(&st) && st.paintMode != 0u) {
         gDabStateCache.ctx = ctx;
         gDabStateCache.st  = st;
-        gDabStateCache.ext = Sai2BrushStateExtV3{};
+        gDabStateCache.ext = ColorMixBrushStateExtV3{};
         QueryBrushStateV3(&gDabStateCache.ext);
     } else {
         gDabStateCache.ctx = nullptr;
@@ -5884,8 +5884,8 @@ void HookMixMode2(void* ctx, int32_t x0, int32_t x1, int32_t y) {
     void* alphaImg    = alphaReader ? SafeLoadOr<void*>(alphaReader, 8u, nullptr) : nullptr;
     void* colorImg    = colorReader ? SafeLoadOr<void*>(colorReader, 8u, nullptr) : nullptr;
     void* underlayImg = SafeLoadOr<void*>(underlayReader, 8u, nullptr);
-    Sai2BrushStateV2 st{};
-    Sai2BrushStateExtV3 ext{};
+    ColorMixBrushStateV2 st{};
+    ColorMixBrushStateExtV3 ext{};
     if (gDabStateCache.ctx == ctx && gDabStateCache.st.paintMode != 0u) {
         st  = gDabStateCache.st;
         ext = gDabStateCache.ext;
@@ -5942,7 +5942,7 @@ void HookMixMode2(void* ctx, int32_t x0, int32_t x1, int32_t y) {
         std::fabs(ctxCx - 0.5 * (double(x0) + double(x1 + 1))) <= 8192.0 &&
         std::fabs(ctxCy - double(y)) <= 8192.0;
 
-    // MixMode2 (0x0438 = 2 叠色) is our primary SAI2 Vivid/Deep Brush engine -> isWatercolorTool = false (sai2.exe 0x3b1=0)
+    // MixMode2 (0x0438 = 2 叠色) is our primary ColorMix Vivid/Deep Brush engine -> isWatercolorTool = false (bristle-carry model=0)
     gCpuM2Tracker.BeginRow(ctx, x0, x1, y, st, ext, /*isWatercolorTool=*/false,
                            gCpuWetStrokeSeq.load(std::memory_order_acquire), mode,
                            pureR16, pureG16, pureB16, livePress, maxAlpha, paintAmt15,
@@ -6008,7 +6008,7 @@ void HookMixMode2(void* ctx, int32_t x0, int32_t x1, int32_t y) {
         }
     }
 
-    // Bypass CSP Perceptual LMS (0x043f) and native sampA double-blend so pure SAI2 0x32300 bristle paint deposits cleanly!
+    // Bypass CSP Perceptual LMS (0x043f) and native sampA double-blend so pure ColorMix bristle-carry bristle paint deposits cleanly!
     const size_t offPercep = CtxOff(0x1f4);
     int32_t origPercep = 0;
     bool patchedPercep = false;
@@ -6038,7 +6038,7 @@ void HookMixMode2(void* ctx, int32_t x0, int32_t x1, int32_t y) {
 
     const uint16_t paintA15 = gCpuM2Tracker.exact.valid
         ? gCpuM2Tracker.DisplayA15()
-        : FloatToU15(std::pow(1.0f - CpuSai2ExactDabTracker::ResolveDilution01(st, ext, alphaAmt15), 1.6f));
+        : FloatToU15(std::pow(1.0f - CpuColorMixExactDabTracker::ResolveDilution01(st, ext, alphaAmt15), 1.6f));
     const size_t offTargetA = CtxOff(0x1e0);
     bool patchedTargetA = false;
     if (paintA15 < 32768u && targetA15 <= 32768u) {
@@ -6106,8 +6106,8 @@ void HookCircleRowDispatch(void* ctx, int32_t x0, int32_t x1, int32_t y, uint32_
         gOrigCircleRowDispatch(ctx, x0, x1, y, spanAlpha);
         return;
     }
-    Sai2BrushStateV2 st{};
-    Sai2BrushStateExtV3 ext{};
+    ColorMixBrushStateV2 st{};
+    ColorMixBrushStateExtV3 ext{};
     if (gDabStateCache.ctx == ctx && gDabStateCache.st.paintMode != 0u) {
         st  = gDabStateCache.st;
         ext = gDabStateCache.ext;
@@ -6229,7 +6229,7 @@ void HookCircleRowDispatch(void* ctx, int32_t x0, int32_t x1, int32_t y, uint32_
     const uint16_t paintB16 = gCpuCircleM2Tracker.exact.valid ? gCpuCircleM2Tracker.DisplayB16() : pureB16;
     const uint16_t paintA15 = gCpuCircleM2Tracker.exact.valid
         ? gCpuCircleM2Tracker.DisplayA15()
-        : FloatToU15(std::pow(1.0f - CpuSai2ExactDabTracker::ResolveDilution01(st, ext, alphaAmt15), 1.6f));
+        : FloatToU15(std::pow(1.0f - CpuColorMixExactDabTracker::ResolveDilution01(st, ext, alphaAmt15), 1.6f));
 
     const size_t offPreR = CtxOff(0x294);
     const size_t offPreG = CtxOff(0x298);
@@ -6299,7 +6299,7 @@ void HookMixMode3(void* ctx, int32_t x0, int32_t x1, int32_t y) {
     if (!gOrigMixMode3) return;
     // Vivid/Deep now live exclusively under 基色混合 (0x0438 -> native 2 = 叠色 / WetM2).
     // Never intercept native 混色 (MixMode3, 0x0438 == 0) — eliminates mode-switch & subtool-switch
-    // cross-contamination where in-flight WetM3 previews/strokes compounded SAI2 bristle state!
+    // cross-contamination where in-flight WetM3 previews/strokes compounded ColorMix bristle state!
     gOrigMixMode3(ctx, x0, x1, y);
 }
 
@@ -7564,11 +7564,11 @@ SetDabParamsTarget ResolveSetDabParamsDynamic(uintptr_t hostBase, uintptr_t mixM
     return out;
 }
 
-// Dynamic 1-of-1 resolver for SAI2 Contour Defocus ("轮廓散焦") native UI targets:
+// Dynamic 1-of-1 resolver for ColorMix Contour Defocus ("轮廓散焦") native UI targets:
 //   - GetIndicatorMap (5-stop indicator config map; read-only callers gated on 0xc34f -> zero .sut pollution)
 //   - ToolPropSliderOnChanged + SliderGetValue + SliderSetValue
 //   - ToolPropRowGetCheckBox (leading checkbox on 硬度 / 轮廓散焦 rows)
-//   - OnSliderRowContextMenu (native right-click toggle between Slider & 5-stop SAI2 Indicator)
+//   - OnSliderRowContextMenu (native right-click toggle between Slider & 5-stop ColorMix Indicator)
 // Anchored strictly to Profile v2 rvaGetPropDescMap / rvaToolPropPopupGetSelected / rvaToolPropRowGetCtrl (0 hardcoded RVAs).
 struct DefocusUiTargets {
     uintptr_t getPropDescMapWrapRva  = 0;
@@ -8134,7 +8134,7 @@ bool IsExtraCompositeEffectActive(const void* ep, bool isUdm) noexcept {
 }
 
 // ============================================================================
-// Lightweight CPU Solid Brush Exact 0x32300 Bristle Shadow Cache
+// Lightweight CPU Solid Brush Exact bristle-carry Bristle Shadow Cache
 // Active for ALL CPU-fallback, Pure-Alpha, Ribbon, and BrushOptimize=OFF strokes!
 // ============================================================================
 struct CpuSelfMixShadowCache {
@@ -8155,8 +8155,8 @@ struct CpuSelfMixShadowCache {
     uint32_t   lastEpoch     = 0;
     PaintMode  lastMode      = PaintMode::Normal;
     uint64_t   seq           = 0;
-    Sai2CadenceTracker    cadence{};
-    Sai2Exact0x32300State exact{};
+    ColorMixCadenceTracker    cadence{};
+    ColorMixBristleCarryState exact{};
     std::unordered_map<uint64_t, Tile> tiles;
 
     void ClearLocked() {
@@ -8221,11 +8221,11 @@ CpuSelfMixShadowCache gCpuShadowCache{};
 // ============================================================================
 // CPU Solid Brush StrokeToLayer Vivid/Deep Compositor (with Same-Stroke Self-Mix + NormTrans)
 // ============================================================================
-bool TryCpuSai2StrokeToLayerImpl(void* comp, const int32_t* rect) noexcept {
+bool TryCpuColorMixStrokeToLayerImpl(void* comp, const int32_t* rect) noexcept {
     if (!comp || !rect || !gAccessorMoveTo || !gStlColorROff) return false;
     if (!gEnabled.load(std::memory_order_acquire) || !gStoreNonEmpty.load(std::memory_order_acquire)) return false;
 
-    Sai2BrushStateV2 st{};
+    ColorMixBrushStateV2 st{};
     if (!QueryBrushStateV2(&st) || st.paintMode == 0u) return false;
     const PaintMode mode = SanitizePaintMode(st.paintMode);
 
@@ -8287,19 +8287,19 @@ bool TryCpuSai2StrokeToLayerImpl(void* comp, const int32_t* rect) noexcept {
     const float rectCy = 0.5f * float(ry0 + ry1);
     const float invHrx = rectEllipseGate ? (2.0f / float(rw)) : 0.0f;
     const float invHry = rectEllipseGate ? (2.0f / float(rh)) : 0.0f;
-    Sai2BrushStateExtV3 ext{};
+    ColorMixBrushStateExtV3 ext{};
     QueryBrushStateV3(&ext);
-    const float sai2Blending = GetSai2Blending01(st);
-    const float sai2Dilution = GetSai2Dilution01(ext);
-    const float sai2Persist  = GetSai2Persistence01(st);
-    const bool  sai2SoftCap  = ResolveSoftOpaqueCap(st, /*isWatercolorTool=*/false);
-    const bool  sai2PresOp   = (alphaWriteEnabled == 0u);
-    const bool  sai2KeepOp   = (st.flags & kStateFlagKeepOpacity) != 0u;
-    const bool  sai2WcD0     = (ext.extFlags & kExtFlagWcD0Fill) != 0u;
-    const float sai2MinPress = GetSai2MinPressure01(ext);
-    const bool  sai2PBlend   = (st.flags & kStateFlagPressureBlend) != 0u;
-    const bool  sai2PDilute  = (st.flags & kStateFlagPressureDilute) != 0u;
-    const float sai2Press    = Clamp01(float(opacity) * (1.0f / 32768.0f));
+    const float colorMixing = GetColorMixing01(st);
+    const float colorMixDilution = GetColorMixDilution01(ext);
+    const float colorMixPersist  = GetColorMixPersistence01(st);
+    const bool  colorMixSoftCap  = ResolveSoftOpaqueCap(st, /*isWatercolorTool=*/false);
+    const bool  colorMixPresOp   = (alphaWriteEnabled == 0u);
+    const bool  colorMixKeepOp   = (st.flags & kStateFlagKeepOpacity) != 0u;
+    const bool  colorMixWcD0     = (ext.extFlags & kExtFlagWcD0Fill) != 0u;
+    const float colorMixMinPress = GetColorMixMinPressure01(ext);
+    const bool  colorMixPBlend   = (st.flags & kStateFlagPressureBlend) != 0u;
+    const bool  colorMixPDilute  = (st.flags & kStateFlagPressureDilute) != 0u;
+    const float colorMixPress    = Clamp01(float(opacity) * (1.0f / 32768.0f));
     bool cpuCadenceDue = false;
     bool cpuCadenceReset = false;
     float cpuCadenceSteps = 1.0f;
@@ -8315,7 +8315,7 @@ bool TryCpuSai2StrokeToLayerImpl(void* comp, const int32_t* rect) noexcept {
         gCpuShadowCache.mutex.lock();
         gCpuShadowCache.SyncStrokeLocked(comp, baseReader, strokeAlphaReader, st.strokeResetEpoch, mode);
         const double diam = (std::max)(4.0, 0.5 * (double(rw) + double(rh)));
-        const double cadenceD = CpuSai2ExactDabTracker::ResolveCadenceD(ext, diam);
+        const double cadenceD = CpuColorMixExactDabTracker::ResolveCadenceD(ext, diam);
         cpuCadenceDue = gCpuShadowCache.cadence.CheckDab(
             static_cast<uint32_t>(mode), st.strokeResetEpoch,
             double(rectCx), double(rectCy), diam, cpuCadenceReset, cpuCadenceSteps, cadenceD);
@@ -8568,20 +8568,20 @@ bool TryCpuSai2StrokeToLayerImpl(void* comp, const int32_t* rect) noexcept {
                         uint8_t paintR = rawR, paintG = rawG, paintB = rawB;
                         PaintMode effCompositeMode = mode;
                         if (hasGpuTipColor) {
-                            // GPU already executed exact sai2.exe @ 0x32300 bristle mixing into tilePool.y!
+                            // GPU already executed exact bristle-carry model bristle mixing into tilePool.y!
                             effCompositeMode = PaintMode::Normal;
                             const uint8_t bA8 = static_cast<uint8_t>(baseBgra >> 24);
                             if (!gpuBaseKnown && bA8 != 0u) {
-                                ComputeSai2Dab0Color8(
+                                ComputeColorMixDab0Color8(
                                     paintR, paintG, paintB,
                                     static_cast<uint8_t>((baseBgra >> 16) & 0xFFu),
                                     static_cast<uint8_t>((baseBgra >> 8) & 0xFFu),
                                     static_cast<uint8_t>(baseBgra & 0xFFu),
-                                    bA8, mode, sai2Blending, paintR, paintG, paintB,
-                                    sai2SoftCap, sai2Dilution, 1.0f, sai2PresOp);
+                                    bA8, mode, colorMixing, paintR, paintG, paintB,
+                                    colorMixSoftCap, colorMixDilution, 1.0f, colorMixPresOp);
                             }
                         } else if (selfMixWanted && shadowTile && sa15 != 0u) {
-                            // CPU-only Solid Brush fallback: exact sai2.exe @ 0x32300 bristle carry!
+                            // CPU-only Solid Brush fallback: exact bristle-carry model bristle carry!
                             const size_t shIdx = shRowBase + dx;
                             const uint16_t prevA = shadowTile->prevAlpha[shIdx];
                             const uint32_t prevCol = shadowTile->colorBgr[shIdx];
@@ -8591,7 +8591,7 @@ bool TryCpuSai2StrokeToLayerImpl(void* comp, const int32_t* rect) noexcept {
                                 const float ey = (float(curY + int32_t(dy)) + 0.5f - rectCy) * invHry;
                                 inside = (ex * ex + ey * ey) <= 1.0f;
                             }
-                            // Sample pre-update over(shadow, base) into per-call 0x32300 footprint accumulator
+                            // Sample pre-update over(shadow, base) into per-call bristle-carry footprint accumulator
                             if (inside && (((curX + int32_t(dx)) & 1) == 0) && (((curY + int32_t(dy)) & 1) == 0)) {
                                 const float sAf = (float(prevA) * (1.0f / 32768.0f)) * (float(opacity) * (1.0f / 32768.0f));
                                 const float sRf = ((prevCol & 0x80000000u) != 0u ? float((prevCol >> 16) & 0xFFu) : float(rawR)) * (1.0f / 255.0f);
@@ -8606,16 +8606,16 @@ bool TryCpuSai2StrokeToLayerImpl(void* comp, const int32_t* rect) noexcept {
                                 float cR = sRf * sAf + bRf * bW;
                                 float cG = sGf * sAf + bGf * bW;
                                 float cB = sBf * sAf + bBf * bW;
-                                // Exact sai2.exe @ 0x207703 threshold replacement
+                                // Exact bristle-carry model threshold replacement
                                 float threshA = 1.0f / 128.0f;
                                 float subR = 0.0f, subG = 0.0f, subB = 0.0f, subA = 0.0f;
-                                if (sai2KeepOp && gCpuShadowCache.exact.hasPrev) {
+                                if (colorMixKeepOp && gCpuShadowCache.exact.hasPrev) {
                                     threshA = 0.75f * gCpuShadowCache.exact.prevAAvg;
                                     subR = gCpuShadowCache.exact.prevCPreR;
                                     subG = gCpuShadowCache.exact.prevCPreG;
                                     subB = gCpuShadowCache.exact.prevCPreB;
                                     subA = gCpuShadowCache.exact.prevAAvg;
-                                } else if (sai2WcD0 && gCpuShadowCache.exact.hasPrev && sai2Dilution <= 1e-4f) {
+                                } else if (colorMixWcD0 && gCpuShadowCache.exact.hasPrev && colorMixDilution <= 1e-4f) {
                                     subR = gCpuShadowCache.exact.prevOutR;
                                     subG = gCpuShadowCache.exact.prevOutG;
                                     subB = gCpuShadowCache.exact.prevOutB;
@@ -8639,14 +8639,14 @@ bool TryCpuSai2StrokeToLayerImpl(void* comp, const int32_t* rect) noexcept {
                                 tipOutA15 = gCpuShadowCache.exact.paintAlpha15;
                             } else {
                                 const uint8_t bA8 = static_cast<uint8_t>(baseBgra >> 24);
-                                ComputeSai2Dab0Color8(
+                                ComputeColorMixDab0Color8(
                                     cpuFgR, cpuFgG, cpuFgB,
                                     static_cast<uint8_t>((baseBgra >> 16) & 0xFFu),
                                     static_cast<uint8_t>((baseBgra >> 8) & 0xFFu),
                                     static_cast<uint8_t>(baseBgra & 0xFFu),
-                                    bA8, mode, sai2Blending, curTipR, curTipG, curTipB,
-                                    sai2SoftCap, sai2Dilution, 1.0f, sai2PresOp,
-                                    sai2Press, sai2MinPress, sai2PBlend, sai2PDilute, &tipOutA15);
+                                    bA8, mode, colorMixing, curTipR, curTipG, curTipB,
+                                    colorMixSoftCap, colorMixDilution, 1.0f, colorMixPresOp,
+                                    colorMixPress, colorMixMinPress, colorMixPBlend, colorMixPDilute, &tipOutA15);
                             }
                             // Preserve tip dual-color / RGBA offset relative to fg
                             const int32_t tR = (std::max)(0, (std::min)(255, int32_t(rawR) + int32_t(curTipR) - int32_t(cpuFgR)));
@@ -8666,9 +8666,9 @@ bool TryCpuSai2StrokeToLayerImpl(void* comp, const int32_t* rect) noexcept {
                                 } else if (inside && cpuCadenceDue) {
                                     w = 11468u; // ~0.35 smooth overlap blend per 0.125D cadence
                                 }
-                                paintR = static_cast<uint8_t>(MixChannelSai2U8(oR, static_cast<uint32_t>(tR), w));
-                                paintG = static_cast<uint8_t>(MixChannelSai2U8(oG, static_cast<uint32_t>(tG), w));
-                                paintB = static_cast<uint8_t>(MixChannelSai2U8(oB, static_cast<uint32_t>(tB), w));
+                                paintR = static_cast<uint8_t>(MixChannelColorMixU8(oR, static_cast<uint32_t>(tR), w));
+                                paintG = static_cast<uint8_t>(MixChannelColorMixU8(oG, static_cast<uint32_t>(tG), w));
+                                paintB = static_cast<uint8_t>(MixChannelColorMixU8(oB, static_cast<uint32_t>(tB), w));
                             }
                             shadowTile->prevAlpha[shIdx] = sa15;
                             shadowTile->colorBgr[shIdx]  = 0x80000000u | uint32_t(paintB) | (uint32_t(paintG) << 8) | (uint32_t(paintR) << 16);
@@ -8677,7 +8677,7 @@ bool TryCpuSai2StrokeToLayerImpl(void* comp, const int32_t* rect) noexcept {
                                 // Apply Dilution outA15 cleanly to stroke alpha
                                 const uint16_t dilSa15 = static_cast<uint16_t>((uint32_t(sa15) * tipOutA15 + 16384u) >> 15);
                                 const uint8_t mByte = mRow ? mRow[dx] : 255u;
-                                const uint32_t outPx = ComputeSai2StrokeToLayerPixel(
+                                const uint32_t outPx = ComputeColorMixStrokeToLayerPixel(
                                     dilSa15, baseBgra, paintR, paintG, paintB, effCompositeMode,
                                     static_cast<uint32_t>(opacity), alphaWriteEnabled,
                                     mRow != nullptr, mByte, dualActive, da15, dualMode);
@@ -8691,7 +8691,7 @@ bool TryCpuSai2StrokeToLayerImpl(void* comp, const int32_t* rect) noexcept {
                         }
 
                         const uint8_t mByte = mRow ? mRow[dx] : 255u;
-                        const uint32_t outPx = ComputeSai2StrokeToLayerPixel(
+                        const uint32_t outPx = ComputeColorMixStrokeToLayerPixel(
                             sa15, baseBgra, paintR, paintG, paintB, effCompositeMode,
                             static_cast<uint32_t>(opacity), alphaWriteEnabled,
                             mRow != nullptr, mByte, dualActive, da15, dualMode);
@@ -8713,24 +8713,24 @@ bool TryCpuSai2StrokeToLayerImpl(void* comp, const int32_t* rect) noexcept {
     if (useShadow) {
         if (ok && (cpuCadenceDue || !gCpuShadowCache.exact.valid) && cpuSampleCnt > 0u) {
             const float invC = 1.0f / float(cpuSampleCnt);
-            Sai2TipStepConfig cfg{};
-            cfg.softOpaqueCap    = sai2SoftCap;
-            cfg.pressure         = sai2Press;
-            cfg.minPressure      = sai2MinPress;
-            cfg.pressureBlend    = sai2PBlend;
-            cfg.pressureDilute   = sai2PDilute;
-            cfg.preserveOpacity  = sai2PresOp;
-            cfg.keepOpacity      = sai2KeepOp;
-            cfg.wcD0Fill         = sai2WcD0;
+            ColorMixTipStepConfig cfg{};
+            cfg.softOpaqueCap    = colorMixSoftCap;
+            cfg.pressure         = colorMixPress;
+            cfg.minPressure      = colorMixMinPress;
+            cfg.pressureBlend    = colorMixPBlend;
+            cfg.pressureDilute   = colorMixPDilute;
+            cfg.preserveOpacity  = colorMixPresOp;
+            cfg.keepOpacity      = colorMixKeepOp;
+            cfg.wcD0Fill         = colorMixWcD0;
             cfg.maxAlpha         = 1.0f;
-            cfg.useSai2BatchPers = true;
+            cfg.useColorMixBatchPers = true;
             gCpuShadowCache.exact.AdvanceFromAverage(
                 float(cpuFgR) * (1.0f / 255.0f), float(cpuFgG) * (1.0f / 255.0f), float(cpuFgB) * (1.0f / 255.0f),
                 static_cast<float>(cpuSumA * invC),
                 static_cast<float>(cpuSumPreR * invC),
                 static_cast<float>(cpuSumPreG * invC),
                 static_cast<float>(cpuSumPreB * invC),
-                mode, sai2Blending, sai2Dilution, sai2Persist, cpuCadenceSteps, cfg);
+                mode, colorMixing, colorMixDilution, colorMixPersist, cpuCadenceSteps, cfg);
         }
         gCpuShadowCache.mutex.unlock();
     }
@@ -8753,7 +8753,7 @@ bool PostApplyCpuNormTransImpl(void* comp, const int32_t* rect) noexcept {
     if (!comp || !rect || !gAccessorMoveTo || !gStlColorROff) return false;
     if (!gEnabled.load(std::memory_order_acquire) || !gNormTransNonEmpty.load(std::memory_order_acquire)) return false;
 
-    Sai2BrushStateV2 st{};
+    ColorMixBrushStateV2 st{};
     if (!QueryBrushStateV2(&st) || (st.flags & kStateFlagNormTrans) == 0u ||
         (st.flags & kStateFlagTransparentFg) != 0u) {
         return false;
@@ -8943,7 +8943,7 @@ bool PostApplyCpuNormTransImpl(void* comp, const int32_t* rect) noexcept {
                 if (!emptyStroke) {
                     const bool useUnmattedExact = (kind == NormTransBlendKind::UnmattedExact);
                     const bool useNonTs = ((st.flags & kStateFlagNormTransNonTs) != 0u) &&
-                                          IsSai2SpecialNonTsBlendMode(blendMode);
+                                          IsColorMixSpecialNonTsBlendMode(blendMode);
                     for (uint32_t dy = 0; dy < subH; ++dy) {
                         uint8_t* dstA = dAPtr + size_t(dy) * size_t(dAPitch);
                         uint8_t* dstC = dCPtr + size_t(dy) * size_t(dCPitch);
@@ -8995,7 +8995,7 @@ bool PostApplyCpuNormTransImpl(void* comp, const int32_t* rect) noexcept {
                                 // overwrites both NOOP modes and wrong-blank white-matted modes cleanly!).
                                 outPx = ComputePorterDuffNormTransPixel(0u, 0u, sR, sG, sB, a15);
                             } else if (useNonTs && baseC != nullptr) {
-                                // Exact SAI2 non-[TS] mode (applies srcA prior to clamping on the 8 special blend modes).
+                                // Exact ColorMix non-[TS] mode (applies srcA prior to clamping on the 8 special blend modes).
                                 outPx = ComputeNonTsNormTransPixel(
                                     blendMode,
                                     baseC[di + 2u], baseC[di + 1u], baseC[di + 0u], bA,
@@ -9052,7 +9052,7 @@ void HookStrokeToLayer(void* comp, const int32_t* rect) {
 // ============================================================================
 // Hook Installation Helpers
 // ============================================================================
-bool VerifyBindingGuards(unsigned char* hostBase, const CspProfileV2::Sai2BlendBinding& b) noexcept {
+bool VerifyBindingGuards(unsigned char* hostBase, const CspProfileV2::ColorMixBinding& b) noexcept {
     auto verifyGuard = [&](const CspProfileV2::GuardSpec& g) -> bool {
         if (!g.rva || g.len < 12) return false;
         unsigned char actual[64]{};
@@ -9162,7 +9162,7 @@ void Prepare(const wchar_t* iniPath, bool hostSupported) noexcept {
     gEnabled.store(hostSupported && gRequested.load(std::memory_order_acquire), std::memory_order_release);
 }
 
-bool InitializeHooks(unsigned char* hostBase, const CspProfileV2::Sai2BlendBinding* binding) noexcept {
+bool InitializeHooks(unsigned char* hostBase, const CspProfileV2::ColorMixBinding* binding) noexcept {
     if (gHooksInstalled.load(std::memory_order_acquire)) return true;
     if (!hostBase || !binding || !binding->present) {
         gSupported.store(false, std::memory_order_release);
@@ -9170,7 +9170,7 @@ bool InitializeHooks(unsigned char* hostBase, const CspProfileV2::Sai2BlendBindi
         return false;
     }
     if (!VerifyBindingGuards(hostBase, *binding)) {
-        CspIdleLog("Sai2Blend: Profile v2 guard verification failed; module degraded.");
+        CspIdleLog("ColorMix: Profile v2 guard verification failed; module degraded.");
         gSupported.store(false, std::memory_order_release);
         gEnabled.store(false, std::memory_order_release);
         return false;
@@ -9232,13 +9232,13 @@ bool InitializeHooks(unsigned char* hostBase, const CspProfileV2::Sai2BlendBindi
                                 reinterpret_cast<void*>(&HookToolPropPopupGetSelected), gOrigGetSelected);
     }
     if (!ok) {
-        CspIdleLog("Sai2Blend: failed to install UI dropdown hooks.");
+        CspIdleLog("ColorMix: failed to install UI dropdown hooks.");
         gSupported.store(false, std::memory_order_release);
         gEnabled.store(false, std::memory_order_release);
         return false;
     }
 
-    // 2. Install universal native CheckBox ("通常化透明像素") + SAI2 Contour Defocus ("轮廓散焦") UI hooks
+    // 2. Install universal native CheckBox ("通常化透明像素") + ColorMix Contour Defocus ("轮廓散焦") UI hooks
     bool cbUiOk = false;
     bool rowEn1Ok = false, rowEn2Ok = false, rowMapGetOk = false;
     bool effBtnOk = false, eyeUpdOk = false, eyeClickOk = false, rbPanelOk = false, catSliceOk = false, notifyLayoutOk = false;
@@ -9536,7 +9536,7 @@ bool InitializeHooks(unsigned char* hostBase, const CspProfileV2::Sai2BlendBindi
     gEnabled.store(gRequested.load(std::memory_order_acquire), std::memory_order_release);
 
     char msg[512]{};
-    sprintf_s(msg, "Sai2Blend v2: hooks ready (ui=1, alt=%d, c1Icon=%d, normTransCb=%d, rowEn=%d/%d, rowMapGet=%d, effBtn=%d, eye=%d/%d, rb=%d, catSlice=%d, pageSlices=%d, helpBox=%d, notify=%d, defocusUi=%d, wrap=%d, indMap=%d, sliderChg=%d, ctxMenu=%d, copyVis=%d, copyVal=%d, strokeCfg=%d, flatCircle=%d, spacing=%d, mixM2=%d, circleM2=%d, prepWet=%d, setDab=%d, mixM3=%d, stl=%d, linkSliders=%d, enabled=%d).",
+    sprintf_s(msg, "ColorMix v2: hooks ready (ui=1, alt=%d, c1Icon=%d, normTransCb=%d, rowEn=%d/%d, rowMapGet=%d, effBtn=%d, eye=%d/%d, rb=%d, catSlice=%d, pageSlices=%d, helpBox=%d, notify=%d, defocusUi=%d, wrap=%d, indMap=%d, sliderChg=%d, ctxMenu=%d, copyVis=%d, copyVal=%d, strokeCfg=%d, flatCircle=%d, spacing=%d, mixM2=%d, circleM2=%d, prepWet=%d, setDab=%d, mixM3=%d, stl=%d, linkSliders=%d, enabled=%d).",
               gOrigSetItemsAlt ? 1 : 0, c1IconOk ? 1 : 0, cbUiOk ? 1 : 0, rowEn1Ok ? 1 : 0, rowEn2Ok ? 1 : 0,
               rowMapGetOk ? 1 : 0, effBtnOk ? 1 : 0, eyeUpdOk ? 1 : 0, eyeClickOk ? 1 : 0, rbPanelOk ? 1 : 0, catSliceOk ? 1 : 0,
               pageSlicesOk ? 1 : 0, helpBoxOk ? 1 : 0, notifyLayoutOk ? 1 : 0,
@@ -9618,8 +9618,8 @@ bool SetEnabled(bool enabled) noexcept {
         }
         ActiveSubToolInfo info{};
         QueryActiveSubToolOnUiThread(info, true);
-        int32_t targetVal = info.hasNativeWaterColorType ? info.nativeWaterColorType : kSai2NativeWaterColorType;
-        if (enabled && (!info.hasNativeWaterColorType || info.nativeWaterColorType == kSai2NativeWaterColorType) &&
+        int32_t targetVal = info.hasNativeWaterColorType ? info.nativeWaterColorType : kColorMixNativeWaterColorType;
+        if (enabled && (!info.hasNativeWaterColorType || info.nativeWaterColorType == kColorMixNativeWaterColorType) &&
             info.storedMode != PaintMode::Normal) {
             targetVal = SynthValueFromPaintMode(info.storedMode);
         }
@@ -9659,13 +9659,13 @@ std::atomic<uint64_t> gCachedFgTick{0u};
 std::atomic<uint32_t> gCachedFgEpoch{0u};
 std::atomic<uint32_t> gCachedFgWord{0u}; // bits 0..23=BGR, bit24=hasFg, bit25=isTrans
 
-bool QueryBrushStateV2(Sai2BrushStateV2* out) noexcept {
-    if (!out || out->structSize < sizeof(Sai2BrushStateV2)) return false;
+bool QueryBrushStateV2(ColorMixBrushStateV2* out) noexcept {
+    if (!out || out->structSize < sizeof(ColorMixBrushStateV2)) return false;
     const bool enabled = gEnabled.load(std::memory_order_acquire);
     const bool anyStored = gStoreNonEmpty.load(std::memory_order_acquire) ||
                            gNormTransNonEmpty.load(std::memory_order_acquire);
     if (!enabled || !anyStored) {
-        *out = Sai2BrushStateV2{};
+        *out = ColorMixBrushStateV2{};
         out->strokeResetEpoch = gStrokeResetEpoch.load(std::memory_order_acquire);
         return true;
     }
@@ -9684,8 +9684,8 @@ bool QueryBrushStateV2(Sai2BrushStateV2* out) noexcept {
     const uint32_t epoch = gStrokeResetEpoch.load(std::memory_order_acquire);
     // Ultra-fast native path (e.g. native 叠色 without NormTrans): skip VhsvModule snapshot reads!
     if (mode == 0u && !normTrans) {
-        *out = Sai2BrushStateV2{};
-        out->structSize       = sizeof(Sai2BrushStateV2);
+        *out = ColorMixBrushStateV2{};
+        out->structSize       = sizeof(ColorMixBrushStateV2);
         out->strokeResetEpoch = epoch;
         return true;
     }
@@ -9726,7 +9726,7 @@ bool QueryBrushStateV2(Sai2BrushStateV2* out) noexcept {
     if (normTrans) flags |= kStateFlagNormTrans;
     flags |= gActiveParamFlags.load(std::memory_order_acquire);
 
-    out->structSize       = sizeof(Sai2BrushStateV2);
+    out->structSize       = sizeof(ColorMixBrushStateV2);
     out->paintMode        = mode;
     out->flags            = flags;
     out->fgColorBgr       = uint32_t(b) | (uint32_t(g) << 8) | (uint32_t(r) << 16);
@@ -9737,13 +9737,13 @@ bool QueryBrushStateV2(Sai2BrushStateV2* out) noexcept {
     return true;
 }
 
-bool QueryBrushStateV3(Sai2BrushStateExtV3* out) noexcept {
-    if (!out || out->structSize < sizeof(Sai2BrushStateExtV3)) return false;
-    *out = Sai2BrushStateExtV3{};
+bool QueryBrushStateV3(ColorMixBrushStateExtV3* out) noexcept {
+    if (!out || out->structSize < sizeof(ColorMixBrushStateExtV3)) return false;
+    *out = ColorMixBrushStateExtV3{};
     if (!gEnabled.load(std::memory_order_acquire)) {
         return true;
     }
-    out->structSize       = sizeof(Sai2BrushStateExtV3);
+    out->structSize       = sizeof(ColorMixBrushStateExtV3);
     out->version          = 3u;
     out->dilutionQ15      = gActiveDilutionQ15.load(std::memory_order_acquire);
     out->minPressureQ15   = gActiveMinPressQ15.load(std::memory_order_acquire);
@@ -9762,10 +9762,10 @@ bool QueryBrushStateV3(Sai2BrushStateExtV3* out) noexcept {
     return true;
 }
 
-bool QueryDefocusStateV1(Sai2DefocusStateV1* out) noexcept {
-    if (!out || out->structSize < sizeof(Sai2DefocusStateV1)) return false;
-    *out = Sai2DefocusStateV1{};
-    out->structSize = sizeof(Sai2DefocusStateV1);
+bool QueryDefocusStateV1(ColorMixDefocusStateV1* out) noexcept {
+    if (!out || out->structSize < sizeof(ColorMixDefocusStateV1)) return false;
+    *out = ColorMixDefocusStateV1{};
+    out->structSize = sizeof(ColorMixDefocusStateV1);
     out->version    = 1u;
     if (!gEnabled.load(std::memory_order_acquire)) {
         return true;
@@ -9788,7 +9788,7 @@ bool QueryDefocusStateV1(Sai2DefocusStateV1* out) noexcept {
     if (defOn)    flags |= kDefocusFlagEnabled;
     if (applyMat) flags |= kDefocusFlagApplyToMaterial;
     if (isMatTip) flags |= kDefocusFlagIsMaterialTip;
-    flags = PackSai2NativeSoftnessFlags(flags, hasHard, hardPct);
+    flags = PackColorMixNativeSoftnessFlags(flags, hasHard, hardPct);
     const uint32_t spQ15 = gActiveEffectiveSpacingQ15.load(std::memory_order_acquire);
     if (spQ15 > 0u && spQ15 <= 32768u) {
         flags = (flags & ~kDefocusSpacingQ15Mask) | ((spQ15 & 0xFFFFu) << kDefocusSpacingQ15Shift);
@@ -9802,8 +9802,8 @@ void SetBrushLabGpuActive(bool active) noexcept {
     gBrushLabGpuActive.store(active, std::memory_order_release);
 }
 
-bool TryCpuSai2StrokeToLayer(void* comp, const int32_t* rect) noexcept {
-    return TryCpuSai2StrokeToLayerImpl(comp, rect);
+bool TryCpuColorMixStrokeToLayer(void* comp, const int32_t* rect) noexcept {
+    return TryCpuColorMixStrokeToLayerImpl(comp, rect);
 }
 
 bool PostApplyCpuNormTrans(void* comp, const int32_t* rect) noexcept {
@@ -9817,43 +9817,43 @@ void NotifyStrokeEnd() noexcept {
     gCpuShadowCache.ClearLocked();
 }
 
-} // namespace Sai2BlendModule
+} // namespace ColorMixModule
 
 // ============================================================================
 // Cross-DLL ABI Exports for Channel A (CSP_BrushLab.dll) — Frozen CspPlusExports.h Contract
 // ============================================================================
 extern "C" {
 
-SAI2_C_EXPORT uint32_t CSPPlus_GetActiveSai2PaintMode(void) {
-    return Sai2BlendModule::GetActivePaintMode();
+COLOR_MIX_C_EXPORT uint32_t CSPPlus_GetActiveColorMixPaintMode(void) {
+    return ColorMixModule::GetActivePaintMode();
 }
 
-SAI2_C_EXPORT int32_t CSPPlus_QuerySai2BrushStateV2(Sai2BlendMath::Sai2BrushStateV2* out) {
-    return Sai2BlendModule::QueryBrushStateV2(out) ? 1 : 0;
+COLOR_MIX_C_EXPORT int32_t CSPPlus_QueryColorMixBrushStateV2(ColorMixMath::ColorMixBrushStateV2* out) {
+    return ColorMixModule::QueryBrushStateV2(out) ? 1 : 0;
 }
 
-SAI2_C_EXPORT int32_t CSPPlus_QuerySai2BrushStateV3(Sai2BlendMath::Sai2BrushStateExtV3* out) {
-    return Sai2BlendModule::QueryBrushStateV3(out) ? 1 : 0;
+COLOR_MIX_C_EXPORT int32_t CSPPlus_QueryColorMixBrushStateV3(ColorMixMath::ColorMixBrushStateExtV3* out) {
+    return ColorMixModule::QueryBrushStateV3(out) ? 1 : 0;
 }
 
-SAI2_C_EXPORT int32_t CSPPlus_QuerySai2DefocusStateV1(Sai2BlendMath::Sai2DefocusStateV1* out) {
-    return Sai2BlendModule::QueryDefocusStateV1(out) ? 1 : 0;
+COLOR_MIX_C_EXPORT int32_t CSPPlus_QueryColorMixDefocusStateV1(ColorMixMath::ColorMixDefocusStateV1* out) {
+    return ColorMixModule::QueryDefocusStateV1(out) ? 1 : 0;
 }
 
-SAI2_C_EXPORT void CSPPlus_SetBrushLabGpuActive(int32_t active) {
-    Sai2BlendModule::SetBrushLabGpuActive(active != 0);
+COLOR_MIX_C_EXPORT void CSPPlus_SetBrushLabGpuActive(int32_t active) {
+    ColorMixModule::SetBrushLabGpuActive(active != 0);
 }
 
-SAI2_C_EXPORT int32_t CSPPlus_TryCpuSai2StrokeToLayer(void* comp, const int32_t* rect) {
-    return Sai2BlendModule::TryCpuSai2StrokeToLayer(comp, rect) ? 1 : 0;
+COLOR_MIX_C_EXPORT int32_t CSPPlus_TryCpuColorMixStrokeToLayer(void* comp, const int32_t* rect) {
+    return ColorMixModule::TryCpuColorMixStrokeToLayer(comp, rect) ? 1 : 0;
 }
 
-SAI2_C_EXPORT int32_t CSPPlus_PostApplyCpuNormTrans(void* comp, const int32_t* rect) {
-    return Sai2BlendModule::PostApplyCpuNormTrans(comp, rect) ? 1 : 0;
+COLOR_MIX_C_EXPORT int32_t CSPPlus_PostApplyCpuNormTrans(void* comp, const int32_t* rect) {
+    return ColorMixModule::PostApplyCpuNormTrans(comp, rect) ? 1 : 0;
 }
 
-SAI2_C_EXPORT void CSPPlus_NotifySai2StrokeEnd(void) {
-    Sai2BlendModule::NotifyStrokeEnd();
+COLOR_MIX_C_EXPORT void CSPPlus_NotifyColorMixStrokeEnd(void) {
+    ColorMixModule::NotifyStrokeEnd();
 }
 
 } // extern "C"

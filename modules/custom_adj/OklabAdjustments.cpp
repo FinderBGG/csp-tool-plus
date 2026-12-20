@@ -637,6 +637,131 @@ UINT QueryWindowDpi(HWND hwnd) noexcept
     return (logY >= 48 && logY <= 480) ? static_cast<UINT>(logY) : 96u;
 }
 
+BOOL AdjustWindowRectForTargetDpi(RECT* rc, DWORD style, BOOL hasMenu, DWORD exStyle, UINT dpi) noexcept
+{
+    if (!rc) return FALSE;
+    using AdjustWindowRectExForDpiFn = BOOL(WINAPI*)(LPRECT, DWORD, BOOL, DWORD, UINT);
+    static const auto pAdjustForDpi = reinterpret_cast<AdjustWindowRectExForDpiFn>(
+        ::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "AdjustWindowRectExForDpi"));
+    const UINT safeDpi = (dpi >= 48u && dpi <= 480u) ? dpi : 96u;
+    if (pAdjustForDpi)
+        return pAdjustForDpi(rc, style, hasMenu, exStyle, safeDpi);
+    return ::AdjustWindowRectEx(rc, style, hasMenu, exStyle);
+}
+
+UINT QueryEffectiveNonClientDpi(HWND owner) noexcept
+{
+    // Determine actual thread DPI awareness to match OS non-client frame scaling
+    using GetThreadDpiCtxFn = HANDLE(WINAPI*)(void);
+    using GetAwarenessFn = int(WINAPI*)(HANDLE);
+    HMODULE u32 = ::GetModuleHandleW(L"user32.dll");
+    const auto pGetCtx = reinterpret_cast<GetThreadDpiCtxFn>(::GetProcAddress(u32, "GetThreadDpiAwarenessContext"));
+    const auto pGetAw = reinterpret_cast<GetAwarenessFn>(::GetProcAddress(u32, "GetAwarenessFromDpiAwarenessContext"));
+    if (pGetCtx && pGetAw)
+    {
+        const int mode = pGetAw(pGetCtx());
+        if (mode == 0) // DPI_AWARENESS_UNAWARE -> Windows always draws NC frame at 96 DPI
+            return 96u;
+    }
+    return QueryWindowDpi(owner);
+}
+
+void SyncWindowClientSizeExact(HWND hwnd, int reqClientW, int reqClientH, int maxWinW, int maxWinH) noexcept
+{
+    if (!hwnd || !::IsWindow(hwnd)) return;
+    RECT wr{}, cr{};
+    if (!::GetWindowRect(hwnd, &wr) || !::GetClientRect(hwnd, &cr)) return;
+    const int curWinW = static_cast<int>(wr.right - wr.left);
+    const int curWinH = static_cast<int>(wr.bottom - wr.top);
+    const int curCliW = static_cast<int>(cr.right - cr.left);
+    const int curCliH = static_cast<int>(cr.bottom - cr.top);
+    if (curCliW == reqClientW && curCliH == reqClientH)
+        return;
+    const int ncW = (std::max)(0, curWinW - curCliW);
+    const int ncH = (std::max)(0, curWinH - curCliH);
+    int targetWinW = reqClientW + ncW;
+    int targetWinH = reqClientH + ncH;
+    if (maxWinW > 0 && targetWinW > maxWinW) targetWinW = maxWinW;
+    if (maxWinH > 0 && targetWinH > maxWinH) targetWinH = maxWinH;
+    ::SetWindowPos(hwnd, nullptr, 0, 0, targetWinW, targetWinH,
+        SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+}
+
+int QuerySystemMetricForDpi(int index, UINT dpi) noexcept
+{
+    using GetSystemMetricsForDpiFn = int(WINAPI*)(int, UINT);
+    static const auto pGetMetricsForDpi = reinterpret_cast<GetSystemMetricsForDpiFn>(
+        ::GetProcAddress(::GetModuleHandleW(L"user32.dll"), "GetSystemMetricsForDpi"));
+    const UINT safeDpi = (dpi >= 48u && dpi <= 480u) ? dpi : 96u;
+    if (pGetMetricsForDpi)
+        return pGetMetricsForDpi(index, safeDpi);
+    return ::GetSystemMetrics(index);
+}
+
+RECT QueryWorkAreaForWindow(HWND owner) noexcept
+{
+    HMONITOR mon = (owner && ::IsWindow(owner))
+        ? ::MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST)
+        : ::MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi{};
+    mi.cbSize = sizeof(mi);
+    if (mon && ::GetMonitorInfoW(mon, &mi))
+        return mi.rcWork;
+    RECT wa{};
+    if (::SystemParametersInfoW(SPI_GETWORKAREA, 0, &wa, 0))
+        return wa;
+    return RECT{0, 0, ::GetSystemMetrics(SM_CXSCREEN), ::GetSystemMetrics(SM_CYSCREEN)};
+}
+
+void QueryThreadDpiAwarenessName(char* out, size_t cap) noexcept
+{
+    if (!out || cap == 0) return;
+    using GetThreadDpiCtxFn = HANDLE(WINAPI*)(void);
+    using GetAwarenessFn = int(WINAPI*)(HANDLE);
+    using AreDpiCtxEqualFn = BOOL(WINAPI*)(HANDLE, HANDLE);
+    HMODULE u32 = ::GetModuleHandleW(L"user32.dll");
+    const auto pGetCtx = reinterpret_cast<GetThreadDpiCtxFn>(::GetProcAddress(u32, "GetThreadDpiAwarenessContext"));
+    const auto pGetAw = reinterpret_cast<GetAwarenessFn>(::GetProcAddress(u32, "GetAwarenessFromDpiAwarenessContext"));
+    const auto pEq = reinterpret_cast<AreDpiCtxEqualFn>(::GetProcAddress(u32, "AreDpiAwarenessContextsEqual"));
+    const char* name = "Unknown";
+    if (pGetCtx)
+    {
+        HANDLE ctx = pGetCtx();
+        if (pEq && pEq(ctx, reinterpret_cast<HANDLE>(static_cast<INT_PTR>(-4))))
+            name = "PerMonitorAwareV2";
+        else if (pGetAw)
+        {
+            switch (pGetAw(ctx))
+            {
+            case 0: name = "Unaware"; break;
+            case 1: name = "SystemAware"; break;
+            case 2: name = "PerMonitorAware"; break;
+            default: name = "Unknown"; break;
+            }
+        }
+    }
+    std::snprintf(out, cap, "%s", name);
+}
+
+// Scoped thread-local override for WM_GETMINMAXINFO during CreateWindowExW (which fires
+// WM_GETMINMAXINFO before WM_NCCREATE). Used strictly for offscreen fixed-canvas DPI benchmarks
+// and simulated high-resolution monitor tests so a 1024x768 CI runner's SM_CYMAXTRACK never
+// distorts a simulated 1920x1080/4K test or fixed-canvas benchmark.
+thread_local SIZE gPendingMaxTrackFloor{0, 0};
+
+struct ScopedMaxTrackFloor
+{
+    SIZE prev{};
+    explicit ScopedMaxTrackFloor(int minMaxW, int minMaxH) noexcept : prev(gPendingMaxTrackFloor)
+    {
+        gPendingMaxTrackFloor = {minMaxW, minMaxH};
+    }
+    ~ScopedMaxTrackFloor() noexcept
+    {
+        gPendingMaxTrackFloor = prev;
+    }
+};
+
 void ApplyDarkTitleBar(HWND hwnd, bool isDark) noexcept
 {
     if (!hwnd) return;
@@ -1361,26 +1486,93 @@ public:
     bool Accepted() const noexcept { return accepted_; }
     const CurveState& Result() const noexcept { return controller_.state; }
     HWND GetHwnd() const noexcept { return hwnd_; }
+    const OklabNativeUi::CurvesDialogLayout& Layout() const noexcept { return layout_; }
+    int MaxScrollX() const noexcept { return maxScrollX_; }
+    int MaxScrollY() const noexcept { return maxScrollY_; }
+    bool HScrollEnabled() const noexcept { return maxScrollX_ > 0; }
+    bool ScrollEnabled() const noexcept { return maxScrollY_ > 0; }
+    HWND ResetHwnd() const noexcept { return btnReset_; }
+    HWND CancelHwnd() const noexcept { return btnCancel_; }
+    HWND ApplyHwnd() const noexcept { return btnApply_; }
     void SetInitialChannelAndSelection(size_t ch, size_t sel) noexcept
     {
         controller_.activeChannel = (ch < kChannelCount) ? ch : 0u;
         controller_.selectedIndex = sel;
     }
 
-    bool Create(HWND owner, UINT forceDpi = 0, bool offscreen = false)
+    bool Create(HWND owner, UINT forceDpi = 0, bool offscreen = false,
+        bool fixedCanvas = false, const RECT* workAreaOverride = nullptr)
     {
         RegisterClassesOnce();
         theme_ = CspPlus::CspPlusHost::GetNativeThemeColors();
         lang_ = CspPlus::CspPlusHost::GetHostLanguage();
         dpi_ = forceDpi ? forceDpi : QueryWindowDpi(owner);
-        layout_ = OklabNativeUi::ComputeCurvesDialogLayout(dpi_);
+        fixedCanvas_ = fixedCanvas;
+        scrollX_ = 0;
+        maxScrollX_ = 0;
+        scrollY_ = 0;
+        maxScrollY_ = 0;
+        hasWorkAreaOverride_ = (workAreaOverride != nullptr);
+        if (workAreaOverride)
+            workAreaOverride_ = *workAreaOverride;
 
-        const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
-        const DWORD exStyle = WS_EX_DLGMODALFRAME | (offscreen ? (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) : 0u);
-        RECT winRc{0, 0, layout_.clientWidth, layout_.clientHeight};
-        ::AdjustWindowRectEx(&winRc, style, FALSE, exStyle);
-        const int winW = winRc.right - winRc.left;
-        const int winH = winRc.bottom - winRc.top;
+        const DWORD style = fixedCanvas
+            ? (WS_POPUP | WS_CLIPCHILDREN)
+            : (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN);
+        const DWORD exStyle = (fixedCanvas ? 0u : WS_EX_DLGMODALFRAME) |
+            (offscreen ? (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) : 0u);
+
+        RECT workArea = workAreaOverride ? *workAreaOverride : QueryWorkAreaForWindow(owner);
+        const int workW = (std::max)(160, static_cast<int>(workArea.right - workArea.left));
+        const int workH = (std::max)(160, static_cast<int>(workArea.bottom - workArea.top));
+
+        const UINT ncDpi = QueryEffectiveNonClientDpi(owner);
+        int maxClientW = 0;
+        int maxClientH = 0;
+        int ncW = 0;
+        int ncH = 0;
+        if (!fixedCanvas)
+        {
+            RECT probeRc{0, 0, 200, 200};
+            AdjustWindowRectForTargetDpi(&probeRc, style, FALSE, exStyle, ncDpi);
+            ncW = static_cast<int>((probeRc.right - probeRc.left) - 200);
+            ncH = static_cast<int>((probeRc.bottom - probeRc.top) - 200);
+            maxClientW = (std::max)(120, workW - ncW);
+            maxClientH = (std::max)(120, workH - ncH);
+        }
+
+        layout_ = OklabNativeUi::ComputeCurvesDialogLayout(dpi_, maxClientW, maxClientH);
+        DWORD createStyle = style;
+        int reqClientW = layout_.viewportWidth > 0 ? layout_.viewportWidth : layout_.clientWidth;
+        int reqClientH = layout_.viewportHeight > 0 ? layout_.viewportHeight : layout_.clientHeight;
+        int initWinClientW = reqClientW;
+        int initWinClientH = reqClientH;
+        if (!fixedCanvas)
+        {
+            if (layout_.vScrollRequired)
+            {
+                createStyle |= WS_VSCROLL;
+                const int vScrollW = QuerySystemMetricForDpi(SM_CXVSCROLL, ncDpi);
+                initWinClientW = (std::min)(maxClientW, reqClientW + vScrollW);
+                reqClientH = (std::min)(maxClientH, reqClientH);
+                initWinClientH = reqClientH;
+            }
+            if (layout_.hScrollRequired)
+            {
+                createStyle |= WS_HSCROLL;
+                const int hScrollH = QuerySystemMetricForDpi(SM_CYHSCROLL, ncDpi);
+                initWinClientH = (std::min)(maxClientH, initWinClientH + hScrollH);
+                reqClientW = (std::min)(maxClientW, reqClientW);
+                initWinClientW = (std::min)(maxClientW, initWinClientW);
+            }
+        }
+
+        RECT winRc{0, 0, initWinClientW, initWinClientH};
+        AdjustWindowRectForTargetDpi(&winRc, createStyle, FALSE, exStyle, ncDpi);
+        const int winW = fixedCanvas ? static_cast<int>(winRc.right - winRc.left)
+                                     : (std::min)(workW, static_cast<int>(winRc.right - winRc.left));
+        const int winH = fixedCanvas ? static_cast<int>(winRc.bottom - winRc.top)
+                                     : (std::min)(workH, static_cast<int>(winRc.bottom - winRc.top));
 
         int posX = offscreen ? -32000 : CW_USEDEFAULT;
         int posY = offscreen ? -32000 : CW_USEDEFAULT;
@@ -1394,18 +1586,42 @@ public:
             }
             else
             {
-                posX = (::GetSystemMetrics(SM_CXSCREEN) - winW) / 2;
-                posY = (::GetSystemMetrics(SM_CYSCREEN) - winH) / 2;
+                posX = workArea.left + (workW - winW) / 2;
+                posY = workArea.top + (workH - winH) / 2;
             }
+            posX = (std::clamp)(posX, static_cast<int>(workArea.left), (std::max)(static_cast<int>(workArea.left), static_cast<int>(workArea.right) - winW));
+            posY = (std::clamp)(posY, static_cast<int>(workArea.top), (std::max)(static_cast<int>(workArea.top), static_cast<int>(workArea.bottom) - winH));
         }
 
+        // Lift WM_GETMINMAXINFO floor ONLY for fixed-canvas DPI benchmarks or simulated
+        // monitors larger than the current headless runner's desktop.
+        int trackFloorW = 0;
+        int trackFloorH = 0;
+        if (fixedCanvas)
+        {
+            trackFloorW = winW + 32;
+            trackFloorH = winH + 32;
+        }
+        else if (workAreaOverride)
+        {
+            if (workW > ::GetSystemMetrics(SM_CXMAXTRACK)) trackFloorW = workW + 32;
+            if (workH > ::GetSystemMetrics(SM_CYMAXTRACK)) trackFloorH = workH + 32;
+        }
+        maxTrackFloor_ = {trackFloorW, trackFloorH};
+        ScopedMaxTrackFloor scopedFloor(trackFloorW, trackFloorH);
+
         const std::wstring title = LangStr(L"STRID_OKCURVES_TITLE", L"OKLab / OKLCH Curves");
-        hwnd_ = ::CreateWindowExW(exStyle, kCurvesDlgClass, title.c_str(), style,
+        hwnd_ = ::CreateWindowExW(exStyle, kCurvesDlgClass, title.c_str(), createStyle,
             posX, posY, winW, winH, offscreen ? nullptr : owner, nullptr, ::GetModuleHandleW(nullptr), this);
         if (!hwnd_)
             return false;
 
-        ApplyDarkTitleBar(hwnd_, theme_.isDark);
+        if (!fixedCanvas)
+        {
+            ApplyDarkTitleBar(hwnd_, theme_.isDark);
+            SyncWindowClientSizeExact(hwnd_, reqClientW, reqClientH, workW, workH);
+        }
+        UpdateScrollBarsForClientHeight();
         return true;
     }
 
@@ -1523,7 +1739,7 @@ private:
 
         canvasHost_.controller = &controller_;
         canvasHost_.theme = theme_;
-        canvasHost_.dpi = dpi_;
+        canvasHost_.dpi = layout_.effectiveDpi;
         canvasHost_.getHist = [this](size_t ch) {
             return overrideHist_.has_value() ? *overrideHist_ : gHistogram.Normalized(ch);
         };
@@ -1555,7 +1771,7 @@ private:
         if (chkPreview_)
         {
             ::SendMessageW(chkPreview_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), FALSE);
-            chkPreviewCtx_ = AttachDarkCheckbox(chkPreview_, theme_, dpi_, font_);
+            chkPreviewCtx_ = AttachDarkCheckbox(chkPreview_, theme_, layout_.effectiveDpi, font_);
             CustomAdjustmentLayer::BindPreviewCheckbox(chkPreview_, preview_.setEnabled);
         }
 
@@ -1574,22 +1790,15 @@ private:
             ::SetTimer(hwnd_, kCurvesHistTimerId, 120, nullptr);
     }
 
-    void ApplyDpiLayout(UINT newDpi, const RECT* suggestedWinRect)
+    void RepositionAllChildren(bool updateFonts) noexcept
     {
-        dpi_ = newDpi;
-        layout_ = OklabNativeUi::ComputeCurvesDialogLayout(dpi_);
-        RecreateGdiResources();
-        canvasHost_.dpi = dpi_;
-        if (chkPreviewCtx_)
-        {
-            chkPreviewCtx_->dpi = dpi_;
-            chkPreviewCtx_->font = font_;
-        }
-
-        auto moveCtrl = [](HWND h, const RECT& r, HFONT f) {
+        const int dx = -scrollX_;
+        const int dy = -scrollY_;
+        auto moveCtrl = [dx, dy, updateFonts](HWND h, const RECT& r, HFONT f) {
             if (!h) return;
-            if (f) ::SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(f), FALSE);
-            ::MoveWindow(h, r.left, r.top, r.right - r.left, r.bottom - r.top, TRUE);
+            if (updateFonts && f)
+                ::SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(f), FALSE);
+            ::MoveWindow(h, r.left + dx, r.top + dy, r.right - r.left, r.bottom - r.top, TRUE);
         };
         moveCtrl(lblChannel_, layout_.lblChannel, font_);
         for (size_t c = 0; c < kChannelCount; ++c)
@@ -1605,15 +1814,157 @@ private:
         moveCtrl(btnReset_, layout_.btnReset, font_);
         moveCtrl(btnCancel_, layout_.btnCancel, font_);
         moveCtrl(btnApply_, layout_.btnApply, font_);
+    }
 
-        const DWORD style = static_cast<DWORD>(::GetWindowLongPtrW(hwnd_, GWL_STYLE));
+    void UpdateScrollBarsForClientHeight() noexcept
+    {
+        if (!hwnd_ || !::IsWindow(hwnd_))
+            return;
+        RECT cli{};
+        if (!::GetClientRect(hwnd_, &cli))
+            return;
+        const int actualW = static_cast<int>(cli.right - cli.left);
+        const int actualH = static_cast<int>(cli.bottom - cli.top);
+        const int contentW = layout_.clientWidth;
+        const int contentH = layout_.clientHeight;
+        const int newMaxScrollX = (contentW > actualW && actualW > 0) ? (contentW - actualW) : 0;
+        const int newMaxScrollY = (contentH > actualH && actualH > 0) ? (contentH - actualH) : 0;
+        const int clampedX = (std::clamp)(scrollX_, 0, newMaxScrollX);
+        const int clampedY = (std::clamp)(scrollY_, 0, newMaxScrollY);
+        const bool scrollChanged = (clampedX != scrollX_) || (clampedY != scrollY_);
+        maxScrollX_ = newMaxScrollX;
+        maxScrollY_ = newMaxScrollY;
+        scrollX_ = clampedX;
+        scrollY_ = clampedY;
+
+        if (maxScrollX_ > 0)
+        {
+            const LONG_PTR st = ::GetWindowLongPtrW(hwnd_, GWL_STYLE);
+            if ((st & WS_HSCROLL) == 0)
+                ::SetWindowLongPtrW(hwnd_, GWL_STYLE, st | WS_HSCROLL);
+            SCROLLINFO si{};
+            si.cbSize = sizeof(si);
+            si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+            si.nMin = 0;
+            si.nMax = (std::max)(0, contentW - 1);
+            si.nPage = static_cast<UINT>(actualW);
+            si.nPos = scrollX_;
+            ::ShowScrollBar(hwnd_, SB_HORZ, TRUE);
+            ::SetScrollInfo(hwnd_, SB_HORZ, &si, TRUE);
+        }
+        else
+        {
+            ::ShowScrollBar(hwnd_, SB_HORZ, FALSE);
+        }
+
+        if (maxScrollY_ > 0)
+        {
+            const LONG_PTR st = ::GetWindowLongPtrW(hwnd_, GWL_STYLE);
+            if ((st & WS_VSCROLL) == 0)
+                ::SetWindowLongPtrW(hwnd_, GWL_STYLE, st | WS_VSCROLL);
+            SCROLLINFO si{};
+            si.cbSize = sizeof(si);
+            si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+            si.nMin = 0;
+            si.nMax = (std::max)(0, contentH - 1);
+            si.nPage = static_cast<UINT>(actualH);
+            si.nPos = scrollY_;
+            ::ShowScrollBar(hwnd_, SB_VERT, TRUE);
+            ::SetScrollInfo(hwnd_, SB_VERT, &si, TRUE);
+        }
+        else
+        {
+            ::ShowScrollBar(hwnd_, SB_VERT, FALSE);
+        }
+        if (scrollChanged)
+            RepositionAllChildren(false);
+    }
+
+    void ScrollToX(int newX) noexcept
+    {
+        const int clamped = (std::clamp)(newX, 0, maxScrollX_);
+        if (clamped == scrollX_)
+            return;
+        scrollX_ = clamped;
+        if (hwnd_ && maxScrollX_ > 0)
+        {
+            SCROLLINFO si{};
+            si.cbSize = sizeof(si);
+            si.fMask = SIF_POS;
+            si.nPos = scrollX_;
+            ::SetScrollInfo(hwnd_, SB_HORZ, &si, TRUE);
+        }
+        RepositionAllChildren(false);
+        if (hwnd_)
+            ::InvalidateRect(hwnd_, nullptr, TRUE);
+    }
+
+    void ScrollToY(int newY) noexcept
+    {
+        const int clamped = (std::clamp)(newY, 0, maxScrollY_);
+        if (clamped == scrollY_)
+            return;
+        scrollY_ = clamped;
+        if (hwnd_ && maxScrollY_ > 0)
+        {
+            SCROLLINFO si{};
+            si.cbSize = sizeof(si);
+            si.fMask = SIF_POS;
+            si.nPos = scrollY_;
+            ::SetScrollInfo(hwnd_, SB_VERT, &si, TRUE);
+        }
+        RepositionAllChildren(false);
+        if (hwnd_)
+            ::InvalidateRect(hwnd_, nullptr, TRUE);
+    }
+
+    void ApplyDpiLayout(UINT newDpi, const RECT* suggestedWinRect)
+    {
+        dpi_ = newDpi;
+        const DWORD style = static_cast<DWORD>(::GetWindowLongPtrW(hwnd_, GWL_STYLE))
+            & ~static_cast<DWORD>(WS_VSCROLL | WS_HSCROLL);
         const DWORD exStyle = static_cast<DWORD>(::GetWindowLongPtrW(hwnd_, GWL_EXSTYLE));
-        RECT winRc{0, 0, layout_.clientWidth, layout_.clientHeight};
-        ::AdjustWindowRectEx(&winRc, style, FALSE, exStyle);
+        RECT workArea = hasWorkAreaOverride_ ? workAreaOverride_ : QueryWorkAreaForWindow(hwnd_);
+        const int workW = (std::max)(160, static_cast<int>(workArea.right - workArea.left));
+        const int workH = (std::max)(160, static_cast<int>(workArea.bottom - workArea.top));
+
+        const UINT ncDpi = QueryEffectiveNonClientDpi(hwnd_);
+        int maxClientW = 0;
+        int maxClientH = 0;
+        if (!fixedCanvas_)
+        {
+            RECT probeRc{0, 0, 200, 200};
+            AdjustWindowRectForTargetDpi(&probeRc, style, FALSE, exStyle, ncDpi);
+            maxClientW = (std::max)(120, workW - static_cast<int>((probeRc.right - probeRc.left) - 200));
+            maxClientH = (std::max)(120, workH - static_cast<int>((probeRc.bottom - probeRc.top) - 200));
+        }
+
+        layout_ = OklabNativeUi::ComputeCurvesDialogLayout(dpi_, maxClientW, maxClientH);
+        scrollX_ = 0;
+        scrollY_ = 0;
+        RecreateGdiResources();
+        canvasHost_.dpi = layout_.effectiveDpi;
+        if (chkPreviewCtx_)
+        {
+            chkPreviewCtx_->dpi = layout_.effectiveDpi;
+            chkPreviewCtx_->font = font_;
+        }
+
+        RepositionAllChildren(true);
+
+        const int reqClientW = layout_.viewportWidth > 0 ? layout_.viewportWidth : layout_.clientWidth;
+        const int reqClientH = layout_.viewportHeight > 0 ? layout_.viewportHeight : layout_.clientHeight;
+        RECT winRc{0, 0, reqClientW, reqClientH};
+        AdjustWindowRectForTargetDpi(&winRc, style, FALSE, exStyle, ncDpi);
+        const int winW = fixedCanvas_ ? static_cast<int>(winRc.right - winRc.left)
+                                      : (std::min)(workW, static_cast<int>(winRc.right - winRc.left));
+        const int winH = fixedCanvas_ ? static_cast<int>(winRc.bottom - winRc.top)
+                                      : (std::min)(workH, static_cast<int>(winRc.bottom - winRc.top));
         const int x = suggestedWinRect ? suggestedWinRect->left : 0;
         const int y = suggestedWinRect ? suggestedWinRect->top : 0;
         const UINT swpFlags = SWP_NOZORDER | SWP_NOACTIVATE | (suggestedWinRect ? 0u : SWP_NOMOVE);
-        ::SetWindowPos(hwnd_, nullptr, x, y, winRc.right - winRc.left, winRc.bottom - winRc.top, swpFlags);
+        ::SetWindowPos(hwnd_, nullptr, x, y, winW, winH, swpFlags);
+        UpdateScrollBarsForClientHeight();
         ::InvalidateRect(hwnd_, nullptr, TRUE);
     }
 
@@ -1752,12 +2103,105 @@ private:
             {
                 if (auto* st = FindButtonState(static_cast<int>(dis->CtlID)))
                 {
-                    DrawDarkButton(*dis, *st, theme_, dpi_, font_);
+                    DrawDarkButton(*dis, *st, theme_, layout_.effectiveDpi, font_);
                     return TRUE;
                 }
             }
             return FALSE;
         }
+        case WM_SIZE:
+            UpdateScrollBarsForClientHeight();
+            return 0;
+        case WM_HSCROLL:
+        {
+            if (maxScrollX_ <= 0)
+                return 0;
+            RECT cli{};
+            ::GetClientRect(hwnd, &cli);
+            const int page = (std::max)(24, static_cast<int>(cli.right - cli.left));
+            const int line = (std::max)(16, OklabNativeUi::ScaleDpi(24, layout_.effectiveDpi));
+            int nextX = scrollX_;
+            switch (LOWORD(wp))
+            {
+            case SB_LINELEFT:    nextX -= line; break;
+            case SB_LINERIGHT:   nextX += line; break;
+            case SB_PAGELEFT:    nextX -= page; break;
+            case SB_PAGERIGHT:   nextX += page; break;
+            case SB_LEFT:        nextX = 0; break;
+            case SB_RIGHT:       nextX = maxScrollX_; break;
+            case SB_THUMBTRACK:
+            case SB_THUMBPOSITION:
+            {
+                SCROLLINFO si{};
+                si.cbSize = sizeof(si);
+                si.fMask = SIF_TRACKPOS;
+                if (::GetScrollInfo(hwnd, SB_HORZ, &si))
+                    nextX = si.nTrackPos;
+                break;
+            }
+            default:
+                break;
+            }
+            ScrollToX(nextX);
+            return 0;
+        }
+        case WM_VSCROLL:
+        {
+            if (maxScrollY_ <= 0)
+                return 0;
+            RECT cli{};
+            ::GetClientRect(hwnd, &cli);
+            const int page = (std::max)(24, static_cast<int>(cli.bottom - cli.top));
+            const int line = (std::max)(16, OklabNativeUi::ScaleDpi(24, layout_.effectiveDpi));
+            int nextY = scrollY_;
+            switch (LOWORD(wp))
+            {
+            case SB_LINEUP:      nextY -= line; break;
+            case SB_LINEDOWN:    nextY += line; break;
+            case SB_PAGEUP:      nextY -= page; break;
+            case SB_PAGEDOWN:    nextY += page; break;
+            case SB_TOP:         nextY = 0; break;
+            case SB_BOTTOM:      nextY = maxScrollY_; break;
+            case SB_THUMBTRACK:
+            case SB_THUMBPOSITION:
+            {
+                SCROLLINFO si{};
+                si.cbSize = sizeof(si);
+                si.fMask = SIF_TRACKPOS;
+                if (::GetScrollInfo(hwnd, SB_VERT, &si))
+                    nextY = si.nTrackPos;
+                break;
+            }
+            default:
+                break;
+            }
+            ScrollToY(nextY);
+            return 0;
+        }
+        case WM_MOUSEWHEEL:
+        {
+            if (maxScrollY_ > 0)
+            {
+                const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+                const int step = (std::max)(24, OklabNativeUi::ScaleDpi(36, layout_.effectiveDpi));
+                ScrollToY(scrollY_ - (delta / WHEEL_DELTA) * step);
+                return 0;
+            }
+            break;
+        }
+#ifdef WM_MOUSEHWHEEL
+        case WM_MOUSEHWHEEL:
+        {
+            if (maxScrollX_ > 0)
+            {
+                const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+                const int step = (std::max)(24, OklabNativeUi::ScaleDpi(36, layout_.effectiveDpi));
+                ScrollToX(scrollX_ + (delta / WHEEL_DELTA) * step);
+                return 0;
+            }
+            break;
+        }
+#endif
         case WM_COMMAND:
         {
             const int id = LOWORD(wp);
@@ -1836,6 +2280,21 @@ private:
 
     static LRESULT CALLBACK DialogWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
+        if (msg == WM_GETMINMAXINFO)
+        {
+            const LRESULT defRes = ::DefWindowProcW(hwnd, msg, wp, lp);
+            auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
+            if (mmi)
+            {
+                auto* self = reinterpret_cast<NativeCurvesDialog*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+                const SIZE floorSz = self ? self->maxTrackFloor_ : gPendingMaxTrackFloor;
+                if (floorSz.cx > 0 && mmi->ptMaxTrackSize.x < floorSz.cx)
+                    mmi->ptMaxTrackSize.x = floorSz.cx;
+                if (floorSz.cy > 0 && mmi->ptMaxTrackSize.y < floorSz.cy)
+                    mmi->ptMaxTrackSize.y = floorSz.cy;
+            }
+            return defRes;
+        }
         NativeCurvesDialog* self = nullptr;
         if (msg == WM_NCCREATE)
         {
@@ -1857,6 +2316,14 @@ private:
     LANGID lang_ = 0x0409;
     UINT dpi_ = 96;
     OklabNativeUi::CurvesDialogLayout layout_{};
+    bool fixedCanvas_ = false;
+    bool hasWorkAreaOverride_ = false;
+    RECT workAreaOverride_{};
+    SIZE maxTrackFloor_{0, 0};
+    int scrollX_ = 0;
+    int maxScrollX_ = 0;
+    int scrollY_ = 0;
+    int maxScrollY_ = 0;
     bool accepted_ = false;
     bool syncing_ = false;
     int histTicks_ = 0;
@@ -2095,25 +2562,88 @@ public:
     bool Accepted() const noexcept { return accepted_; }
     const HueSatState& Result() const noexcept { return state_; }
     HWND GetHwnd() const noexcept { return hwnd_; }
+    const OklabNativeUi::HueSatDialogLayout& Layout() const noexcept { return layout_; }
+    int MaxScrollX() const noexcept { return maxScrollX_; }
+    int MaxScrollY() const noexcept { return maxScrollY_; }
+    bool HScrollEnabled() const noexcept { return maxScrollX_ > 0; }
+    bool ScrollEnabled() const noexcept { return maxScrollY_ > 0; }
+    HWND ResetHwnd() const noexcept { return btnReset_; }
+    HWND CancelHwnd() const noexcept { return btnCancel_; }
+    HWND ApplyHwnd() const noexcept { return btnApply_; }
     void SetInitialBand(size_t band) noexcept
     {
         activeBand_ = (band < kBandCount) ? band : 0u;
     }
 
-    bool Create(HWND owner, UINT forceDpi = 0, bool offscreen = false)
+    bool Create(HWND owner, UINT forceDpi = 0, bool offscreen = false,
+        bool fixedCanvas = false, const RECT* workAreaOverride = nullptr)
     {
         RegisterClassesOnce();
         theme_ = CspPlus::CspPlusHost::GetNativeThemeColors();
         lang_ = CspPlus::CspPlusHost::GetHostLanguage();
         dpi_ = forceDpi ? forceDpi : QueryWindowDpi(owner);
-        layout_ = OklabNativeUi::ComputeHueSatDialogLayout(dpi_);
+        fixedCanvas_ = fixedCanvas;
+        scrollX_ = 0;
+        maxScrollX_ = 0;
+        scrollY_ = 0;
+        maxScrollY_ = 0;
+        hasWorkAreaOverride_ = (workAreaOverride != nullptr);
+        if (workAreaOverride)
+            workAreaOverride_ = *workAreaOverride;
 
-        const DWORD style = WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN;
-        const DWORD exStyle = WS_EX_DLGMODALFRAME | (offscreen ? (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) : 0u);
-        RECT winRc{0, 0, layout_.clientWidth, layout_.clientHeight};
-        ::AdjustWindowRectEx(&winRc, style, FALSE, exStyle);
-        const int winW = winRc.right - winRc.left;
-        const int winH = winRc.bottom - winRc.top;
+        const DWORD style = fixedCanvas
+            ? (WS_POPUP | WS_CLIPCHILDREN)
+            : (WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN);
+        const DWORD exStyle = (fixedCanvas ? 0u : WS_EX_DLGMODALFRAME) |
+            (offscreen ? (WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE) : 0u);
+
+        RECT workArea = workAreaOverride ? *workAreaOverride : QueryWorkAreaForWindow(owner);
+        const int workW = (std::max)(160, static_cast<int>(workArea.right - workArea.left));
+        const int workH = (std::max)(160, static_cast<int>(workArea.bottom - workArea.top));
+
+        const UINT ncDpi = QueryEffectiveNonClientDpi(owner);
+        int maxClientW = 0;
+        int maxClientH = 0;
+        if (!fixedCanvas)
+        {
+            RECT probeRc{0, 0, 200, 200};
+            AdjustWindowRectForTargetDpi(&probeRc, style, FALSE, exStyle, ncDpi);
+            maxClientW = (std::max)(120, workW - static_cast<int>((probeRc.right - probeRc.left) - 200));
+            maxClientH = (std::max)(120, workH - static_cast<int>((probeRc.bottom - probeRc.top) - 200));
+        }
+
+        layout_ = OklabNativeUi::ComputeHueSatDialogLayout(dpi_, maxClientW, maxClientH);
+        DWORD createStyle = style;
+        int reqClientW = layout_.viewportWidth > 0 ? layout_.viewportWidth : layout_.clientWidth;
+        int reqClientH = layout_.viewportHeight > 0 ? layout_.viewportHeight : layout_.clientHeight;
+        int initWinClientW = reqClientW;
+        int initWinClientH = reqClientH;
+        if (!fixedCanvas)
+        {
+            if (layout_.vScrollRequired)
+            {
+                createStyle |= WS_VSCROLL;
+                const int vScrollW = QuerySystemMetricForDpi(SM_CXVSCROLL, ncDpi);
+                initWinClientW = (std::min)(maxClientW, reqClientW + vScrollW);
+                reqClientH = (std::min)(maxClientH, reqClientH);
+                initWinClientH = reqClientH;
+            }
+            if (layout_.hScrollRequired)
+            {
+                createStyle |= WS_HSCROLL;
+                const int hScrollH = QuerySystemMetricForDpi(SM_CYHSCROLL, ncDpi);
+                initWinClientH = (std::min)(maxClientH, initWinClientH + hScrollH);
+                reqClientW = (std::min)(maxClientW, reqClientW);
+                initWinClientW = (std::min)(maxClientW, initWinClientW);
+            }
+        }
+
+        RECT winRc{0, 0, initWinClientW, initWinClientH};
+        AdjustWindowRectForTargetDpi(&winRc, createStyle, FALSE, exStyle, ncDpi);
+        const int winW = fixedCanvas ? static_cast<int>(winRc.right - winRc.left)
+                                     : (std::min)(workW, static_cast<int>(winRc.right - winRc.left));
+        const int winH = fixedCanvas ? static_cast<int>(winRc.bottom - winRc.top)
+                                     : (std::min)(workH, static_cast<int>(winRc.bottom - winRc.top));
 
         int posX = offscreen ? -32000 : CW_USEDEFAULT;
         int posY = offscreen ? -32000 : CW_USEDEFAULT;
@@ -2127,18 +2657,40 @@ public:
             }
             else
             {
-                posX = (::GetSystemMetrics(SM_CXSCREEN) - winW) / 2;
-                posY = (::GetSystemMetrics(SM_CYSCREEN) - winH) / 2;
+                posX = workArea.left + (workW - winW) / 2;
+                posY = workArea.top + (workH - winH) / 2;
             }
+            posX = (std::clamp)(posX, static_cast<int>(workArea.left), (std::max)(static_cast<int>(workArea.left), static_cast<int>(workArea.right) - winW));
+            posY = (std::clamp)(posY, static_cast<int>(workArea.top), (std::max)(static_cast<int>(workArea.top), static_cast<int>(workArea.bottom) - winH));
         }
 
+        int trackFloorW = 0;
+        int trackFloorH = 0;
+        if (fixedCanvas)
+        {
+            trackFloorW = winW + 32;
+            trackFloorH = winH + 32;
+        }
+        else if (workAreaOverride)
+        {
+            if (workW > ::GetSystemMetrics(SM_CXMAXTRACK)) trackFloorW = workW + 32;
+            if (workH > ::GetSystemMetrics(SM_CYMAXTRACK)) trackFloorH = workH + 32;
+        }
+        maxTrackFloor_ = {trackFloorW, trackFloorH};
+        ScopedMaxTrackFloor scopedFloor(trackFloorW, trackFloorH);
+
         const std::wstring title = LangStr(L"STRID_OKHUESAT_TITLE", L"OKLab Hue / Saturation / Lightness");
-        hwnd_ = ::CreateWindowExW(exStyle, kHueSatDlgClass, title.c_str(), style,
+        hwnd_ = ::CreateWindowExW(exStyle, kHueSatDlgClass, title.c_str(), createStyle,
             posX, posY, winW, winH, offscreen ? nullptr : owner, nullptr, ::GetModuleHandleW(nullptr), this);
         if (!hwnd_)
             return false;
 
-        ApplyDarkTitleBar(hwnd_, theme_.isDark);
+        if (!fixedCanvas)
+        {
+            ApplyDarkTitleBar(hwnd_, theme_.isDark);
+            SyncWindowClientSizeExact(hwnd_, reqClientW, reqClientH, workW, workH);
+        }
+        UpdateScrollBarsForClientHeight();
         return true;
     }
 
@@ -2274,7 +2826,7 @@ private:
             sliderData_[i].maxVal = maxs[i];
             sliderData_[i].value = 0;
             sliderData_[i].controlId = slIds[i];
-            sliderData_[i].dpi = dpi_;
+            sliderData_[i].dpi = layout_.effectiveDpi;
             sliderData_[i].theme = theme_;
             hwndSliders_[i] = ::CreateWindowExW(0, kDarkSliderClass, L"",
                 WS_CHILD | WS_VISIBLE | WS_TABSTOP,
@@ -2302,7 +2854,7 @@ private:
         if (chkColorize_)
         {
             ::SendMessageW(chkColorize_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), FALSE);
-            chkColorizeCtx_ = AttachDarkCheckbox(chkColorize_, theme_, dpi_, font_);
+            chkColorizeCtx_ = AttachDarkCheckbox(chkColorize_, theme_, layout_.effectiveDpi, font_);
         }
 
         lblStatus_ = MakeStatic(layout_.lblStatus, L"", SS_RIGHT | SS_CENTERIMAGE, smallFont_);
@@ -2310,7 +2862,7 @@ private:
         rangeHost_.state = &state_;
         rangeHost_.activeBand = &activeBand_;
         rangeHost_.theme = theme_;
-        rangeHost_.dpi = dpi_;
+        rangeHost_.dpi = layout_.effectiveDpi;
         rangeHost_.onChanged = [this] { PushPreview(); };
         hwndRange_ = ::CreateWindowExW(0, kHueRangeClass, L"",
             WS_CHILD | WS_VISIBLE,
@@ -2333,7 +2885,7 @@ private:
         if (chkPreview_)
         {
             ::SendMessageW(chkPreview_, WM_SETFONT, reinterpret_cast<WPARAM>(font_), FALSE);
-            chkPreviewCtx_ = AttachDarkCheckbox(chkPreview_, theme_, dpi_, font_);
+            chkPreviewCtx_ = AttachDarkCheckbox(chkPreview_, theme_, layout_.effectiveDpi, font_);
             CustomAdjustmentLayer::BindPreviewCheckbox(chkPreview_, preview_.setEnabled);
         }
 
@@ -2348,20 +2900,15 @@ private:
         SyncUi();
     }
 
-    void ApplyDpiLayout(UINT newDpi, const RECT* suggestedWinRect)
+    void RepositionAllChildren(bool updateFonts) noexcept
     {
-        dpi_ = newDpi;
-        layout_ = OklabNativeUi::ComputeHueSatDialogLayout(dpi_);
-        RecreateGdiResources();
-        rangeHost_.dpi = dpi_;
-        for (auto& sd : sliderData_) sd.dpi = dpi_;
-        if (chkColorizeCtx_) { chkColorizeCtx_->dpi = dpi_; chkColorizeCtx_->font = font_; }
-        if (chkPreviewCtx_) { chkPreviewCtx_->dpi = dpi_; chkPreviewCtx_->font = font_; }
-
-        auto moveCtrl = [](HWND h, const RECT& r, HFONT f) {
+        const int dx = -scrollX_;
+        const int dy = -scrollY_;
+        auto moveCtrl = [dx, dy, updateFonts](HWND h, const RECT& r, HFONT f) {
             if (!h) return;
-            if (f) ::SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(f), FALSE);
-            ::MoveWindow(h, r.left, r.top, r.right - r.left, r.bottom - r.top, TRUE);
+            if (updateFonts && f)
+                ::SendMessageW(h, WM_SETFONT, reinterpret_cast<WPARAM>(f), FALSE);
+            ::MoveWindow(h, r.left + dx, r.top + dy, r.right - r.left, r.bottom - r.top, TRUE);
         };
         for (size_t i = 0; i < kBandCount; ++i)
             moveCtrl(btnBands_[i], layout_.btnBands[i], font_);
@@ -2380,15 +2927,155 @@ private:
         moveCtrl(btnReset_, layout_.btnReset, font_);
         moveCtrl(btnCancel_, layout_.btnCancel, font_);
         moveCtrl(btnApply_, layout_.btnApply, font_);
+    }
 
-        const DWORD style = static_cast<DWORD>(::GetWindowLongPtrW(hwnd_, GWL_STYLE));
+    void UpdateScrollBarsForClientHeight() noexcept
+    {
+        if (!hwnd_ || !::IsWindow(hwnd_))
+            return;
+        RECT cli{};
+        if (!::GetClientRect(hwnd_, &cli))
+            return;
+        const int actualW = static_cast<int>(cli.right - cli.left);
+        const int actualH = static_cast<int>(cli.bottom - cli.top);
+        const int contentW = layout_.clientWidth;
+        const int contentH = layout_.clientHeight;
+        const int newMaxScrollX = (contentW > actualW && actualW > 0) ? (contentW - actualW) : 0;
+        const int newMaxScrollY = (contentH > actualH && actualH > 0) ? (contentH - actualH) : 0;
+        const int clampedX = (std::clamp)(scrollX_, 0, newMaxScrollX);
+        const int clampedY = (std::clamp)(scrollY_, 0, newMaxScrollY);
+        const bool scrollChanged = (clampedX != scrollX_) || (clampedY != scrollY_);
+        maxScrollX_ = newMaxScrollX;
+        maxScrollY_ = newMaxScrollY;
+        scrollX_ = clampedX;
+        scrollY_ = clampedY;
+
+        if (maxScrollX_ > 0)
+        {
+            const LONG_PTR st = ::GetWindowLongPtrW(hwnd_, GWL_STYLE);
+            if ((st & WS_HSCROLL) == 0)
+                ::SetWindowLongPtrW(hwnd_, GWL_STYLE, st | WS_HSCROLL);
+            SCROLLINFO si{};
+            si.cbSize = sizeof(si);
+            si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+            si.nMin = 0;
+            si.nMax = (std::max)(0, contentW - 1);
+            si.nPage = static_cast<UINT>(actualW);
+            si.nPos = scrollX_;
+            ::ShowScrollBar(hwnd_, SB_HORZ, TRUE);
+            ::SetScrollInfo(hwnd_, SB_HORZ, &si, TRUE);
+        }
+        else
+        {
+            ::ShowScrollBar(hwnd_, SB_HORZ, FALSE);
+        }
+
+        if (maxScrollY_ > 0)
+        {
+            const LONG_PTR st = ::GetWindowLongPtrW(hwnd_, GWL_STYLE);
+            if ((st & WS_VSCROLL) == 0)
+                ::SetWindowLongPtrW(hwnd_, GWL_STYLE, st | WS_VSCROLL);
+            SCROLLINFO si{};
+            si.cbSize = sizeof(si);
+            si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+            si.nMin = 0;
+            si.nMax = (std::max)(0, contentH - 1);
+            si.nPage = static_cast<UINT>(actualH);
+            si.nPos = scrollY_;
+            ::ShowScrollBar(hwnd_, SB_VERT, TRUE);
+            ::SetScrollInfo(hwnd_, SB_VERT, &si, TRUE);
+        }
+        else
+        {
+            ::ShowScrollBar(hwnd_, SB_VERT, FALSE);
+        }
+        if (scrollChanged)
+            RepositionAllChildren(false);
+    }
+
+    void ScrollToX(int newX) noexcept
+    {
+        const int clamped = (std::clamp)(newX, 0, maxScrollX_);
+        if (clamped == scrollX_)
+            return;
+        scrollX_ = clamped;
+        if (hwnd_ && maxScrollX_ > 0)
+        {
+            SCROLLINFO si{};
+            si.cbSize = sizeof(si);
+            si.fMask = SIF_POS;
+            si.nPos = scrollX_;
+            ::SetScrollInfo(hwnd_, SB_HORZ, &si, TRUE);
+        }
+        RepositionAllChildren(false);
+        if (hwnd_)
+            ::InvalidateRect(hwnd_, nullptr, TRUE);
+    }
+
+    void ScrollToY(int newY) noexcept
+    {
+        const int clamped = (std::clamp)(newY, 0, maxScrollY_);
+        if (clamped == scrollY_)
+            return;
+        scrollY_ = clamped;
+        if (hwnd_ && maxScrollY_ > 0)
+        {
+            SCROLLINFO si{};
+            si.cbSize = sizeof(si);
+            si.fMask = SIF_POS;
+            si.nPos = scrollY_;
+            ::SetScrollInfo(hwnd_, SB_VERT, &si, TRUE);
+        }
+        RepositionAllChildren(false);
+        if (hwnd_)
+            ::InvalidateRect(hwnd_, nullptr, TRUE);
+    }
+
+    void ApplyDpiLayout(UINT newDpi, const RECT* suggestedWinRect)
+    {
+        dpi_ = newDpi;
+        const DWORD style = static_cast<DWORD>(::GetWindowLongPtrW(hwnd_, GWL_STYLE))
+            & ~static_cast<DWORD>(WS_VSCROLL | WS_HSCROLL);
         const DWORD exStyle = static_cast<DWORD>(::GetWindowLongPtrW(hwnd_, GWL_EXSTYLE));
-        RECT winRc{0, 0, layout_.clientWidth, layout_.clientHeight};
-        ::AdjustWindowRectEx(&winRc, style, FALSE, exStyle);
+        RECT workArea = hasWorkAreaOverride_ ? workAreaOverride_ : QueryWorkAreaForWindow(hwnd_);
+        const int workW = (std::max)(160, static_cast<int>(workArea.right - workArea.left));
+        const int workH = (std::max)(160, static_cast<int>(workArea.bottom - workArea.top));
+
+        const UINT ncDpi = QueryEffectiveNonClientDpi(hwnd_);
+        int maxClientW = 0;
+        int maxClientH = 0;
+        if (!fixedCanvas_)
+        {
+            RECT probeRc{0, 0, 200, 200};
+            AdjustWindowRectForTargetDpi(&probeRc, style, FALSE, exStyle, ncDpi);
+            maxClientW = (std::max)(120, workW - static_cast<int>((probeRc.right - probeRc.left) - 200));
+            maxClientH = (std::max)(120, workH - static_cast<int>((probeRc.bottom - probeRc.top) - 200));
+        }
+
+        layout_ = OklabNativeUi::ComputeHueSatDialogLayout(dpi_, maxClientW, maxClientH);
+        scrollX_ = 0;
+        scrollY_ = 0;
+        RecreateGdiResources();
+        rangeHost_.dpi = layout_.effectiveDpi;
+        for (auto& sd : sliderData_) sd.dpi = layout_.effectiveDpi;
+        if (chkColorizeCtx_) { chkColorizeCtx_->dpi = layout_.effectiveDpi; chkColorizeCtx_->font = font_; }
+        if (chkPreviewCtx_) { chkPreviewCtx_->dpi = layout_.effectiveDpi; chkPreviewCtx_->font = font_; }
+
+        RepositionAllChildren(true);
+
+        const int reqClientW = layout_.viewportWidth > 0 ? layout_.viewportWidth : layout_.clientWidth;
+        const int reqClientH = layout_.viewportHeight > 0 ? layout_.viewportHeight : layout_.clientHeight;
+        RECT winRc{0, 0, reqClientW, reqClientH};
+        AdjustWindowRectForTargetDpi(&winRc, style, FALSE, exStyle, ncDpi);
+        const int winW = fixedCanvas_ ? static_cast<int>(winRc.right - winRc.left)
+                                      : (std::min)(workW, static_cast<int>(winRc.right - winRc.left));
+        const int winH = fixedCanvas_ ? static_cast<int>(winRc.bottom - winRc.top)
+                                      : (std::min)(workH, static_cast<int>(winRc.bottom - winRc.top));
         const int x = suggestedWinRect ? suggestedWinRect->left : 0;
         const int y = suggestedWinRect ? suggestedWinRect->top : 0;
         const UINT swpFlags = SWP_NOZORDER | SWP_NOACTIVATE | (suggestedWinRect ? 0u : SWP_NOMOVE);
-        ::SetWindowPos(hwnd_, nullptr, x, y, winRc.right - winRc.left, winRc.bottom - winRc.top, swpFlags);
+        ::SetWindowPos(hwnd_, nullptr, x, y, winW, winH, swpFlags);
+        UpdateScrollBarsForClientHeight();
         ::InvalidateRect(hwnd_, nullptr, TRUE);
     }
 
@@ -2627,12 +3314,105 @@ private:
             {
                 if (auto* st = FindButtonState(static_cast<int>(dis->CtlID)))
                 {
-                    DrawDarkButton(*dis, *st, theme_, dpi_, font_);
+                    DrawDarkButton(*dis, *st, theme_, layout_.effectiveDpi, font_);
                     return TRUE;
                 }
             }
             return FALSE;
         }
+        case WM_SIZE:
+            UpdateScrollBarsForClientHeight();
+            return 0;
+        case WM_HSCROLL:
+        {
+            if (maxScrollX_ <= 0)
+                return 0;
+            RECT cli{};
+            ::GetClientRect(hwnd, &cli);
+            const int page = (std::max)(24, static_cast<int>(cli.right - cli.left));
+            const int line = (std::max)(16, OklabNativeUi::ScaleDpi(24, layout_.effectiveDpi));
+            int nextX = scrollX_;
+            switch (LOWORD(wp))
+            {
+            case SB_LINELEFT:    nextX -= line; break;
+            case SB_LINERIGHT:   nextX += line; break;
+            case SB_PAGELEFT:    nextX -= page; break;
+            case SB_PAGERIGHT:   nextX += page; break;
+            case SB_LEFT:        nextX = 0; break;
+            case SB_RIGHT:       nextX = maxScrollX_; break;
+            case SB_THUMBTRACK:
+            case SB_THUMBPOSITION:
+            {
+                SCROLLINFO si{};
+                si.cbSize = sizeof(si);
+                si.fMask = SIF_TRACKPOS;
+                if (::GetScrollInfo(hwnd, SB_HORZ, &si))
+                    nextX = si.nTrackPos;
+                break;
+            }
+            default:
+                break;
+            }
+            ScrollToX(nextX);
+            return 0;
+        }
+        case WM_VSCROLL:
+        {
+            if (maxScrollY_ <= 0)
+                return 0;
+            RECT cli{};
+            ::GetClientRect(hwnd, &cli);
+            const int page = (std::max)(24, static_cast<int>(cli.bottom - cli.top));
+            const int line = (std::max)(16, OklabNativeUi::ScaleDpi(24, layout_.effectiveDpi));
+            int nextY = scrollY_;
+            switch (LOWORD(wp))
+            {
+            case SB_LINEUP:      nextY -= line; break;
+            case SB_LINEDOWN:    nextY += line; break;
+            case SB_PAGEUP:      nextY -= page; break;
+            case SB_PAGEDOWN:    nextY += page; break;
+            case SB_TOP:         nextY = 0; break;
+            case SB_BOTTOM:      nextY = maxScrollY_; break;
+            case SB_THUMBTRACK:
+            case SB_THUMBPOSITION:
+            {
+                SCROLLINFO si{};
+                si.cbSize = sizeof(si);
+                si.fMask = SIF_TRACKPOS;
+                if (::GetScrollInfo(hwnd, SB_VERT, &si))
+                    nextY = si.nTrackPos;
+                break;
+            }
+            default:
+                break;
+            }
+            ScrollToY(nextY);
+            return 0;
+        }
+        case WM_MOUSEWHEEL:
+        {
+            if (maxScrollY_ > 0)
+            {
+                const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+                const int step = (std::max)(24, OklabNativeUi::ScaleDpi(36, layout_.effectiveDpi));
+                ScrollToY(scrollY_ - (delta / WHEEL_DELTA) * step);
+                return 0;
+            }
+            break;
+        }
+#ifdef WM_MOUSEHWHEEL
+        case WM_MOUSEHWHEEL:
+        {
+            if (maxScrollX_ > 0)
+            {
+                const int delta = GET_WHEEL_DELTA_WPARAM(wp);
+                const int step = (std::max)(24, OklabNativeUi::ScaleDpi(36, layout_.effectiveDpi));
+                ScrollToX(scrollX_ + (delta / WHEEL_DELTA) * step);
+                return 0;
+            }
+            break;
+        }
+#endif
         case kMsgSliderChanged:
         {
             if (syncing_) return 0;
@@ -2741,6 +3521,21 @@ private:
 
     static LRESULT CALLBACK DialogWndProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp)
     {
+        if (msg == WM_GETMINMAXINFO)
+        {
+            const LRESULT defRes = ::DefWindowProcW(hwnd, msg, wp, lp);
+            auto* mmi = reinterpret_cast<MINMAXINFO*>(lp);
+            if (mmi)
+            {
+                auto* self = reinterpret_cast<NativeHueSatDialog*>(::GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+                const SIZE floorSz = self ? self->maxTrackFloor_ : gPendingMaxTrackFloor;
+                if (floorSz.cx > 0 && mmi->ptMaxTrackSize.x < floorSz.cx)
+                    mmi->ptMaxTrackSize.x = floorSz.cx;
+                if (floorSz.cy > 0 && mmi->ptMaxTrackSize.y < floorSz.cy)
+                    mmi->ptMaxTrackSize.y = floorSz.cy;
+            }
+            return defRes;
+        }
         NativeHueSatDialog* self = nullptr;
         if (msg == WM_NCCREATE)
         {
@@ -2763,6 +3558,14 @@ private:
     LANGID lang_ = 0x0409;
     UINT dpi_ = 96;
     OklabNativeUi::HueSatDialogLayout layout_{};
+    bool fixedCanvas_ = false;
+    bool hasWorkAreaOverride_ = false;
+    RECT workAreaOverride_{};
+    SIZE maxTrackFloor_{0, 0};
+    int scrollX_ = 0;
+    int maxScrollX_ = 0;
+    int scrollY_ = 0;
+    int maxScrollY_ = 0;
     bool accepted_ = false;
     bool syncing_ = false;
     bool samplingPending_ = false;
@@ -3193,7 +3996,161 @@ bool CaptureClientWindowToBitmap(HWND hwnd, CapturedBitmap& outBitmap)
         outBitmap.bgra[i] = 255u;
     return true;
 }
+
+bool GetChildClientRect(HWND parent, HWND child, RECT& outRc) noexcept
+{
+    if (!parent || !child || !::IsWindow(child))
+        return false;
+    RECT wr{};
+    if (!::GetWindowRect(child, &wr))
+        return false;
+    POINT tl{wr.left, wr.top};
+    POINT br{wr.right, wr.bottom};
+    if (!::ScreenToClient(parent, &tl) || !::ScreenToClient(parent, &br))
+        return false;
+    outRc = {tl.x, tl.y, br.x, br.y};
+    return true;
+}
+
+bool VerifyAllLiveChildrenNonOverlappingAndInside(HWND hwnd, int clientW, int clientH, bool requireInside)
+{
+    std::vector<RECT> rects;
+    for (HWND child = ::GetWindow(hwnd, GW_CHILD); child; child = ::GetWindow(child, GW_HWNDNEXT))
+    {
+        if ((::GetWindowLongPtrW(child, GWL_STYLE) & WS_VISIBLE) == 0)
+            continue;
+        RECT r{};
+        if (!GetChildClientRect(hwnd, child, r))
+            return false;
+        if (r.right <= r.left || r.bottom <= r.top)
+            return false;
+        if (requireInside && !RectInsideClient(r, clientW, clientH))
+            return false;
+        rects.push_back(r);
+    }
+    if (rects.empty())
+        return false;
+    for (size_t i = 0; i < rects.size(); ++i)
+    {
+        for (size_t j = i + 1; j < rects.size(); ++j)
+        {
+            if (RectsOverlap(rects[i], rects[j]))
+                return false;
+        }
+    }
+    return true;
+}
+
+bool VerifyBottomButtonsInsideClient(HWND hwnd, HWND btnReset, HWND btnCancel, HWND btnApply,
+    int clientW, int clientH) noexcept
+{
+    const HWND buttons[3]{btnReset, btnCancel, btnApply};
+    RECT rs[3]{};
+    for (int i = 0; i < 3; ++i)
+    {
+        if (!GetChildClientRect(hwnd, buttons[i], rs[i]))
+            return false;
+        if (!RectInsideClient(rs[i], clientW, clientH))
+            return false;
+    }
+    return !RectsOverlap(rs[0], rs[1]) && !RectsOverlap(rs[0], rs[2]) && !RectsOverlap(rs[1], rs[2]);
+}
+
+bool VerifyKeyboardTabStops(HWND dlg, HWND btnReset, HWND btnCancel, HWND btnApply) noexcept
+{
+    if (!dlg || !::IsWindow(dlg))
+        return false;
+    const HWND buttons[3]{btnReset, btnCancel, btnApply};
+    for (HWND b : buttons)
+    {
+        if (!b || !::IsWindow(b) || !::IsWindowEnabled(b))
+            return false;
+        const LONG_PTR st = ::GetWindowLongPtrW(b, GWL_STYLE);
+        if ((st & (WS_VISIBLE | WS_TABSTOP)) != (WS_VISIBLE | WS_TABSTOP))
+            return false;
+    }
+    bool seen[3]{false, false, false};
+    HWND cur = ::GetNextDlgTabItem(dlg, nullptr, FALSE);
+    for (int step = 0; step < 64 && cur; ++step)
+    {
+        for (int i = 0; i < 3; ++i)
+            if (cur == buttons[i]) seen[i] = true;
+        HWND next = ::GetNextDlgTabItem(dlg, cur, FALSE);
+        if (!next || next == cur)
+            break;
+        cur = next;
+    }
+    return seen[0] && seen[1] && seen[2];
+}
+
+bool VerifyBottomButtonsReachableWithScroll(HWND hwnd, HWND btnReset, HWND btnCancel, HWND btnApply,
+    int clientW, int clientH, bool vScroll, bool hScroll) noexcept
+{
+    if (!vScroll && !hScroll)
+        return VerifyBottomButtonsInsideClient(hwnd, btnReset, btnCancel, btnApply, clientW, clientH);
+
+    if (vScroll)
+        ::SendMessageW(hwnd, WM_VSCROLL, SB_BOTTOM, 0);
+
+    bool ok = false;
+    if (!hScroll)
+    {
+        ok = VerifyBottomButtonsInsideClient(hwnd, btnReset, btnCancel, btnApply, clientW, clientH);
+    }
+    else
+    {
+        const HWND buttons[3]{btnReset, btnCancel, btnApply};
+        bool reached[3]{false, false, false};
+        auto checkCurrent = [&]() {
+            RECT rs[3]{};
+            for (int i = 0; i < 3; ++i)
+            {
+                if (GetChildClientRect(hwnd, buttons[i], rs[i]) && RectInsideClient(rs[i], clientW, clientH))
+                    reached[i] = true;
+            }
+        };
+        ::SendMessageW(hwnd, WM_HSCROLL, SB_LEFT, 0);
+        checkCurrent();
+        for (int step = 0; step < 16; ++step)
+        {
+            ::SendMessageW(hwnd, WM_HSCROLL, SB_LINERIGHT, 0);
+            checkCurrent();
+        }
+        ::SendMessageW(hwnd, WM_HSCROLL, SB_RIGHT, 0);
+        checkCurrent();
+        ::SendMessageW(hwnd, WM_HSCROLL, SB_LEFT, 0);
+
+        RECT rs[3]{};
+        const bool nonOverlap = GetChildClientRect(hwnd, buttons[0], rs[0]) &&
+            GetChildClientRect(hwnd, buttons[1], rs[1]) &&
+            GetChildClientRect(hwnd, buttons[2], rs[2]) &&
+            !RectsOverlap(rs[0], rs[1]) && !RectsOverlap(rs[0], rs[2]) && !RectsOverlap(rs[1], rs[2]);
+        ok = nonOverlap && reached[0] && reached[1] && reached[2];
+    }
+
+    if (vScroll)
+        ::SendMessageW(hwnd, WM_VSCROLL, SB_TOP, 0);
+    return ok;
+}
+
+void FillBaseMetrics(DialogMetricsReport& rep, const RECT* simulatedWorkArea) noexcept
+{
+    rep = {};
+    rep.screenWidth = ::GetSystemMetrics(SM_CXSCREEN);
+    rep.screenHeight = ::GetSystemMetrics(SM_CYSCREEN);
+    rep.maxTrackWidth = ::GetSystemMetrics(SM_CXMAXTRACK);
+    rep.maxTrackHeight = ::GetSystemMetrics(SM_CYMAXTRACK);
+    rep.workArea = simulatedWorkArea ? *simulatedWorkArea : OklabAdjustments::QueryWorkAreaForWindow(nullptr);
+    OklabAdjustments::QueryThreadDpiAwarenessName(rep.threadDpiAwareness, sizeof(rep.threadDpiAwareness));
+}
 } // namespace
+
+DialogMetricsReport QueryHostDisplayMetrics(const RECT* simulatedWorkArea) noexcept
+{
+    DialogMetricsReport rep{};
+    FillBaseMetrics(rep, simulatedWorkArea);
+    return rep;
+}
 
 bool RenderCurvesDialogSelfTestBitmap(UINT dpi, const OklabCurvesMath::CurveState& state,
     size_t activeChannel, size_t selectedIndex, const std::array<float, kHistBins>& hist,
@@ -3203,7 +4160,7 @@ bool RenderCurvesDialogSelfTestBitmap(UINT dpi, const OklabCurvesMath::CurveStat
     CustomAdjustmentLayer::Preview dummyPreview{};
     OklabAdjustments::Curves::NativeCurvesDialog dlg(state, dummyPreview, hist);
     dlg.SetInitialChannelAndSelection(activeChannel, selectedIndex);
-    if (!dlg.Create(nullptr, dpi, true))
+    if (!dlg.Create(nullptr, dpi, true, /*fixedCanvas=*/true, nullptr))
         return false;
     const bool ok = CaptureClientWindowToBitmap(dlg.GetHwnd(), outBitmap);
     dlg.CloseDialog();
@@ -3217,9 +4174,110 @@ bool RenderHueSatDialogSelfTestBitmap(UINT dpi, const OklabHueSatMath::HueSatSta
     CustomAdjustmentLayer::Preview dummyPreview{};
     OklabAdjustments::HueSat::NativeHueSatDialog dlg(state, dummyPreview);
     dlg.SetInitialBand(activeBand);
-    if (!dlg.Create(nullptr, dpi, true))
+    if (!dlg.Create(nullptr, dpi, true, /*fixedCanvas=*/true, nullptr))
         return false;
     const bool ok = CaptureClientWindowToBitmap(dlg.GetHwnd(), outBitmap);
+    dlg.CloseDialog();
+    return ok;
+}
+
+bool RenderCurvesDialogConstrainedSelfTest(UINT dpi, const RECT* simulatedWorkArea,
+    const OklabCurvesMath::CurveState& state, size_t activeChannel, size_t selectedIndex,
+    const std::array<float, kHistBins>& hist, CapturedBitmap& outBitmap,
+    DialogMetricsReport& outReport)
+{
+    OklabAdjustments::RegisterLocalizedStrings();
+    FillBaseMetrics(outReport, simulatedWorkArea);
+
+    CustomAdjustmentLayer::Preview dummyPreview{};
+    OklabAdjustments::Curves::NativeCurvesDialog dlg(state, dummyPreview, hist);
+    dlg.SetInitialChannelAndSelection(activeChannel, selectedIndex);
+    if (!dlg.Create(nullptr, dpi, true, /*fixedCanvas=*/false, simulatedWorkArea))
+        return false;
+
+    HWND hwnd = dlg.GetHwnd();
+    RECT wr{}, cr{};
+    ::GetWindowRect(hwnd, &wr);
+    ::GetClientRect(hwnd, &cr);
+    const auto& l = dlg.Layout();
+    outReport.requestedDpi = dpi;
+    outReport.effectiveDpi = l.effectiveDpi;
+    outReport.layoutClientWidth = l.clientWidth;
+    outReport.layoutClientHeight = l.clientHeight;
+    outReport.actualWindowWidth = static_cast<int>(wr.right - wr.left);
+    outReport.actualWindowHeight = static_cast<int>(wr.bottom - wr.top);
+    outReport.actualClientWidth = static_cast<int>(cr.right - cr.left);
+    outReport.actualClientHeight = static_cast<int>(cr.bottom - cr.top);
+    outReport.compactApplied = l.compactApplied;
+    outReport.narrowReflowApplied = l.narrowReflowApplied;
+    outReport.scrollEnabled = dlg.ScrollEnabled();
+    outReport.hScrollEnabled = dlg.HScrollEnabled();
+    outReport.maxScrollX = dlg.MaxScrollX();
+    outReport.maxScrollY = dlg.MaxScrollY();
+    outReport.allControlsInsideAndNonOverlapping = VerifyAllLiveChildrenNonOverlappingAndInside(
+        hwnd, outReport.actualClientWidth, outReport.actualClientHeight,
+        !outReport.scrollEnabled && !outReport.hScrollEnabled);
+    outReport.bottomButtonsInsideClient = VerifyBottomButtonsInsideClient(
+        hwnd, dlg.ResetHwnd(), dlg.CancelHwnd(), dlg.ApplyHwnd(),
+        outReport.actualClientWidth, outReport.actualClientHeight);
+    outReport.bottomButtonsReachableAfterScroll = VerifyBottomButtonsReachableWithScroll(
+        hwnd, dlg.ResetHwnd(), dlg.CancelHwnd(), dlg.ApplyHwnd(),
+        outReport.actualClientWidth, outReport.actualClientHeight,
+        outReport.scrollEnabled, outReport.hScrollEnabled);
+    outReport.keyboardFocusTabStopsValid = VerifyKeyboardTabStops(
+        hwnd, dlg.ResetHwnd(), dlg.CancelHwnd(), dlg.ApplyHwnd());
+
+    const bool ok = CaptureClientWindowToBitmap(hwnd, outBitmap);
+    dlg.CloseDialog();
+    return ok;
+}
+
+bool RenderHueSatDialogConstrainedSelfTest(UINT dpi, const RECT* simulatedWorkArea,
+    const OklabHueSatMath::HueSatState& state, size_t activeBand,
+    CapturedBitmap& outBitmap, DialogMetricsReport& outReport)
+{
+    OklabAdjustments::RegisterLocalizedStrings();
+    FillBaseMetrics(outReport, simulatedWorkArea);
+
+    CustomAdjustmentLayer::Preview dummyPreview{};
+    OklabAdjustments::HueSat::NativeHueSatDialog dlg(state, dummyPreview);
+    dlg.SetInitialBand(activeBand);
+    if (!dlg.Create(nullptr, dpi, true, /*fixedCanvas=*/false, simulatedWorkArea))
+        return false;
+
+    HWND hwnd = dlg.GetHwnd();
+    RECT wr{}, cr{};
+    ::GetWindowRect(hwnd, &wr);
+    ::GetClientRect(hwnd, &cr);
+    const auto& l = dlg.Layout();
+    outReport.requestedDpi = dpi;
+    outReport.effectiveDpi = l.effectiveDpi;
+    outReport.layoutClientWidth = l.clientWidth;
+    outReport.layoutClientHeight = l.clientHeight;
+    outReport.actualWindowWidth = static_cast<int>(wr.right - wr.left);
+    outReport.actualWindowHeight = static_cast<int>(wr.bottom - wr.top);
+    outReport.actualClientWidth = static_cast<int>(cr.right - cr.left);
+    outReport.actualClientHeight = static_cast<int>(cr.bottom - cr.top);
+    outReport.compactApplied = l.compactApplied;
+    outReport.narrowReflowApplied = l.narrowReflowApplied;
+    outReport.scrollEnabled = dlg.ScrollEnabled();
+    outReport.hScrollEnabled = dlg.HScrollEnabled();
+    outReport.maxScrollX = dlg.MaxScrollX();
+    outReport.maxScrollY = dlg.MaxScrollY();
+    outReport.allControlsInsideAndNonOverlapping = VerifyAllLiveChildrenNonOverlappingAndInside(
+        hwnd, outReport.actualClientWidth, outReport.actualClientHeight,
+        !outReport.scrollEnabled && !outReport.hScrollEnabled);
+    outReport.bottomButtonsInsideClient = VerifyBottomButtonsInsideClient(
+        hwnd, dlg.ResetHwnd(), dlg.CancelHwnd(), dlg.ApplyHwnd(),
+        outReport.actualClientWidth, outReport.actualClientHeight);
+    outReport.bottomButtonsReachableAfterScroll = VerifyBottomButtonsReachableWithScroll(
+        hwnd, dlg.ResetHwnd(), dlg.CancelHwnd(), dlg.ApplyHwnd(),
+        outReport.actualClientWidth, outReport.actualClientHeight,
+        outReport.scrollEnabled, outReport.hScrollEnabled);
+    outReport.keyboardFocusTabStopsValid = VerifyKeyboardTabStops(
+        hwnd, dlg.ResetHwnd(), dlg.CancelHwnd(), dlg.ApplyHwnd());
+
+    const bool ok = CaptureClientWindowToBitmap(hwnd, outBitmap);
     dlg.CloseDialog();
     return ok;
 }

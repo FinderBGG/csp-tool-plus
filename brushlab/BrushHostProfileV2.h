@@ -1,10 +1,15 @@
 #pragma once
 // Runtime Multi-Version HostProfileV2 Loader & Guard Verifier for CSP_BrushLab.dll.
-// - Dynamically queries CSPMODVP.dll via GetModuleHandleW + GetProcAddress (ZERO static PE import).
-// - Falls back to standalone JSON profiles (%LOCALAPPDATA%\CSPPlus\profiles\ and <exeDir>\profiles\)
-//   selecting the highest ABI-compatible profileRevision (with forceOverride & AppDataJson > InstallJson tie-break).
-// - Falls back to compiled Builtin 5.1.5 table ONLY when running host SHA-256 == BrushHostProfile::HostSha256.
-// - Verifies verified==true and ALL guards against live process memory before enabling ANY BrushLab hooks.
+// - Dynamically queries CSPPlusCore.dll via GetModuleHandleW + GetProcAddress (ZERO static PE import)
+//   and enforces HostProfileViewAllowsScope(view, kProfileScopeBrushLab) (S02).
+// - Standalone fallback enforces the same S02 trust boundary as Core:
+//   * Production: only <installDir>\profiles\<sha>.json verified against index.json (size + fileSha256 + revision),
+//     or compiled Builtin 5.1.5 table ONLY when running host SHA-256 == BrushHostProfile::HostSha256.
+//   * %LOCALAPPDATA%\CSPPlus\profiles\ (AppDataJson & auto_*.json L2 scan cache) and forceOverride are
+//     strictly blocked in production unless explicit dev override is enabled
+//     (CSPPLUS_ALLOW_DEV_PROFILE_OVERRIDE=1 or %LOCALAPPDATA%\CSPPlus\ENABLE_DEV_PROFILE_OVERRIDE).
+// - Verifies verified==true, optional .text codeSectionHash (3-state: NotConfigured/Verified/Mismatch/ReadFailed),
+//   and ALL guards against live process memory before enabling ANY BrushLab hooks.
 
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -54,6 +59,12 @@ struct BrushLabRuntimeProfile {
     std::string hostVersion;
     std::string hostDisplayName;
     std::string profilePathUtf8;
+    std::string codeSectionHash;
+    CspProfileV2::ProfileTrustState trustState = CspProfileV2::ProfileTrustState::Untrusted;
+    CspProfileV2::ProfilePurpose purpose = CspProfileV2::ProfilePurpose::None;
+    CspProfileV2::ProfileCodeHashState codeHashState = CspProfileV2::ProfileCodeHashState::NotConfigured;
+    uint32_t allowedModuleScopeMask = CspProfileV2::kProfileScopeNone;
+    std::string trustNote;
 
     // PE bounds & constants
     uint32_t imageSize = 0;
@@ -360,9 +371,46 @@ struct CandidateJson {
     bool isFragment = false;
     std::string pathUtf8;
     std::string contentUtf8;
+    CspProfileV2::ProfileTrustState trustState = CspProfileV2::ProfileTrustState::Untrusted;
+    CspProfileV2::ProfilePurpose purpose = CspProfileV2::ProfilePurpose::None;
+    uint32_t allowedModuleScopeMask = CspProfileV2::kProfileScopeNone;
+    std::string trustNote;
 };
 
-// Dynamic CSPMODVP.dll C ABI bridge (zero static PE import)
+struct ProfileIndexEntry {
+    std::string sha256;
+    std::string file;
+    uint64_t fileSize = 0;
+    std::string fileSha256;
+    uint32_t profileRevision = 0;
+    uint32_t minPluginAbi = 0;
+    uint32_t maxPluginAbi = 0;
+};
+
+struct ProfileResolutionDecision {
+    bool usable = false;
+    CspProfileV2::ModuleStatus status = CspProfileV2::ModuleStatus::Uninitialized;
+    CspProfileV2::ProfileSource source = CspProfileV2::ProfileSource::None;
+    CspProfileV2::ProfileTrustState trustState = CspProfileV2::ProfileTrustState::Untrusted;
+    CspProfileV2::ProfilePurpose purpose = CspProfileV2::ProfilePurpose::None;
+    CspProfileV2::ProfileCodeHashState codeHashState = CspProfileV2::ProfileCodeHashState::NotConfigured;
+    uint32_t allowedModuleScopeMask = CspProfileV2::kProfileScopeNone;
+    bool devOverrideEnabled = false;
+    bool devOverrideUsed = false;
+    std::string profilePathUtf8;
+    std::string reason;
+    std::vector<std::string> diagnostics;
+};
+
+struct JsonParsedNumber {
+    enum class Kind : uint8_t { Invalid, Int, UInt, Double };
+    Kind kind = Kind::Invalid;
+    int64_t i = 0;
+    uint64_t u = 0;
+    double d = 0.0;
+};
+
+// Dynamic CSPPlusCore.dll C ABI bridge (zero static PE import)
 const CspProfileV2::HostProfileV2View* QuerySharedView() noexcept;
 bool IsStageBlockedBySafeMode(const char* stageName = "channelA.brushLab", uint32_t tier = 3) noexcept;
 void NotifyStageEnter(const char* stageName = "channelA.brushLab") noexcept;
@@ -374,12 +422,54 @@ bool IsReady() noexcept;
 CspProfileV2::ModuleStatus Status() noexcept;
 const BrushLabRuntimeProfile& Active() noexcept;
 const char* LastErrorSummary() noexcept;
+const ProfileResolutionDecision& LastDecision() noexcept;
 
 // Pure testable parsing / selection / verification helpers
 bool ComputeFileSha256Hex(const wchar_t* path, std::string& outHex, std::array<uint8_t, 32>* outBytes = nullptr) noexcept;
 bool ParseSha256Hex(const std::string& hex, std::array<uint8_t, 32>& outBytes) noexcept;
 bool ParsePatternString(const std::string& pat, uint8_t bytes[32], uint8_t mask[32], uint8_t& len) noexcept;
 BrushLabRuntimeProfile MakeBuiltin515Profile();
+
+// X01 / X02 direct production JSON parser verification helpers
+bool ParseJsonNumberStrict(const char* rawJson, size_t rawLen, JsonParsedNumber& out) noexcept;
+bool ParseJsonStringStrict(const char* rawJson, size_t rawLen, std::string& out) noexcept;
+bool ParseJsonStrictForTests(const char* rawJson, size_t rawLen) noexcept;
+
+// S02 profile trust-boundary, index.json & .text codeSectionHash helpers
+bool IsDevProfileOverrideEnabled(const std::wstring& appDataBase = {}) noexcept;
+bool ParseProfileIndexJson(
+    const char* rawJson,
+    size_t rawLen,
+    std::vector<ProfileIndexEntry>& outEntries,
+    std::string* outError = nullptr);
+bool VerifyProfileAgainstIndex(
+    const BrushLabRuntimeProfile& profile,
+    uint64_t actualFileSize,
+    const std::string& actualFileSha256,
+    const std::vector<ProfileIndexEntry>& indexEntries,
+    std::string* outReason = nullptr) noexcept;
+CspProfileV2::ProfileCodeHashState EvaluateCodeSectionHashState(
+    const std::string& expectedHash,
+    const std::function<bool(std::string&)>& computeRuntimeHashFn,
+    std::string* outActualHash = nullptr) noexcept;
+bool ComputeRuntimeTextSectionSha256(
+    uintptr_t hostBase,
+    const MemReaderFn& reader,
+    std::string& outHex) noexcept;
+bool EvaluateSharedViewCandidate(
+    const CspProfileV2::HostProfileV2View* sharedView,
+    const std::string& runningSha,
+    BrushLabRuntimeProfile& outProfile,
+    ProfileResolutionDecision& outDecision,
+    bool& outFatalCodeHashFailure);
+bool ResolveStandaloneProfile(
+    const std::wstring& installProfilesDir,
+    const std::wstring& appDataBaseDir,
+    const std::string& runningSha,
+    bool allowDevOverride,
+    const std::function<bool(std::string&)>& computeRuntimeCodeHashFn,
+    BrushLabRuntimeProfile& outProfile,
+    ProfileResolutionDecision& outDecision);
 
 bool ParseBrushLabJson(
     const char* rawJson,
@@ -394,7 +484,8 @@ bool SelectBestCandidate(
     const std::vector<CandidateJson>& candidates,
     const std::string& expectedHostSha256,
     BrushLabRuntimeProfile& outProfile,
-    std::string* outError = nullptr);
+    std::string* outError = nullptr,
+    bool allowDevOverride = false);
 
 bool VerifyGuard(
     uintptr_t hostBase,

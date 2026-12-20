@@ -9,6 +9,7 @@
 #include "NativeBridge.h"
 #include "HostProfileV2Loader.h"
 #include "ToolPlusMessages.h"
+#include "UpdateChecker.h"
 #include "VhsvModule.h"
 #include <algorithm>
 #include <cstring>
@@ -27,6 +28,7 @@ static unsigned LAYER_LABEL_ID=0x7cf00108;
 static unsigned FLIP_CANVAS_CENTER_ID=0x7cf00109,FLIP_BRUSH_TIP_ID=0x7cf0010a,FLIP_WINDOW_CENTER_ID=0x7cf0010b;
 static unsigned BRUSH_HUD_ID=0x7cf0010c;
 static unsigned FILTER_PLUS_ROOT_ID=0x7cf0010d,FILTER_BLUR_GROUP_ID=0x7cf0010e;
+static unsigned CHECK_UPDATE_ID=0x7cf0010f;
 static constexpr uintptr_t RVA_MAKE_SEPARATOR_515=0x1a75730;
 static constexpr uintptr_t RVA_SET_CHECKED_515=0x1a3b120;
 static bool commandsRegistered;
@@ -111,7 +113,7 @@ static bool CapFlipPivot(){return menuBindingExplicit?menuBinding.capFlipPivotCo
 static bool IsGroup(unsigned id){return id==ROOT_ID||id==COLOR_GROUP_ID||id==FILTER_PLUS_ROOT_ID||id==FILTER_BLUR_GROUP_ID;}
 static bool IsLayerLabelCommand(unsigned id){return CapLayerLabel()&&id==LAYER_LABEL_ID;}
 static bool IsFlipPivotCommand(unsigned id){return CapFlipPivot()&&(id==FLIP_CANVAS_CENTER_ID||id==FLIP_BRUSH_TIP_ID||id==FLIP_WINDOW_CENTER_ID);}
-static bool IsCommand(unsigned id){return IsGroup(id)||id==COLOR_ID||id==TIME_ID||id==APPLY_ID||id==ABOUT_ID||id==BRUSH_HUD_ID||IsLayerLabelCommand(id)||IsFlipPivotCommand(id);}
+static bool IsCommand(unsigned id){return IsGroup(id)||id==COLOR_ID||id==TIME_ID||id==APPLY_ID||id==CHECK_UPDATE_ID||id==ABOUT_ID||id==BRUSH_HUD_ID||IsLayerLabelCommand(id)||IsFlipPivotCommand(id);}
 static unsigned char* Bytes(void* p){return static_cast<unsigned char*>(p);}
 template<class T> static T MFn(uint32_t boundRva,uintptr_t legacyRva){
     if(menuBindingExplicit)return reinterpret_cast<T>(Bytes(host)+boundRva);
@@ -151,7 +153,7 @@ static NativeShared MakeItem(unsigned id,const wchar_t* text,wchar_t mnemonic=0)
         // This native field requests the trailing "..." from the caption formatter;
         // execution uses the separate command resource above. Keep dialog suffixes
         // out of the raw title so CSP places them AFTER the access-key suffix.
-        *reinterpret_cast<unsigned*>(Bytes(item.object)+menuBinding.offItemEllipsis)=(id==COLOR_ID||id==ABOUT_ID)?1:0;
+        *reinterpret_cast<unsigned*>(Bytes(item.object)+menuBinding.offItemEllipsis)=(id==COLOR_ID||id==CHECK_UPDATE_ID||id==ABOUT_ID)?1:0;
     }
     MFn<void(*)(void*)>(menuBinding.rvaPwStringDestroy,0x20e61b0)(str);return item;
 }
@@ -235,8 +237,9 @@ static void RegisterCommands(){
     auto brushHud=add("742DEA58-ED6B-4402-BC11-20DFC6D08040","cspplusbrushsizehud",1,1);
     auto filterPlus=add("742DEA58-ED6B-4402-BC11-20DFC6D08040","cspplusfilterplusparent",1,1);
     auto filterBlur=add("742DEA58-ED6B-4402-BC11-20DFC6D08040","cspplusfilterblurparent",1,1);
-    unsigned ids[16]={root,color,time,group,apply,about,brushHud,filterPlus,filterBlur,0,0,0,0,0,0,0};
-    int count=9;
+    auto checkUpdate=add("742DEA58-ED6B-4402-BC11-20DFC6D08040","csppluscheckupdate",1,1);
+    unsigned ids[16]={root,color,time,group,apply,about,brushHud,filterPlus,filterBlur,checkUpdate,0,0,0,0,0,0};
+    int count=10;
     unsigned layerL=0,flipC=0,flipB=0,flipW=0;
     if(CapLayerLabel()){
         layerL=add("742DEA58-ED6B-4402-BC11-20DFC6D08040","csppluslayerlabelstyle",1,1);
@@ -253,7 +256,7 @@ static void RegisterCommands(){
     for(int i=0;i<count;++i){if(!ids[i])return;for(int j=0;j<i;++j)if(ids[i]==ids[j])return;}
     // Keep the existing configuration command name so saved shortcuts survive.
     ROOT_ID=root;COLOR_ID=color;TIME_ID=time;COLOR_GROUP_ID=group;APPLY_ID=apply;ABOUT_ID=about;BRUSH_HUD_ID=brushHud;
-    FILTER_PLUS_ROOT_ID=filterPlus;FILTER_BLUR_GROUP_ID=filterBlur;
+    FILTER_PLUS_ROOT_ID=filterPlus;FILTER_BLUR_GROUP_ID=filterBlur;CHECK_UPDATE_ID=checkUpdate;
     if(layerL){LAYER_LABEL_ID=layerL;}
     if(flipC&&flipB&&flipW){FLIP_CANVAS_CENTER_ID=flipC;FLIP_BRUSH_TIP_ID=flipB;FLIP_WINDOW_CENTER_ID=flipW;}
     commandsRegistered=true;
@@ -1535,6 +1538,7 @@ static NativeShared MakePlusMenu(bool includeSeparators){
         if(includeSeparators&&separatorReady)Append(menu.object,MakeSeparator());
     }
     Append(menu.object,MakeItem(COLOR_ID,L"工具设置",L'S'));
+    Append(menu.object,MakeItem(CHECK_UPDATE_ID,L"检查更新",L'U'));
     Append(menu.object,MakeItem(ABOUT_ID,L"关于清漆层"));
     return menu;
 }
@@ -1584,6 +1588,7 @@ static bool ApplyAvailable(){
 static bool CommandEnabled(unsigned id){
     if(id==APPLY_ID)return ApplyAvailable();
     if(id==BRUSH_HUD_ID)return BrushSizeHudModule::Available();
+    if(id==CHECK_UPDATE_ID)return !UpdateChecker::IsDialogOpen();
     if(IsFlipPivotCommand(id))return CanvasFlipModule::Active();
     return true;
 }
@@ -1612,6 +1617,7 @@ static void RunCommand(unsigned id){
     else if(id==TIME_ID)ShowWorkTimeStyle();
     else if(IsLayerLabelCommand(id))ShowLayerLabelStyle();
     else if(id==ABOUT_ID){if(!ShowAboutDialog())ShowCoreAction(id);}
+    else if(id==CHECK_UPDATE_ID){UpdateChecker::ShowUpdateDialog(CspPlus::CspPlusHost::GetNativeWindowHandle());}
     else if(id==APPLY_ID)ShowCoreAction(id);
     else if(id==BRUSH_HUD_ID){
         BrushSizeHudModule::ToggleFromShortcut();
@@ -1953,6 +1959,7 @@ void ShutdownUdmSmoothFilterZhRedirect() noexcept {
     g_udmHostModule=nullptr;
 }
 void ShutdownCspPlusMenu() noexcept {
+    UpdateChecker::Shutdown();
     ReleaseShared(g_mainFilterPlusSubmenu);
     ReleaseShared(g_nativeFilterSubmenu);
     ClearCachedSmoothItems();

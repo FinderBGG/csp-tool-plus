@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 // ABI 1. Independent math component, NOT a CSP SDK loader or native UI hook.
-// model: 0=SAI V-HSV, 1=ordinary HSV. Four input/output float32 values.
+// model: 0=V-HSV (Value-weighted HSV), 1=ordinary HSV. Four input/output float32 values.
 // Return 1 on success; 0 for invalid pointers/model/non-finite input. On error output is unchanged.
 // Caller owns valid buffers. Inputs are copied first, permitting in-place conversion.
 VHSV_API uint32_t CSP_VHSV_ABIVersion(void);

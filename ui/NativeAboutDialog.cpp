@@ -8,6 +8,7 @@
 #include "CspPlusCoreApi.h"
 #include "CspPlusInternal.h"
 #include "ChannelBBindings.h"
+#include "HostProfileSession.h"
 
 #include <HostProfile.h>
 #include <HostProfileV2.h>
@@ -300,6 +301,9 @@ bool ShowPrepared() {
     std::wstring headline = ToolPlusAboutContent::Name;
     headline += L"\r\n";
     headline += ToolPlusAboutContent::Version;
+    if (CspProfileV2::HostProfileSession::Instance().DevOverrideActive()) {
+        headline += L" [DEV PROFILE OVERRIDE]";
+    }
     headline += L"\r\n";
     headline += HostDisplayNameWide();
     SetText(header, headline, gApi.staticText);

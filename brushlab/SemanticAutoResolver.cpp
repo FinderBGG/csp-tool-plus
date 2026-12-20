@@ -996,10 +996,35 @@ bool VerifyProloguesAgainstImage(
     }
 }
 
+bool IsDevOverrideEnabledForL2() noexcept {
+    wchar_t envBuf[16]{};
+    const DWORD n = GetEnvironmentVariableW(L"CSPPLUS_ALLOW_DEV_PROFILE_OVERRIDE", envBuf, static_cast<DWORD>(_countof(envBuf)));
+    if (n > 0 && n < _countof(envBuf) &&
+        (envBuf[0] == L'1' || envBuf[0] == L'y' || envBuf[0] == L'Y' || envBuf[0] == L't' || envBuf[0] == L'T')) {
+        return true;
+    }
+    wchar_t localApp[MAX_PATH]{};
+    const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", localApp, MAX_PATH);
+    if (len > 0 && len < MAX_PATH - 40) {
+        wchar_t sentinel[MAX_PATH + 64]{};
+        std::swprintf(sentinel, _countof(sentinel), L"%ls\\CSPPlus\\ENABLE_DEV_PROFILE_OVERRIDE", localApp);
+        if (GetFileAttributesW(sentinel) != INVALID_FILE_ATTRIBUTES) {
+            return true;
+        }
+    }
+    return false;
+}
+
 bool TryResolveOrLoadLive(uintptr_t hostBase, const std::string& hostSha256) noexcept {
     auto& st = State();
     std::lock_guard<std::mutex> lock(st.mutex);
     st.attempted.store(true, std::memory_order_release);
+    // S02: Never read or write %LOCALAPPDATA%\CSPPlus\profiles\auto_<sha>.json in production
+    // unless explicit developer override is enabled.
+    if (!IsDevOverrideEnabledForL2()) {
+        st.recognized.store(false, std::memory_order_release);
+        return false;
+    }
     if (!hostBase || hostSha256.size() < 16) return false;
 
     const auto* basePtr = reinterpret_cast<const uint8_t*>(hostBase);

@@ -289,30 +289,97 @@ struct NativeSkinBinding {
 };
 
 // ============================================================================
-// Cross-DLL Read-Only C ABI Snapshot (exported by CSPMODVP.dll)
+// Cross-DLL Read-Only C ABI Snapshot (exported by CSPPlusCore.dll)
 // ============================================================================
+enum class ProfileTrustState : uint32_t {
+    Untrusted       = 0,
+    VerifiedInstall = 1, // <installDir>\profiles\<sha>.json matched index.json (size + fileSha256)
+    CompiledBuiltin = 2, // Built-in compiled host profile table
+    DevOverride     = 3, // Explicit developer override (env var or sentinel)
+    ScanCacheT1Only = 4  // T1-only runtime scan cache (restricted strictly to T1 fallback modules)
+};
+
+enum class ProfilePurpose : uint32_t {
+    None               = 0,
+    ProductionOfficial = 1,
+    DevOverride        = 2,
+    RuntimeScanT1Only  = 3
+};
+
+enum class ProfileCodeHashState : uint32_t {
+    NotConfigured = 0,
+    Verified      = 1,
+    Mismatch      = 2,
+    ReadFailed    = 3
+};
+
+inline constexpr uint32_t kProfileScopeNone         = 0u;
+inline constexpr uint32_t kProfileScopeChannelACore = 1u << 0;
+inline constexpr uint32_t kProfileScopeBrushLab     = 1u << 1;
+inline constexpr uint32_t kProfileScopeChannelBAll  = 1u << 2;
+inline constexpr uint32_t kProfileScopeChannelBT1   = 1u << 3;
+inline constexpr uint32_t kProfileScopeAllOfficial  =
+    kProfileScopeChannelACore | kProfileScopeBrushLab | kProfileScopeChannelBAll | kProfileScopeChannelBT1;
+
 #pragma pack(push, 8)
 struct HostProfileV2View {
-    uint32_t    structSize;      // sizeof(HostProfileV2View)
-    uint32_t    abiVersion;      // kPluginAbiVersion (2)
-    uint32_t    stageAReady;     // 1 once Stage A (disk SHA-256 + JSON select) finished
-    uint32_t    stageBReady;     // 1 once Stage B (runtime .text check) finished
-    uint32_t    profileRevision; // winning profileRevision (0 if unsupported)
-    uint32_t    source;          // static_cast<uint32_t>(ProfileSource)
-    uint32_t    family;          // static_cast<uint32_t>(HostFamily)
-    uint32_t    isPackedHost;    // 1 if packed host
-    uint32_t    safeModeActive;  // 1 if global crash-guard safe mode is active
-    uint32_t    hasProfile;      // 1 if a matching profile was selected
-    const char* exeSha256;       // 64-char lowercase hex (empty string if unavailable)
-    const char* codeSectionHash; // optional runtime/profile .text hash
-    const char* productVersion;  // e.g. "5.2.0.0"
-    const char* displayName;     // e.g. "CLIP STUDIO PAINT 5.2.0"
-    const char* profilePathUtf8; // winning JSON file path (empty for builtin)
-    const char* rawJsonUtf8;     // winning JSON UTF-8 content (nullptr/empty for builtin)
-    uint32_t    rawJsonLength;   // byte length of rawJsonUtf8
-    uint32_t    reserved[7];
+    uint32_t    structSize;             // sizeof(HostProfileV2View)
+    uint32_t    abiVersion;             // kPluginAbiVersion (2)
+    uint32_t    stageAReady;            // 1 once Stage A (disk SHA-256 + JSON select) finished
+    uint32_t    stageBReady;            // 1 once Stage B (runtime .text check) finished
+    uint32_t    profileRevision;        // winning profileRevision (0 if unsupported)
+    uint32_t    source;                 // static_cast<uint32_t>(ProfileSource)
+    uint32_t    family;                 // static_cast<uint32_t>(HostFamily)
+    uint32_t    isPackedHost;           // 1 if packed host
+    uint32_t    safeModeActive;         // 1 if global crash-guard safe mode is active
+    uint32_t    hasProfile;             // 1 if a matching profile was selected
+    const char* exeSha256;              // 64-char lowercase hex (empty string if unavailable)
+    const char* codeSectionHash;        // optional runtime/profile .text hash
+    const char* productVersion;         // e.g. "5.2.0.0"
+    const char* displayName;            // e.g. "CLIP STUDIO PAINT 5.2.0"
+    const char* profilePathUtf8;        // winning JSON file path (empty for builtin)
+    const char* rawJsonUtf8;            // winning JSON UTF-8 content (nullptr/empty for builtin)
+    uint32_t    rawJsonLength;          // byte length of rawJsonUtf8
+    uint32_t    trustState;             // static_cast<uint32_t>(ProfileTrustState)
+    uint32_t    purpose;                // static_cast<uint32_t>(ProfilePurpose)
+    uint32_t    codeHashState;          // static_cast<uint32_t>(ProfileCodeHashState)
+    uint32_t    allowedModuleScopeMask; // bitmask of kProfileScope*
+    uint32_t    reserved[3];
 };
 #pragma pack(pop)
+
+static_assert(sizeof(HostProfileV2View) == 120, "HostProfileV2View ABI size mismatch");
+
+inline const char* ProfileTrustStateName(ProfileTrustState t) noexcept {
+    switch (t) {
+    case ProfileTrustState::VerifiedInstall: return "verified-install";
+    case ProfileTrustState::CompiledBuiltin: return "compiled-builtin";
+    case ProfileTrustState::DevOverride:     return "dev-override";
+    case ProfileTrustState::ScanCacheT1Only: return "scan-cache-t1-only";
+    default:                                 return "untrusted";
+    }
+}
+
+inline const char* ProfilePurposeName(ProfilePurpose p) noexcept {
+    switch (p) {
+    case ProfilePurpose::ProductionOfficial: return "production-official";
+    case ProfilePurpose::DevOverride:        return "dev-override";
+    case ProfilePurpose::RuntimeScanT1Only:  return "runtime-scan-t1-only";
+    default:                                 return "none";
+    }
+}
+
+inline bool HostProfileViewAllowsScope(const HostProfileV2View* view, uint32_t requiredScopeMask) noexcept {
+    if (!view) return false;
+    if (view->structSize < sizeof(HostProfileV2View) || view->abiVersion != kPluginAbiVersion) return false;
+    if (!view->hasProfile) return false;
+    if (view->trustState == static_cast<uint32_t>(ProfileTrustState::Untrusted)) return false;
+    if (view->codeHashState == static_cast<uint32_t>(ProfileCodeHashState::Mismatch) ||
+        view->codeHashState == static_cast<uint32_t>(ProfileCodeHashState::ReadFailed)) {
+        return false;
+    }
+    return (view->allowedModuleScopeMask & requiredScopeMask) == requiredScopeMask;
+}
 
 inline const char* HostFamilyName(HostFamily f) noexcept {
     switch (f) {

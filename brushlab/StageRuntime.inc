@@ -9,7 +9,7 @@ using InitFn=bool(*)(void*,void*,const void*,const void*,const void*);
 using ExitFn=void(*)(void*);
 RowFn rowOriginal=nullptr;BeforeFn beforeOriginal=nullptr;InitFn initOriginal=nullptr;ExitFn exitOriginal=nullptr;
 uintptr_t base=0;bool attempted=false;std::atomic<bool> installed{false};
-bool bridgeMode=false;bool (*bridgeIsOwned)(uint32_t,const void*) noexcept = nullptr;
+bool bridgeMode=false;bool (*bridgeIsOwned)(uint32_t,const void*) = nullptr;
 __declspec(noinline) bool BridgeHookRow(CspModDefaultStageRowFn next,void* c,int32_t first,int32_t last,int32_t y,CspModRowSampleFn sample){
     if(!Active()){
         if(BrushLabVramHost::Enabled()&&BrushLabVramHost::TryRow(c,first,last,y,sample))return true;

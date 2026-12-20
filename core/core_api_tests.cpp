@@ -19,7 +19,7 @@
 #include "CspPlusInternal.h"
 #include <HostProfileV2.h>
 
-#include <cassert>
+#include "TestAssert.h"
 #include <cstdint>
 #include <cstdio>
 #include <cstring>
@@ -93,64 +93,64 @@ bool MockAbout() noexcept {
 
 void TestHooks() {
     using namespace CspPlus;
-    assert(CspPlusHooks::GetBaseAddr() != 0);
-    assert(CspPlusHooks::PatchStateHealthy());
+    CSPPLUS_REQUIRE(CspPlusHooks::GetBaseAddr() != 0);
+    CSPPLUS_REQUIRE(CspPlusHooks::PatchStateHealthy());
 
     // 1. IsPtrValid & SafeRead / TryGetValue
     uint64_t sentinel = 0x1122334455667788ULL;
-    assert(CspPlusHooks::IsPtrValid(&sentinel, sizeof(sentinel)));
-    assert(!CspPlusHooks::IsPtrValid(static_cast<uintptr_t>(0), 8));
-    assert(!CspPlusHooks::IsPtrValid(UINTPTR_MAX - 2u, 8));
+    CSPPLUS_REQUIRE(CspPlusHooks::IsPtrValid(&sentinel, sizeof(sentinel)));
+    CSPPLUS_REQUIRE(!CspPlusHooks::IsPtrValid(static_cast<uintptr_t>(0), 8));
+    CSPPLUS_REQUIRE(!CspPlusHooks::IsPtrValid(UINTPTR_MAX - 2u, 8));
 
     uint64_t readBack = 0;
-    assert(CspPlusHooks::TryGetValue(&sentinel, &readBack));
-    assert(readBack == sentinel);
+    { const bool _csp_ok = static_cast<bool>(CspPlusHooks::TryGetValue(&sentinel, &readBack)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusHooks::TryGetValue(&sentinel, &readBack)"); }
+    CSPPLUS_REQUIRE(readBack == sentinel);
 
     // 2. VirtualProtectCompat on a fresh RW page
     void* page = VirtualAlloc(nullptr, 4096, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
-    assert(page != nullptr);
+    CSPPLUS_REQUIRE(page != nullptr);
     auto* bytes = static_cast<uint8_t*>(page);
     bytes[0] = 0xAA; bytes[1] = 0xBB; bytes[2] = 0xCC; bytes[3] = 0xDD;
     DWORD oldProt = 0;
-    assert(CspPlusHooks::VirtualProtectCompat(page, 4096, PAGE_READONLY, &oldProt));
-    assert((oldProt & 0xFFu) == PAGE_READWRITE);
+    { const bool _csp_ok = static_cast<bool>(CspPlusHooks::VirtualProtectCompat(page, 4096, PAGE_READONLY, &oldProt)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusHooks::VirtualProtectCompat(page, 4096, PAGE_READONLY, &oldProt)"); }
+    CSPPLUS_REQUIRE((oldProt & 0xFFu) == PAGE_READWRITE);
 
     // 3. Transactional CodePatch + Abort rollback (on RO page -> temporarily RWX -> restored RO)
     const uint8_t patch[4] = {0x11, 0x22, 0x33, 0x44};
     CspPlusHooks::Begin();
-    assert(CspPlusHooks::CodePatch(bytes, patch, sizeof(patch)));
-    assert(std::memcmp(bytes, patch, 4) == 0);
+    { const bool _csp_ok = static_cast<bool>(CspPlusHooks::CodePatch(bytes, patch, sizeof(patch))); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusHooks::CodePatch(bytes, patch, sizeof(patch))"); }
+    CSPPLUS_REQUIRE(std::memcmp(bytes, patch, 4) == 0);
     CspPlusHooks::Abort();
-    assert(bytes[0] == 0xAA && bytes[1] == 0xBB && bytes[2] == 0xCC && bytes[3] == 0xDD);
+    CSPPLUS_REQUIRE(bytes[0] == 0xAA && bytes[1] == 0xBB && bytes[2] == 0xCC && bytes[3] == 0xDD);
 
     // Restore RW & free
     DWORD oldProt2 = 0;
-    assert(CspPlusHooks::VirtualProtectCompat(page, 4096, PAGE_READWRITE, &oldProt2));
-    assert(VirtualFree(page, 0, MEM_RELEASE) != FALSE);
+    { const bool _csp_ok = static_cast<bool>(CspPlusHooks::VirtualProtectCompat(page, 4096, PAGE_READWRITE, &oldProt2)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusHooks::VirtualProtectCompat(page, 4096, PAGE_READWRITE, &oldProt2)"); }
+    { const bool _csp_ok = static_cast<bool>(VirtualFree(page, 0, MEM_RELEASE) != FALSE); CSPPLUS_REQUIRE_MSG(_csp_ok, "VirtualFree(page, 0, MEM_RELEASE) != FALSE"); }
 
     // 4. Transactional MinHook Hook + Abort rollback + Commit/Seal
-    assert(TargetAdd(3, 4) == 7);
+    { const bool _csp_ok = static_cast<bool>(TargetAdd(3, 4) == 7); CSPPLUS_REQUIRE_MSG(_csp_ok, "TargetAdd(3, 4) == 7"); }
     CspPlusHooks::Begin();
-    assert(CspPlusHooks::Hook(reinterpret_cast<void*>(&TargetAdd),
+    { const bool _csp_ok = static_cast<bool>(CspPlusHooks::Hook(reinterpret_cast<void*>(&TargetAdd),
                               reinterpret_cast<void*>(&DetourAdd),
-                              reinterpret_cast<void**>(&gOrigAdd)));
+                              reinterpret_cast<void**>(&gOrigAdd))); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusHooks::Hook(reinterpret_cast<void*>(&TargetAdd), reinterpret_cast<void*>(&DetourAdd), reinterpret_cast<void**>(&gOrigAdd))"); }
     // Batched: not yet enabled until Commit()
-    assert(TargetAdd(3, 4) == 7);
-    assert(CspPlusHooks::Commit());
-    assert(TargetAdd(3, 4) == 107);
+    { const bool _csp_ok = static_cast<bool>(TargetAdd(3, 4) == 7); CSPPLUS_REQUIRE_MSG(_csp_ok, "TargetAdd(3, 4) == 7"); }
+    { const bool _csp_ok = static_cast<bool>(CspPlusHooks::Commit()); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusHooks::Commit()"); }
+    { const bool _csp_ok = static_cast<bool>(TargetAdd(3, 4) == 107); CSPPLUS_REQUIRE_MSG(_csp_ok, "TargetAdd(3, 4) == 107"); }
     // Abort after Commit before Seal must roll back the hook cleanly!
     CspPlusHooks::Abort();
-    assert(TargetAdd(3, 4) == 7);
+    { const bool _csp_ok = static_cast<bool>(TargetAdd(3, 4) == 7); CSPPLUS_REQUIRE_MSG(_csp_ok, "TargetAdd(3, 4) == 7"); }
 
     // Re-install and Seal permanently
     CspPlusHooks::Begin();
-    assert(CspPlusHooks::Hook(reinterpret_cast<void*>(&TargetAdd),
+    { const bool _csp_ok = static_cast<bool>(CspPlusHooks::Hook(reinterpret_cast<void*>(&TargetAdd),
                               reinterpret_cast<void*>(&DetourAdd),
-                              reinterpret_cast<void**>(&gOrigAdd)));
-    assert(CspPlusHooks::Commit());
-    assert(CspPlusHooks::Seal());
-    assert(TargetAdd(5, 6) == 111);
-    assert(CspPlusHooks::PatchStateHealthy());
+                              reinterpret_cast<void**>(&gOrigAdd))); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusHooks::Hook(reinterpret_cast<void*>(&TargetAdd), reinterpret_cast<void*>(&DetourAdd), reinterpret_cast<void**>(&gOrigAdd))"); }
+    { const bool _csp_ok = static_cast<bool>(CspPlusHooks::Commit()); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusHooks::Commit()"); }
+    { const bool _csp_ok = static_cast<bool>(CspPlusHooks::Seal()); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusHooks::Seal()"); }
+    { const bool _csp_ok = static_cast<bool>(TargetAdd(5, 6) == 111); CSPPLUS_REQUIRE_MSG(_csp_ok, "TargetAdd(5, 6) == 111"); }
+    CSPPLUS_REQUIRE(CspPlusHooks::PatchStateHealthy());
 }
 
 void TestStrings() {
@@ -164,15 +164,15 @@ void TestStrings() {
     CspPlusStrings::RegisterBatch(batch, 4);
 
     const wchar_t* pZh = CspPlusStrings::GetForLang(L"greeting", 0x0804u, L"fb");
-    assert(std::wcscmp(pZh, L"你好") == 0);
-    assert(std::wcscmp(CspPlusStrings::GetForLang(L"greeting", 0x0411u, L"fb"), L"こんにちは") == 0);
-    assert(std::wcscmp(CspPlusStrings::GetForLang(L"greeting", 0x0409u, L"fb"), L"Hello") == 0);
+    CSPPLUS_REQUIRE(std::wcscmp(pZh, L"你好") == 0);
+    CSPPLUS_REQUIRE(std::wcscmp(CspPlusStrings::GetForLang(L"greeting", 0x0411u, L"fb"), L"こんにちは") == 0);
+    CSPPLUS_REQUIRE(std::wcscmp(CspPlusStrings::GetForLang(L"greeting", 0x0409u, L"fb"), L"Hello") == 0);
     // Primary language match: zh-HK (0x0C04) shares primary LANG_CHINESE (0x04) with 0x0804
-    assert(std::wcscmp(CspPlusStrings::GetForLang(L"greeting", 0x0C04u, L"fb"), L"你好") == 0);
+    CSPPLUS_REQUIRE(std::wcscmp(CspPlusStrings::GetForLang(L"greeting", 0x0C04u, L"fb"), L"你好") == 0);
     // Unregistered language falls back to langId=0
-    assert(std::wcscmp(CspPlusStrings::GetForLang(L"greeting", 0x040Cu, L"fb"), L"DefaultHi") == 0);
+    CSPPLUS_REQUIRE(std::wcscmp(CspPlusStrings::GetForLang(L"greeting", 0x040Cu, L"fb"), L"DefaultHi") == 0);
     // Missing key falls back to caller fallback
-    assert(std::wcscmp(CspPlusStrings::GetForLang(L"missing_key", 0x0804u, L"fallback_val"), L"fallback_val") == 0);
+    CSPPLUS_REQUIRE(std::wcscmp(CspPlusStrings::GetForLang(L"missing_key", 0x0804u, L"fallback_val"), L"fallback_val") == 0);
 
     // Pointer stability after 120 re-registrations of same key and other keys
     for (int i = 0; i < 120; ++i) {
@@ -180,32 +180,32 @@ void TestStrings() {
         CspPlusStrings::Register(k.c_str(), 0x0804u, L"val");
     }
     CspPlusStrings::Register(L"greeting", 0x0804u, L"你好v2");
-    assert(std::wcscmp(pZh, L"你好") == 0);
-    assert(std::wcscmp(CspPlusStrings::GetForLang(L"greeting", 0x0804u, L"fb"), L"你好v2") == 0);
+    CSPPLUS_REQUIRE(std::wcscmp(pZh, L"你好") == 0);
+    CSPPLUS_REQUIRE(std::wcscmp(CspPlusStrings::GetForLang(L"greeting", 0x0804u, L"fb"), L"你好v2") == 0);
 }
 
 void TestHost(const wchar_t* tempIni) {
     using namespace CspPlus;
     wchar_t dir[1024]{};
-    assert(CspPlusHost::GetHostInstallDir(dir, 1024));
-    assert(dir[0] != L'\0');
+    { const bool _csp_ok = static_cast<bool>(CspPlusHost::GetHostInstallDir(dir, 1024)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusHost::GetHostInstallDir(dir, 1024)"); }
+    CSPPLUS_REQUIRE(dir[0] != L'\0');
 
     CspPlusInternal::SetConfigIniPathOverrideForTests(tempIni);
     wchar_t iniOut[1024]{};
-    assert(CspPlusHost::GetConfigIniPath(iniOut, 1024));
-    assert(std::wcscmp(iniOut, tempIni) == 0);
+    { const bool _csp_ok = static_cast<bool>(CspPlusHost::GetConfigIniPath(iniOut, 1024)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusHost::GetConfigIniPath(iniOut, 1024)"); }
+    CSPPLUS_REQUIRE(std::wcscmp(iniOut, tempIni) == 0);
 
-    assert(CspPlusHost::GetHostLanguage() != 0);
+    CSPPLUS_REQUIRE(CspPlusHost::GetHostLanguage() != 0);
     const auto theme = CspPlusHost::GetNativeThemeColors();
-    assert(theme.panelBg != theme.textPrimary);
+    CSPPLUS_REQUIRE(theme.panelBg != theme.textPrimary);
 
     // Log must preserve Win32 GetLastError()
     SetLastError(0x1357u);
     CspPlusHost::Logf("CoreApiTest", "self-test tick=%u", 42u);
-    assert(GetLastError() == 0x1357u);
+    CSPPLUS_REQUIRE(GetLastError() == 0x1357u);
 
     // Outside CSP host UI thread, ShowNativeMessage must return 0 (never IDOK)
-    assert(CspPlusHost::ShowNativeMessage(nullptr, L"test", L"test", MB_OKCANCEL) == 0);
+    { const bool _csp_ok = static_cast<bool>(CspPlusHost::ShowNativeMessage(nullptr, L"test", L"test", MB_OKCANCEL) == 0); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusHost::ShowNativeMessage(nullptr, L\"test\", L\"test\", MB_OKCANCEL) == 0"); }
 }
 
 void TestModulesAndAddresses(const wchar_t* tempIni) {
@@ -224,7 +224,7 @@ void TestModulesAndAddresses(const wchar_t* tempIni) {
     m2.isAvailableFn = AvailT2;
     m2.isActiveFn = ActiveT2;
     m2.setEnabledFn = SetT2;
-    assert(CspPlusModules::RegisterModule(m2));
+    { const bool _csp_ok = static_cast<bool>(CspPlusModules::RegisterModule(m2)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusModules::RegisterModule(m2)"); }
 
     ModuleDescriptor m0{};
     m0.name = "test.hsv";
@@ -235,56 +235,56 @@ void TestModulesAndAddresses(const wchar_t* tempIni) {
     m0.isAvailableFn = AvailT0;
     m0.isActiveFn = ActiveT0;
     m0.setEnabledFn = SetT0;
-    assert(CspPlusModules::RegisterModule(m0));
+    { const bool _csp_ok = static_cast<bool>(CspPlusModules::RegisterModule(m0)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusModules::RegisterModule(m0)"); }
 
     gLifecycleLog.clear();
-    assert(CspPlusModules::InitializeAll());
-    assert(gLifecycleLog.size() == 2);
-    assert(gLifecycleLog[0] == "init:T0");
-    assert(gLifecycleLog[1] == "init:T2");
-    assert(CspPlusAddresses::GetModuleStatus("test.hsv") == static_cast<uint8_t>(CspProfileV2::ModuleStatus::Ready));
+    { const bool _csp_ok = static_cast<bool>(CspPlusModules::InitializeAll()); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusModules::InitializeAll()"); }
+    CSPPLUS_REQUIRE(gLifecycleLog.size() == 2);
+    CSPPLUS_REQUIRE(gLifecycleLog[0] == "init:T0");
+    CSPPLUS_REQUIRE(gLifecycleLog[1] == "init:T2");
+    CSPPLUS_REQUIRE(CspPlusAddresses::GetModuleStatus("test.hsv") == static_cast<uint8_t>(CspProfileV2::ModuleStatus::Ready));
 
     FeatureState st{};
-    assert(CspPlusModules::GetCoreFeatureState(&st));
-    assert(st.size == 16u);
-    assert(st.available == (FeatureBits::HSV | FeatureBits::SmoothTransform));
-    assert(st.enabled == (FeatureBits::HSV | FeatureBits::SmoothTransform));
+    { const bool _csp_ok = static_cast<bool>(CspPlusModules::GetCoreFeatureState(&st)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusModules::GetCoreFeatureState(&st)"); }
+    CSPPLUS_REQUIRE(st.size == 16u);
+    CSPPLUS_REQUIRE(st.available == (FeatureBits::HSV | FeatureBits::SmoothTransform));
+    CSPPLUS_REQUIRE(st.enabled == (FeatureBits::HSV | FeatureBits::SmoothTransform));
 
     // Toggle SmoothTransform OFF and verify INI persistence
-    assert(CspPlusModules::SaveCoreFeatureSelection(FeatureBits::HSV));
-    assert(gModHsvEnabled && !gModTransEnabled);
-    assert(CspPlusModules::GetCoreFeatureState(&st));
-    assert(st.enabled == FeatureBits::HSV);
-    assert(GetPrivateProfileIntW(L"CoreFeatures", L"EnabledMask", 0, tempIni) == static_cast<INT>(FeatureBits::HSV));
+    { const bool _csp_ok = static_cast<bool>(CspPlusModules::SaveCoreFeatureSelection(FeatureBits::HSV)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusModules::SaveCoreFeatureSelection(FeatureBits::HSV)"); }
+    CSPPLUS_REQUIRE(gModHsvEnabled && !gModTransEnabled);
+    { const bool _csp_ok = static_cast<bool>(CspPlusModules::GetCoreFeatureState(&st)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusModules::GetCoreFeatureState(&st)"); }
+    CSPPLUS_REQUIRE(st.enabled == FeatureBits::HSV);
+    CSPPLUS_REQUIRE(GetPrivateProfileIntW(L"CoreFeatures", L"EnabledMask", 0, tempIni) == static_cast<INT>(FeatureBits::HSV));
 
     // Providers
     EffectsBatchProvider eff{MockCanApply, MockApply, MockSetDetailed};
     CspPlusModules::RegisterEffectsBatchProvider(eff);
-    assert(CspPlusModules::CanApplyEffects());
+    CSPPLUS_REQUIRE(CspPlusModules::CanApplyEffects());
     CspPlusModules::ApplyEffects();
-    assert(gApplyCount == 1);
+    CSPPLUS_REQUIRE(gApplyCount == 1);
     CspPlusModules::SetDetailedEffectsHistory(true);
-    assert(gDetailedHist);
+    CSPPLUS_REQUIRE(gDetailedHist);
 
     CustomAdjustmentProvider adj{MockAdjAvail, MockAdjDispatch, MockAdjCanCreate, MockAdjCreate, MockAdjTrackMouse};
     CspPlusModules::RegisterCustomAdjustmentProvider(adj);
-    assert(CspPlusModules::HasCustomAdjustmentLayers());
-    assert(CspPlusModules::TryDispatchCustomAdjustmentCommand(0x9999u));
-    assert(!CspPlusModules::TryDispatchCustomAdjustmentCommand(0x1111u));
-    assert(CspPlusModules::CanCreateCustomAdjustment(1u));
-    assert(CspPlusModules::CreateCustomAdjustment(1u));
+    CSPPLUS_REQUIRE(CspPlusModules::HasCustomAdjustmentLayers());
+    { const bool _csp_ok = static_cast<bool>(CspPlusModules::TryDispatchCustomAdjustmentCommand(0x9999u)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusModules::TryDispatchCustomAdjustmentCommand(0x9999u)"); }
+    { const bool _csp_ok = static_cast<bool>(!CspPlusModules::TryDispatchCustomAdjustmentCommand(0x1111u)); CSPPLUS_REQUIRE_MSG(_csp_ok, "!CspPlusModules::TryDispatchCustomAdjustmentCommand(0x1111u)"); }
+    CSPPLUS_REQUIRE(CspPlusModules::CanCreateCustomAdjustment(1u));
+    { const bool _csp_ok = static_cast<bool>(CspPlusModules::CreateCustomAdjustment(1u)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusModules::CreateCustomAdjustment(1u)"); }
     MSG msg{}; msg.message = WM_MOUSEMOVE;
-    assert(CspPlusModules::TrackCustomAdjustmentCanvasMouse(msg));
+    { const bool _csp_ok = static_cast<bool>(CspPlusModules::TrackCustomAdjustmentCanvasMouse(msg)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusModules::TrackCustomAdjustmentCanvasMouse(msg)"); }
 
     BrushBridgeProvider bb{MockGetBridge};
     CspPlusModules::RegisterBrushBridgeProvider(bb);
     CspModBrushBridgeV1 bridge{};
-    assert(CspPlusModules::QueryBrushBridgeV1(&bridge));
-    assert(gBridgeCalled && bridge.abiVersion == 1u);
+    { const bool _csp_ok = static_cast<bool>(CspPlusModules::QueryBrushBridgeV1(&bridge)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusModules::QueryBrushBridgeV1(&bridge)"); }
+    CSPPLUS_REQUIRE(gBridgeCalled && bridge.abiVersion == 1u);
 
     AboutDialogProvider ap{MockAbout};
     CspPlusModules::RegisterAboutDialogProvider(ap);
-    assert(CspPlusModules::ShowAboutDialog() && gAboutCalled);
+    { const bool _csp_ok = static_cast<bool>(CspPlusModules::ShowAboutDialog() && gAboutCalled); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspPlusModules::ShowAboutDialog() && gAboutCalled"); }
 
     // All 31 SmoothFilter bits (0..30)
     const char* all31[31] = {
@@ -303,16 +303,16 @@ void TestModulesAndAddresses(const wchar_t* tempIni) {
     for (const char* name : all31) {
         CSPPlus_NotifySmoothFilterLoaded(name);
     }
-    assert(CspPlusModules::GetLoadedSmoothFiltersMask() == ((1ULL << 31) - 1ULL));
+    CSPPLUS_REQUIRE(CspPlusModules::GetLoadedSmoothFiltersMask() == ((1ULL << 31) - 1ULL));
 
     // Shutdown reverse order: T2 then T0 (insertion reverse)
     CspPlusModules::ShutdownAll();
-    assert(gLifecycleLog.size() == 4);
+    CSPPLUS_REQUIRE(gLifecycleLog.size() == 4);
 
     // CspPlusAddresses safe queries without host profile
-    assert(CspPlusAddresses::ProfileView() != nullptr);
+    CSPPLUS_REQUIRE(CspPlusAddresses::ProfileView() != nullptr);
     CspPlusAddresses::SetModuleStatus("custom.unit", static_cast<uint8_t>(CspProfileV2::ModuleStatus::Ready));
-    assert(CspPlusAddresses::GetModuleStatus("custom.unit") == static_cast<uint8_t>(CspProfileV2::ModuleStatus::Ready));
+    CSPPLUS_REQUIRE(CspPlusAddresses::GetModuleStatus("custom.unit") == static_cast<uint8_t>(CspProfileV2::ModuleStatus::Ready));
 
     CspPlusInternal::ClearConfigIniPathOverrideForTests();
     DeleteFileW(tempIni);

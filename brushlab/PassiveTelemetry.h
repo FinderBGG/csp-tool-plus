@@ -222,13 +222,13 @@ struct CounterSnapshot {
     bool vramRibbonBrushHooked = false;
     uint64_t vramRibbonDabsSerialized = 0;
     uint32_t vramNaturalMediaMode = 0;
-    uint32_t vramSai2PaintMode = 0;
-    uint64_t vramSai2WetDabs = 0;
-    uint32_t vramSai2BlendingPct = 0;
-    uint32_t vramSai2PersistPct = 0;
-    bool     vramSai2LinkSliders = false;
-    uint32_t vramSai2LastFgRgb = 0;
-    uint32_t vramSai2LastPaintRgb = 0;
+    uint32_t vramColorMixPaintMode = 0;
+    uint64_t vramColorMixWetDabs = 0;
+    uint32_t vramColorMixingPct = 0;
+    uint32_t vramColorMixPersistPct = 0;
+    bool     vramColorMixLinkSliders = false;
+    uint32_t vramColorMixLastFgRgb = 0;
+    uint32_t vramColorMixLastPaintRgb = 0;
     struct B1CallerSlot {
         uint32_t rva = 0;
         uint64_t flushes = 0;

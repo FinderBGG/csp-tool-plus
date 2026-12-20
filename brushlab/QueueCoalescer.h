@@ -1,6 +1,26 @@
 #pragma once
 #include <cstdint>
+#ifdef BRUSHLAB_TEST_BUILD
 #include <cassert>
+#ifndef BRUSHLAB_CONTRACT_CHECK
+#define BRUSHLAB_CONTRACT_CHECK(expr) assert(expr)
+#endif
+#else
+#if defined(_MSC_VER)
+#include <intrin.h>
+#ifndef BRUSHLAB_CONTRACT_CHECK
+// S01: Keep fail-fast runtime contract enforcement in release DLL without emitting
+// __FILEW__ local absolute build paths via CRT _wassert().
+#define BRUSHLAB_CONTRACT_CHECK(expr) \
+    do { if (!(expr)) { __fastfail(7u /* FAST_FAIL_FATAL_APP_EXIT */); } } while (0)
+#endif
+#else
+#include <cstdlib>
+#ifndef BRUSHLAB_CONTRACT_CHECK
+#define BRUSHLAB_CONTRACT_CHECK(expr) do { if (!(expr)) { std::abort(); } } while (0)
+#endif
+#endif
+#endif
 
 namespace BrushLabQueue {
 // UI-thread-local scheduling policy only. The native list owns all requests.
@@ -77,7 +97,7 @@ struct State {
     int Start(void* manager,const SharedPair* borrowed,uint64_t e,uint64_t s,
               bool canDefer,const Ops& ops) {
         ++counters.entries;
-        assert(ops.start); // A published native hook must always have its original.
+        BRUSHLAB_CONTRACT_CHECK(ops.start); // A published native hook must always have its original.
         const bool changed=(epoch!=e||scope!=s)&&HasPending();
         if(changed){eligible=false;++revision;}
         if(selectedManager&&selectedManager!=manager){
@@ -97,7 +117,7 @@ struct State {
                         Drop(held,ops);
                     }
                 }else{
-                    assert(!held.object&&!held.control);
+                    BRUSHLAB_CONTRACT_CHECK(!held.object&&!held.control);
                     ++counters.retainRefused;
                     ++counters.reasons[static_cast<unsigned>(Reason::RetainRefused)];
                 }

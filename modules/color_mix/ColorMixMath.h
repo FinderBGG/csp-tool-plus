@@ -1,8 +1,8 @@
 #pragma once
 // Pure zero-Win32 math, pixel blending, and SubTool side-table logic for
-// channelB.sai2Blend (SAI2 Vivid / Deep brush blending modes).
+// channelB.colorMix (ColorMix Vivid / Deep brush blending modes).
 //
-// Exact formulas reverse-engineered from SAI2 (sai2.exe @ 0x32210, 0x32280, 0x32830):
+// Perceptual pigment mixing formulas (Vivid / Deep luminance-preserving carry & modulation):
 //   Given foreground sRGB P = (Pr, Pg, Pb) in [0,1], canvas sRGB C = (Cr, Cg, Cb) in [0,1],
 //   canvas alpha ac in [0,1]:
 //     1. NormalizeChroma(X): v = max(Xr, Xg, Xb); if v <= 0 return (1,1,1), else X / v.
@@ -22,7 +22,7 @@
 #include <map>
 #include <string>
 
-namespace Sai2BlendMath {
+namespace ColorMixMath {
 
 enum class PaintMode : uint32_t {
     Normal   = 0,
@@ -34,18 +34,18 @@ inline constexpr int32_t  kPropBrushCompositeMode     = 0x001e;     // Ink -> Bl
 inline constexpr int32_t  kPropBrushHardness          = 0x0406;     // Brush tip -> Hardness (硬度, 1..100, anchors 轮廓散焦)
 inline constexpr int32_t  kPropBrushUsePatternImage   = 0x0431;     // Brush tip -> Tip shape (0=圆形, 1=素材)
 inline constexpr int32_t  kPropBrushWaterColorType    = 0x0438;     // Color Mixing -> 基色混合 (0=混色/WetM3, 1=渗化/WetM1, 2=叠色/WetM2)
-inline constexpr int32_t  kSai2NativeWaterColorType   = 2;          // Underlying native 0x0438 mode for 鲜艳/深沉（SAI2）: 2=叠色/WetM2 (keeps 合成模式 0x001e ENABLED!)
+inline constexpr int32_t  kColorMixNativeWaterColorType   = 2;          // Underlying native 0x0438 mode for 鲜艳/深沉（ColorMix）: 2=叠色/WetM2 (keeps 合成模式 0x001e ENABLED!)
 inline constexpr int32_t  kPropBrushMixColor          = 0x0439;     // Color Mixing -> Amount of paint (颜料量, 0..100 -> Blending = 100 - val)
 inline constexpr int32_t  kPropBrushMixAlpha          = 0x043b;     // Color Mixing -> Density of paint (颜料浓度, 0..100)
 inline constexpr int32_t  kPropBrushMixAlphaEffector  = 0x043c;     // Color Mixing -> Density of paint dynamics (颜料浓度 笔压/速度/随机)
 inline constexpr int32_t  kPropBrushMixColorExtension = 0x043d;     // Color Mixing -> Color stretch (色彩延伸, 0..100 -> Persistence = min(95, val))
 inline constexpr int32_t  kPropBrushUseWaterColor     = 0x043e;     // Color Mixing -> ON/OFF toggle (bool)
 inline constexpr int32_t  kPropBrushColorMixingMode   = 0x043f;     // Color Mixing -> Mixing mode (混色模式: 0=标准, 1=感官混合)
-inline constexpr int32_t  kPropSai2NormTrans          = 0x005a1201; // Positive 31-bit synthetic propId ("通常化透明像素"); MUST be >= 0 so CSP click dispatcher (test esi,esi; js) accepts clicks!
-inline constexpr int32_t  kPropSai2Defocus            = 0x005a1202; // Positive 31-bit synthetic propId ("轮廓散焦", wt=0 slider/indicator, 1..100)
-inline constexpr int32_t  kPropSai2DefocusMaterial    = 0x005a1203; // Positive 31-bit synthetic propId ("应用到素材笔尖", wt=3 checkbox)
-inline constexpr int32_t  kPropSai2DefocusEnable      = 0x005a1204; // Leading CheckBox propId for "轮廓散焦" (mutually exclusive with 硬度)
-inline constexpr int32_t  kPropSai2HardnessEnable     = 0x005a1205; // Leading CheckBox propId for native "硬度" (0x0406)
+inline constexpr int32_t  kPropColorMixNormTrans          = 0x005a1201; // Positive 31-bit synthetic propId ("通常化透明像素"); MUST be >= 0 so CSP click dispatcher (test esi,esi; js) accepts clicks!
+inline constexpr int32_t  kPropColorMixDefocus            = 0x005a1202; // Positive 31-bit synthetic propId ("轮廓散焦", wt=0 slider/indicator, 1..100)
+inline constexpr int32_t  kPropColorMixDefocusMaterial    = 0x005a1203; // Positive 31-bit synthetic propId ("应用到素材笔尖", wt=3 checkbox)
+inline constexpr int32_t  kPropColorMixDefocusEnable      = 0x005a1204; // Leading CheckBox propId for "轮廓散焦" (mutually exclusive with 硬度)
+inline constexpr int32_t  kPropColorMixHardnessEnable     = 0x005a1205; // Leading CheckBox propId for native "硬度" (0x0406)
 inline constexpr int32_t  kSynthValueVivid        = 0x101;
 inline constexpr int32_t  kSynthValueDeep         = 0x102;
 inline constexpr wchar_t  kLabelVivid[]           = L"\u9c9c\u8273";                         // 鲜艳
@@ -78,7 +78,7 @@ inline constexpr wchar_t  kHelpBodyWaterColor[]   =
 
 // Sub Tool Detail bottom HelpBox lookup (returns true when custom title and/or body should be applied).
 // Normalizes Dual Brush propIds [0xc350..0x1869f] while preserving 0x005a120x synthetic propIds.
-inline bool LookupSai2PropHelpText(int32_t propId, const wchar_t*& outTitle, const wchar_t*& outBody) noexcept {
+inline bool LookupColorMixPropHelpText(int32_t propId, const wchar_t*& outTitle, const wchar_t*& outBody) noexcept {
     outTitle = nullptr;
     outBody  = nullptr;
     int32_t normId = propId;
@@ -86,16 +86,16 @@ inline bool LookupSai2PropHelpText(int32_t propId, const wchar_t*& outTitle, con
         normId -= 0xc350;
     }
     switch (normId) {
-        case kPropSai2NormTrans:
+        case kPropColorMixNormTrans:
             outTitle = kHelpTitleNormTrans;
             outBody  = kHelpBodyNormTrans;
             return true;
-        case kPropSai2Defocus:
-        case kPropSai2DefocusEnable:
+        case kPropColorMixDefocus:
+        case kPropColorMixDefocusEnable:
             outTitle = kHelpTitleDefocus;
             outBody  = kHelpBodyDefocus;
             return true;
-        case kPropSai2DefocusMaterial:
+        case kPropColorMixDefocusMaterial:
             outTitle = kHelpTitleDefocusMaterial;
             outBody  = kHelpBodyDefocusMaterial;
             return true;
@@ -109,33 +109,33 @@ inline bool LookupSai2PropHelpText(int32_t propId, const wchar_t*& outTitle, con
 }
 inline constexpr uint8_t  kDefocusMinPct          = 1u;
 inline constexpr uint8_t  kDefocusMaxPct          = 100u;
-inline constexpr double   kSai2DefocusIndicatorStops[5] = { 1.0, 8.0, 25.0, 50.0, 100.0 };  // 5-stop indicator defaults (min=1 aligned with native 硬度 1..100)
+inline constexpr double   kColorMixDefocusIndicatorStops[5] = { 1.0, 8.0, 25.0, 50.0, 100.0 };  // 5-stop indicator defaults (min=1 aligned with native 硬度 1..100)
 inline constexpr size_t   kMaxStoredModes         = 2048;
 
 inline constexpr uint32_t kStateFlagSelfMix       = 1u << 0;  // Active same-stroke self-mix for Vivid/Deep
-inline constexpr uint32_t kStateFlagCarry         = 1u << 1;  // Active SAI2 0x32300 dab-average pigment carry
-inline constexpr uint32_t kStateFlagNormTrans     = 1u << 2;  // 通常化透明像素 (native CSP blend modes + SAI2)
+inline constexpr uint32_t kStateFlagCarry         = 1u << 1;  // Active ColorMix bristle-carry dab-average pigment carry
+inline constexpr uint32_t kStateFlagNormTrans     = 1u << 2;  // 通常化透明像素 (native CSP blend modes + ColorMix)
 inline constexpr uint32_t kStateFlagTransparentFg = 1u << 3;  // Foreground is transparent ('C' eraser)
 inline constexpr uint32_t kStateFlagHasFg         = 1u << 4;  // fgColorBgr populated from live color model
-inline constexpr uint32_t kStateFlagSoftOpaqueCap = 1u << 5;  // sai2.exe 0x3b1: explicit Watercolor/Blur 0x32a5f opaque softening ON
-inline constexpr uint32_t kStateFlagPressureBlend = 1u << 6;  // sai2.exe 0x4cb5e: kLoad *= p_eff
-inline constexpr uint32_t kStateFlagPressureDilute= 1u << 7;  // sai2.exe 0x4cb99: kDilute *= p_eff
-inline constexpr uint32_t kStateFlagKeepOpacity   = 1u << 8;  // sai2.exe 0x3b5: sampler 3/4*prevAAvg threshold + prevCPre replacement
-inline constexpr uint32_t kStateFlagNormTransNonTs= 1u << 9;  // SAI2 non-[TS] mode for the 8 special blend modes
+inline constexpr uint32_t kStateFlagSoftOpaqueCap = 1u << 5;  // bristle-carry model: explicit Watercolor/Blur stroke-end/opacity control opaque softening ON
+inline constexpr uint32_t kStateFlagPressureBlend = 1u << 6;  // bristle-carry model: kLoad *= p_eff
+inline constexpr uint32_t kStateFlagPressureDilute= 1u << 7;  // bristle-carry model: kDilute *= p_eff
+inline constexpr uint32_t kStateFlagKeepOpacity   = 1u << 8;  // bristle-carry model: sampler 3/4*prevAAvg threshold + prevCPre replacement
+inline constexpr uint32_t kStateFlagNormTransNonTs= 1u << 9;  // ColorMix non-[TS] mode for the 8 special blend modes
 inline constexpr uint32_t kStateFlagLinkCspSliders= 1u << 10; // Auto-link CSP Wet paintAmt/alphaAmt to Blending/Persistence
-inline constexpr uint32_t kStateFlagSoftOpaqueAuto= 1u << 11; // Auto-gate 0x32a5f: OFF for Brush/WetM3, ON for Watercolor/WetM2/WetM1
+inline constexpr uint32_t kStateFlagSoftOpaqueAuto= 1u << 11; // Auto-gate stroke-end/opacity control: OFF for Brush/WetM3, ON for Watercolor/WetM2/WetM1
 inline constexpr uint32_t kStateFlagHasSubToolOvr = 1u << 12; // Current subtool has an explicit per-subtool SubToolParamStore entry
 
-inline constexpr uint32_t kExtFlagDiamCadence     = 1u << 0;  // Use sai2.exe 0x2ead0 diameter-adaptive spacing cadence
-inline constexpr uint32_t kExtFlagWcD0Fill        = 1u << 1;  // sai2.exe 0x3b6: Water Color Dilution==0% empty pixel fill with prevOut
-inline constexpr uint32_t kExtFlagStrokeEndFlush  = 1u << 2;  // sai2.exe 0xcad==1 (0x327ac): stroke-end flush attenuation by prevAAvg
+inline constexpr uint32_t kExtFlagDiamCadence     = 1u << 0;  // Use bristle-carry model diameter-adaptive spacing cadence
+inline constexpr uint32_t kExtFlagWcD0Fill        = 1u << 1;  // bristle-carry model: Water Color Dilution==0% empty pixel fill with prevOut
+inline constexpr uint32_t kExtFlagStrokeEndFlush  = 1u << 2;  // bristle-carry model==1 (stroke-end/opacity control): stroke-end flush attenuation by prevAAvg
 inline constexpr uint32_t kExtFlagLiveAlphaAmt    = 1u << 4;  // ctx+CtxOff(0x280)[15:0] carries live per-dab CSP 0x043b+0x043c effector alphaAmt15
 inline constexpr uint32_t kExtFlagLivePaintAmt    = 1u << 5;  // ctx+CtxOff(0x280)[31:16] carries (live linear CSP 0x0439+0x043a paintAmt15 + 1)
-inline constexpr uint32_t kExtFlagReservoir2D     = 1u << 6;  // Scheme 2: GPU 0-readback whole-footprint 0x32300 reservoir (default; matches CPU/SAI2)
+inline constexpr uint32_t kExtFlagReservoir2D     = 1u << 6;  // Scheme 2: GPU 0-readback whole-footprint bristle-carry reservoir (default; matches CPU/ColorMix)
 inline constexpr uint32_t kExtFlagReservoirLocal  = 1u << 7;  // Scheme 2 opt-in (Reservoir2D=2): 64x64 per-bristle 2D local advection (PS Mixer Brush style)
 
 // Exact inverse of CSP 5.2.1 0x27b78a0 / UDM 4.0.5 0x201b620 WetM2 pow(paintAmt, 2.5) * 32768 curve:
-// restores linear 颜料量 in [0, 1] so SAI2's pow(p, 1.6) is applied once (not p^(2.5*1.6) = p^4.0).
+// restores linear 颜料量 in [0, 1] so ColorMix's pow(p, 1.6) is applied once (not p^(2.5*1.6) = p^4.0).
 inline float LinearizeCspWetM2PaintAmt01(uint32_t cspCurvedPaintAmt15) noexcept {
     if (cspCurvedPaintAmt15 == 0u) return 0.0f;
     if (cspCurvedPaintAmt15 >= 32768u) return 1.0f;
@@ -227,13 +227,13 @@ inline CategorySliceRange RemapCategorySliceRange(
 // is unchecked, or the module is disabled in Settings), force-disable MixAlpha + its 0x043c
 // effector button if native mode is 叠色 OR Color Mixing (0x043e) is turned OFF.
 inline bool ShouldDisableMixAlphaRow(
-    bool sai2ModeActive,
+    bool colorMixModeActive,
     int32_t nativeWaterColorType,
     bool hasUseWaterColor,
     int32_t useWaterColor) noexcept
 {
-    if (sai2ModeActive) return false;
-    if (nativeWaterColorType == kSai2NativeWaterColorType) return true;
+    if (colorMixModeActive) return false;
+    if (nativeWaterColorType == kColorMixNativeWaterColorType) return true;
     if (hasUseWaterColor && useWaterColor == 0) return true;
     return false;
 }
@@ -254,51 +254,51 @@ inline bool ShouldTrackToolPropPanelForPropDescMap(
     return hasBlend || hasHard || hasPat || hasMixAlpha || hasWaterColor || hasUseWaterColor;
 }
 
-// Disassembly-proven sai2.exe batch engine constants (sai2.exe @ 0x5015f, 0x3a2d40, 0x3a2d68,
+// Multi-dab batch carry engine constants (calibrated cadence & overlap parameters,
 // 0x31a51, 0x4d2a0, 0x4cbb5, 0x208800):
-//   - SAI2 Brush (0x10) / WaterColor (0x11) execute 0x32300 ONCE per batch of N={3,7,11,16,20} dabs
+//   - ColorMix Brush (0x10) / WaterColor (0x11) execute bristle-carry ONCE per batch of N={3,7,11,16,20} dabs
 //     spanning ~0.50 D (7 * 0.0729 = 0.510 D, 11 * 0.0469 = 0.516 D, 16 * 0.03125 = 0.500 D),
 //     NOT once per single 0.125 D dab!
 //   - Each batch's combined two-pass mask M_k = B_{k-1} U A_k produces a steady-state prior-batch
 //     footprint overlap of ~0.675 (0.67..0.69 across all hardness presets r9=0..3) at 100% density.
-inline constexpr double kSai2RefBatchSpanD    = 0.50;
-inline constexpr float  kSai2RefBatchCount    = 7.0f;
-inline constexpr float  kSai2RefBatchWakeBase = 0.675f;
+inline constexpr double kColorMixRefBatchSpanD    = 0.50;
+inline constexpr float  kColorMixRefBatchCount    = 7.0f;
+inline constexpr float  kColorMixRefBatchWakeBase = 0.675f;
 
-// Longitudinal color cross-fade cap (mimics sai2.exe 0x42c768 A/B two-batch cross-fade window)
-// for already-painted stroke pixels (stA > 0) in WetM2 SAI2 mode:
+// Longitudinal color cross-fade cap (mimics bristle-carry model A/B two-batch cross-fade window)
+// for already-painted stroke pixels (stA > 0) in WetM2 ColorMix mode:
 //   - stepD >= 0.75 D (first dab / wide jump): 32768 (100% full color, zero lag)
 //   - Dense/normal spacing (0.01..0.25 D): 1 - exp(-max(0.025, stepD) / 0.30)
-//     (5% spacing -> ~15.4%/dab, 10% spacing -> ~28.3%/dab -> ~81% cross-fade per 0.50D SAI2 batch!)
+//     (5% spacing -> ~15.4%/dab, 10% spacing -> ~28.3%/dab -> ~81% cross-fade per 0.50D ColorMix batch!)
 //   - Applied ONLY as wSrc = min(wSrc, effFlow15) on stA > 0; leaves outer alpha contour,
-//     Dab-0 color, low-density soft brushes, and non-SAI2 brushes 100% untouched!
-inline constexpr double kSai2ColorFlowTauD = 0.30;
+//     Dab-0 color, low-density soft brushes, and non-ColorMix brushes 100% untouched!
+inline constexpr double kColorMixColorFlowTauD = 0.30;
 
-inline uint32_t ComputeSai2ColorFlowQ15(double stepD) noexcept {
+inline uint32_t ComputeColorMixColorFlowQ15(double stepD) noexcept {
     if (stepD >= 0.75) return 32768u;
     const double effStep = (stepD < 0.025) ? 0.025 : stepD;
-    const double flow = 1.0 - std::exp(-effStep / kSai2ColorFlowTauD);
+    const double flow = 1.0 - std::exp(-effStep / kColorMixColorFlowTauD);
     const int q = static_cast<int>(flow * 32768.0 + 0.5);
     return (q <= 1) ? 1u : ((q >= 32768) ? 32768u : static_cast<uint32_t>(q));
 }
 
 // Effective two-batch mask prior-stroke wake fraction for a moving round brush under per-dab
-// brush density d in [0, 1] (d=1 -> 0.675 exact 2D sai2.exe batch overlap; lower density reduces
-// wake fraction identically to sai2.exe @ 0x20be20!).
-inline float ComputeSai2DiskWakeBase(float effectiveDensity) noexcept {
+// brush density d in [0, 1] (d=1 -> 0.675 exact 2D bristle-carry model batch overlap; lower density reduces
+// wake fraction identically to bristle-carry model!).
+inline float ComputeColorMixDiskWakeBase(float effectiveDensity) noexcept {
     if (effectiveDensity <= 0.0f) return 0.0f;
-    if (effectiveDensity >= 1.0f) return kSai2RefBatchWakeBase;
-    return kSai2RefBatchWakeBase * (effectiveDensity / (effectiveDensity + 0.165f * (1.0f - effectiveDensity)));
+    if (effectiveDensity >= 1.0f) return kColorMixRefBatchWakeBase;
+    return kColorMixRefBatchWakeBase * (effectiveDensity / (effectiveDensity + 0.165f * (1.0f - effectiveDensity)));
 }
 
-// Disassembly-proven sai2.exe 5-tier defocus coupling (sai2.exe @ 0x3a2d40, 0x3a2d68, 0x501c4..0x501f4,
+// Calibrated bristle-carry model 5-tier defocus coupling (bristle-carry model, defocus-LUT, 0x501c4..0x501f4,
 // 0x4cbb5..0x4cc4f, 0x200264):
 //   s = 0.00 (hardest, r9=4): N=20, minStepD=0.0234375, batchSpan=0.46875 D, 2D prior-batch wake=0.4973
 //   s = 0.08 (hard,    r9=3): N=16, minStepD=0.0312500, batchSpan=0.50000 D, 2D prior-batch wake=0.4358
 //   s = 0.25 (medium,  r9=2): N=11, minStepD=0.0468750, batchSpan=0.51563 D, 2D prior-batch wake=0.3617
 //   s = 0.50 (soft,    r9=1): N= 7, minStepD=0.0729167, batchSpan=0.51042 D, 2D prior-batch wake=0.2857
 //   s = 1.00 (softest, r9=0): N= 3, minStepD=0.1250000, batchSpan=0.37500 D, 2D prior-batch wake=0.2264
-inline float InterpSai2DefocusStops5(float s, const float (&vals)[5]) noexcept {
+inline float InterpColorMixDefocusStops5(float s, const float (&vals)[5]) noexcept {
     static constexpr float kStops[5] = { 0.00f, 0.08f, 0.25f, 0.50f, 1.00f };
     if (s <= kStops[0]) return vals[0];
     if (s >= kStops[4]) return vals[4];
@@ -311,20 +311,20 @@ inline float InterpSai2DefocusStops5(float s, const float (&vals)[5]) noexcept {
     return vals[4];
 }
 
-inline float ComputeSai2DefocusBatchCount(float defocusSoftness01) noexcept {
+inline float ComputeColorMixDefocusBatchCount(float defocusSoftness01) noexcept {
     static constexpr float kCounts[5] = { 20.0f, 16.0f, 11.0f, 7.0f, 3.0f };
-    return InterpSai2DefocusStops5(defocusSoftness01, kCounts);
+    return InterpColorMixDefocusStops5(defocusSoftness01, kCounts);
 }
 
-inline double ComputeSai2DefocusBatchSpanD(float defocusSoftness01) noexcept {
+inline double ComputeColorMixDefocusBatchSpanD(float defocusSoftness01) noexcept {
     static constexpr float kSpans[5] = { 0.46875f, 0.50000f, 0.515625f, 0.510417f, 0.37500f };
-    return static_cast<double>(InterpSai2DefocusStops5(defocusSoftness01, kSpans));
+    return static_cast<double>(InterpColorMixDefocusStops5(defocusSoftness01, kSpans));
 }
 
-inline float ComputeSai2DefocusWakeBase(float effectiveDensity, float defocusSoftness01) noexcept {
+inline float ComputeColorMixDefocusWakeBase(float effectiveDensity, float defocusSoftness01) noexcept {
     if (effectiveDensity <= 0.0f) return 0.0f;
     static constexpr float kWakes[5] = { 0.4973f, 0.4358f, 0.3617f, 0.2857f, 0.2264f };
-    const float base = InterpSai2DefocusStops5(defocusSoftness01, kWakes);
+    const float base = InterpColorMixDefocusStops5(defocusSoftness01, kWakes);
     if (effectiveDensity >= 1.0f) return base;
     return base * (effectiveDensity / (effectiveDensity + 0.165f * (1.0f - effectiveDensity)));
 }
@@ -406,9 +406,9 @@ inline constexpr bool IsGpuNormTransExtraBlendMode(int32_t blendMode) noexcept {
     }
 }
 
-// SAI2 "8 Special Blending Modes" (sai2.exe .rdata @ 0x3b45a0) that distinguish non-[TS] (applies srcA prior to
+// ColorMix "8 Special Blending Modes" (bristle-carry model .rdata @ 0x3b45a0) that distinguish non-[TS] (applies srcA prior to
 // clamping while still landing Normal on dstA==0) vs [TS] (strict Porter-Duff).
-inline constexpr bool IsSai2SpecialNonTsBlendMode(int32_t blendMode) noexcept {
+inline constexpr bool IsColorMixSpecialNonTsBlendMode(int32_t blendMode) noexcept {
     switch (blendMode) {
         case 3:  // Color Burn
         case 4:  // Linear Burn / Shade
@@ -427,76 +427,76 @@ inline constexpr bool IsSai2SpecialNonTsBlendMode(int32_t blendMode) noexcept {
 }
 
 // Cross-DLL ABI state snapshot (CSPMODVP.dll -> CSP_BrushLab.dll via GetProcAddress).
-struct Sai2BrushStateV2 {
+struct ColorMixBrushStateV2 {
     uint32_t structSize       = 32u;
     uint32_t paintMode        = 0u;     // 0=Normal, 1=Vivid, 2=Deep, 3=Multiply
     uint32_t flags            = 0u;     // kStateFlag*
     uint32_t fgColorBgr       = 0u;     // Live foreground color B | (G<<8) | (R<<16)
     uint32_t selfMixGainQ15   = 32768u; // Legacy gain (32768 = 1.0x)
-    uint32_t carryPersistQ15  = 18022u; // SAI2 0x32300 Persistence in Q15 (default 0.55)
+    uint32_t carryPersistQ15  = 18022u; // ColorMix bristle-carry Persistence in Q15 (default 0.55)
     uint32_t strokeResetEpoch = 0u;     // Increments on tool/mode/setting change
-    uint32_t reserved         = 14746u; // SAI2 0x32300 Blending in Q15 (default 0.45; 0 -> fallback 0.45)
+    uint32_t reserved         = 14746u; // ColorMix bristle-carry Blending in Q15 (default 0.45; 0 -> fallback 0.45)
 };
-static_assert(sizeof(Sai2BrushStateV2) == 32u, "Sai2BrushStateV2 ABI size mismatch");
+static_assert(sizeof(ColorMixBrushStateV2) == 32u, "ColorMixBrushStateV2 ABI size mismatch");
 
-// Purely additive extended cross-DLL ABI snapshot (optional CSPPlus_QuerySai2BrushStateV3 export).
-struct Sai2BrushStateExtV3 {
+// Purely additive extended cross-DLL ABI snapshot (optional CSPPlus_QueryColorMixBrushStateV3 export).
+struct ColorMixBrushStateExtV3 {
     uint32_t structSize       = 64u;
     uint32_t version          = 3u;
-    uint32_t dilutionQ15      = 0u;      // SAI2 Dilution in Q15 [0..32768]
-    uint32_t minPressureQ15   = 0u;      // SAI2 Min Pressure in Q15 [0..32768]
+    uint32_t dilutionQ15      = 0u;      // ColorMix Dilution in Q15 [0..32768]
+    uint32_t minPressureQ15   = 0u;      // ColorMix Min Pressure in Q15 [0..32768]
     uint32_t cadenceDQ15      = 4096u;   // Base spacing cadence in Q15 of D (4096 = 0.125 D)
-    uint32_t minCadenceDQ15   = 4096u;   // Min diameter-adaptive cadence in Q15 of D (sai2.exe 0x2ead0)
+    uint32_t minCadenceDQ15   = 4096u;   // Min diameter-adaptive cadence in Q15 of D (bristle-carry model)
     uint32_t subToolOpacity15 = 0u;      // Live subtool opacity in Q15 (0 = unknown)
     uint32_t extFlags         = 0u;      // kExtFlag*
     uint32_t reserved[8]      = {};
 };
-static_assert(sizeof(Sai2BrushStateExtV3) == 64u, "Sai2BrushStateExtV3 ABI size mismatch");
+static_assert(sizeof(ColorMixBrushStateExtV3) == 64u, "ColorMixBrushStateExtV3 ABI size mismatch");
 
-inline constexpr float kDefaultSai2Blending    = 0.45f;
-inline constexpr float kDefaultSai2Persistence = 0.55f;
-inline constexpr float kDefaultSai2CadenceD    = 0.125f;
+inline constexpr float kDefaultColorMixing    = 0.45f;
+inline constexpr float kDefaultColorMixPersistence = 0.55f;
+inline constexpr float kDefaultColorMixCadenceD    = 0.125f;
 
-inline float GetSai2Blending01(const Sai2BrushStateV2& st) noexcept {
-    if (st.reserved == 0u) return kDefaultSai2Blending;
+inline float GetColorMixing01(const ColorMixBrushStateV2& st) noexcept {
+    if (st.reserved == 0u) return kDefaultColorMixing;
     // Allow explicit 0% via sentinel 0x80000000u, otherwise Q15 in [1..32768] -> [0..1]
     if (st.reserved == 0x80000000u) return 0.0f;
     const uint32_t q15 = (st.reserved > 32768u) ? 32768u : st.reserved;
     return float(q15) * (1.0f / 32768.0f);
 }
 
-inline float GetSai2Persistence01(const Sai2BrushStateV2& st) noexcept {
+inline float GetColorMixPersistence01(const ColorMixBrushStateV2& st) noexcept {
     if (st.carryPersistQ15 == 0x80000000u) return 0.0f;
     const uint32_t q15 = (st.carryPersistQ15 > 32768u) ? 32768u : st.carryPersistQ15;
     return float(q15) * (1.0f / 32768.0f);
 }
 
-inline float GetSai2Dilution01(const Sai2BrushStateExtV3& ext) noexcept {
+inline float GetColorMixDilution01(const ColorMixBrushStateExtV3& ext) noexcept {
     const uint32_t q15 = (ext.dilutionQ15 > 32768u) ? 32768u : ext.dilutionQ15;
     return float(q15) * (1.0f / 32768.0f);
 }
 
-inline float GetSai2MinPressure01(const Sai2BrushStateExtV3& ext) noexcept {
+inline float GetColorMixMinPressure01(const ColorMixBrushStateExtV3& ext) noexcept {
     const uint32_t q15 = (ext.minPressureQ15 > 32768u) ? 32768u : ext.minPressureQ15;
     return float(q15) * (1.0f / 32768.0f);
 }
 
-inline double GetSai2CadenceD(const Sai2BrushStateExtV3& ext) noexcept {
-    if (ext.cadenceDQ15 == 0u) return double(kDefaultSai2CadenceD);
+inline double GetColorMixCadenceD(const ColorMixBrushStateExtV3& ext) noexcept {
+    if (ext.cadenceDQ15 == 0u) return double(kDefaultColorMixCadenceD);
     const uint32_t q15 = (ext.cadenceDQ15 < 754u) ? 754u : ((ext.cadenceDQ15 > 8192u) ? 8192u : ext.cadenceDQ15);
     return double(q15) * (1.0 / 32768.0);
 }
 
-inline constexpr float kDefaultSai2ReservoirDiffusion = 0.35f;
+inline constexpr float kDefaultColorMixReservoirDiffusion = 0.35f;
 
-inline float GetSai2ReservoirDiffusion01(const Sai2BrushStateExtV3& ext) noexcept {
-    if (ext.reserved[0] == 0u) return kDefaultSai2ReservoirDiffusion;
+inline float GetColorMixReservoirDiffusion01(const ColorMixBrushStateExtV3& ext) noexcept {
+    if (ext.reserved[0] == 0u) return kDefaultColorMixReservoirDiffusion;
     if (ext.reserved[0] == 0x80000000u) return 0.0f;
     const uint32_t q15 = (ext.reserved[0] > 32768u) ? 32768u : ext.reserved[0];
     return float(q15) * (1.0f / 32768.0f);
 }
 
-inline bool ResolveSoftOpaqueCap(const Sai2BrushStateV2& st, bool isWatercolorTool) noexcept {
+inline bool ResolveSoftOpaqueCap(const ColorMixBrushStateV2& st, bool isWatercolorTool) noexcept {
     if ((st.flags & kStateFlagSoftOpaqueAuto) != 0u) {
         return isWatercolorTool;
     }
@@ -529,18 +529,18 @@ inline float Clamp01(float v) noexcept {
     return (v < 0.0f) ? 0.0f : ((v > 1.0f) ? 1.0f : v);
 }
 
-// Exact sai2.exe @ 0x2c660 effective pressure with Min Pressure floor.
-inline float ComputeSai2PressureEff(float pressure, float minPressure) noexcept {
+// Exact bristle-carry model effective pressure with Min Pressure floor.
+inline float ComputeColorMixPressureEff(float pressure, float minPressure) noexcept {
     pressure    = Clamp01(pressure);
     minPressure = Clamp01(minPressure);
     if (minPressure >= 1.0f - 1e-6f || pressure <= minPressure) return 0.0f;
     return Clamp01((pressure - minPressure) / (1.0f - minPressure));
 }
 
-// Exact sai2.exe @ 0x4cbb5..0x4cc4f batch persistence compensation:
+// Exact bristle-carry model batch persistence compensation:
 //   u = clamp(steps - 1, 0, 20) * 0.05
 //   kPers = kPers1 + (pow(kPers1, 0.25) - kPers1) * sqrt(u)
-inline float ComputeSai2BatchPersistence(float kPers1, float steps) noexcept {
+inline float ComputeColorMixBatchPersistence(float kPers1, float steps) noexcept {
     kPers1 = Clamp01(kPers1);
     if (steps <= 1.001f) return kPers1;
     float u = (steps - 1.0f) * 0.05f;
@@ -550,13 +550,13 @@ inline float ComputeSai2BatchPersistence(float kPers1, float steps) noexcept {
     return Clamp01(kPers1 + (kQuarter - kPers1) * std::sqrt(u));
 }
 
-// Exact discrete-to-continuous eigenvalue match from 1 SAI2 batch step (span = 0.50 D) to a
+// Exact discrete-to-continuous eigenvalue match from 1 ColorMix batch step (span = 0.50 D) to a
 // finer sub-step of normalized length dt = (steps * cadenceD) / 0.50 D:
 //   1-batch contraction factor r = 1 - kPersBatch * alphaEff
 //   sub-step contraction factor 1 - kSub * alphaEff = r^dt  =>  kSub = (1 - r^dt) / alphaEff
-// Preserves BOTH the exact 1-batch SAI2 fixed point AND the exact spatial mixing/carry speed
+// Preserves BOTH the exact 1-batch ColorMix fixed point AND the exact spatial mixing/carry speed
 // across all CadenceD (0.05..0.25 D), Blending (0..100%), Dilution (0..100%), Persistence (0..100%).
-inline float ComputeSai2SubstepPersistence(float kPersBatch, float alphaEff, float dt) noexcept {
+inline float ComputeColorMixSubstepPersistence(float kPersBatch, float alphaEff, float dt) noexcept {
     kPersBatch = Clamp01(kPersBatch);
     if (kPersBatch <= 0.0f || dt <= 0.0f) return 0.0f;
     if (std::fabs(dt - 1.0f) <= 1e-4f) return kPersBatch;
@@ -571,27 +571,27 @@ inline float ComputeSai2SubstepPersistence(float kPersBatch, float alphaEff, flo
 }
 
 // Continuous-time ODE persistence step for self-compounding wetTilePool feedback (selfOverlapW -> 1):
-// In 1 discrete SAI2 batch (dt = 1), live-canvas modulation advances by kPersBatch. Across N = 1/dt
+// In 1 discrete ColorMix batch (dt = 1), live-canvas modulation advances by kPersBatch. Across N = 1/dt
 // sub-steps feeding back into wetTilePool, N * (1 - exp(-dt * kPersBatch)) ~= kPersBatch, staying
 // spacing-invariant and eliminating the 3.0x runaway of (1 - 0.05^dt) when Persistence == 0%.
-inline float ComputeSai2FeedbackSubstepPersistence(float kPersBatch, float dt) noexcept {
+inline float ComputeColorMixFeedbackSubstepPersistence(float kPersBatch, float dt) noexcept {
     kPersBatch = Clamp01(kPersBatch);
     if (kPersBatch <= 0.0f || dt <= 0.0f) return 0.0f;
     return Clamp01(1.0f - std::exp(-dt * kPersBatch));
 }
 
 // Normalizes live self-overlap feedback rate by brush density & Contour Defocus wake fraction so
-// higher defocus and lower brush density slow self-overlap mixing monotonically (1:1 with SAI2).
-inline float ComputeSai2FeedbackRateScale(float fEff, float defocusSoftness) noexcept {
+// higher defocus and lower brush density slow self-overlap mixing monotonically (1:1 with ColorMix).
+inline float ComputeColorMixFeedbackRateScale(float fEff, float defocusSoftness) noexcept {
     if (fEff <= 0.0f) return 0.0f;
     const float fRef = (defocusSoftness >= 0.0f)
-        ? ComputeSai2DefocusWakeBase(1.0f, 0.0f)
-        : kSai2RefBatchWakeBase;
+        ? ComputeColorMixDefocusWakeBase(1.0f, 0.0f)
+        : kColorMixRefBatchWakeBase;
     float scale = Clamp01(fEff / ((fRef > 1e-4f) ? fRef : 1.0f));
     if (defocusSoftness >= 0.0f) {
-        const double spanD = ComputeSai2DefocusBatchSpanD(defocusSoftness);
-        if (spanD < kSai2RefBatchSpanD) {
-            scale *= static_cast<float>(spanD / kSai2RefBatchSpanD);
+        const double spanD = ComputeColorMixDefocusBatchSpanD(defocusSoftness);
+        if (spanD < kColorMixRefBatchSpanD) {
+            scale *= static_cast<float>(spanD / kColorMixRefBatchSpanD);
         }
     }
     return Clamp01(scale);
@@ -599,24 +599,24 @@ inline float ComputeSai2FeedbackRateScale(float fEff, float defocusSoftness) noe
 
 // Smoothly blends straight-stroke fixed-target persistence (selfOverlapW == 0) with live-canvas
 // self-overlap feedback persistence (selfOverlapW == 1) across CPU, GPU Scheme 1, and GPU Scheme 2.
-inline float ComputeSai2BlendedSubstepPersistence(
+inline float ComputeColorMixedSubstepPersistence(
     float kPersBatch, float alphaEff, float dt,
     float selfOverlapW, float feedbackDtScale = 1.0f) noexcept
 {
-    const float kpFixed = ComputeSai2SubstepPersistence(kPersBatch, alphaEff, dt);
+    const float kpFixed = ComputeColorMixSubstepPersistence(kPersBatch, alphaEff, dt);
     const float ov = Clamp01(selfOverlapW);
     if (ov <= 1e-4f) return kpFixed;
     const float sc = Clamp01(feedbackDtScale);
-    const float kpFb = ComputeSai2FeedbackSubstepPersistence(kPersBatch, dt * sc);
+    const float kpFb = ComputeColorMixFeedbackSubstepPersistence(kPersBatch, dt * sc);
     return Clamp01(kpFixed + ov * (kpFb - kpFixed));
 }
 
-// Exact sai2.exe @ 0x2ead0 diameter-adaptive spacing cadence:
+// Exact bristle-carry model diameter-adaptive spacing cadence:
 //   diamPx >= 31: minStepD
 //   diamPx <  31: linearly interpolates toward maxStepD (default 0.125 D) as diameter shrinks to 1px.
-inline double ComputeSai2StepD(
+inline double ComputeColorMixStepD(
     double diamPx, double minStepD,
-    double maxStepD = double(kDefaultSai2CadenceD)) noexcept
+    double maxStepD = double(kDefaultColorMixCadenceD)) noexcept
 {
     if (minStepD <= 0.0) minStepD = maxStepD;
     if (minStepD >= maxStepD) return maxStepD;
@@ -626,9 +626,9 @@ inline double ComputeSai2StepD(
     return minStepD + (maxStepD - minStepD) * t;
 }
 
-// Exact SAI2 0x32830 ink color modulation in normalized sRGB [0, 1]
+// Exact ColorMix pigment modulation ink color modulation in normalized sRGB [0, 1]
 // (supports Normal=0, Vivid=1, Deep=2, plus Marker maxAlpha @ 0x3281e).
-inline void ModulateSai2ColorF(
+inline void ModulateColorMixColorF(
     float pr, float pg, float pb,
     float cr, float cg, float cb,
     float ac,
@@ -653,7 +653,7 @@ inline void ModulateSai2ColorF(
     cg = Clamp01(cg);
     cb = Clamp01(cb);
 
-    // Dominant channel of foreground paint P (exact tie-break of sai2.exe 0x32280: R, then G if >, then B if >).
+    // Dominant channel of foreground paint P (exact tie-break of bristle-carry model: R, then G if >, then B if >).
     int dom = 0;
     float pMax = pr;
     if (pg > pMax) { pMax = pg; dom = 1; }
@@ -701,8 +701,8 @@ inline uint16_t FloatToU16(float v) noexcept {
     return static_cast<uint16_t>((iv < 0) ? 0 : ((iv > 65535) ? 65535 : iv));
 }
 
-// Exact sai2.exe @ 0x20bed9..0x20bee5 1-LSB anti-stall nudge for gentle multi-pass glazing.
-inline uint32_t MixChannelSai2U8(uint32_t prev, uint32_t target, uint32_t w15) noexcept {
+// Exact bristle-carry model 1-LSB anti-stall nudge for gentle multi-pass glazing.
+inline uint32_t MixChannelColorMixU8(uint32_t prev, uint32_t target, uint32_t w15) noexcept {
     if (w15 == 0u || prev == target) return prev;
     if (w15 >= 32768u) return target;
     const int32_t diff = int32_t(target) - int32_t(prev);
@@ -715,7 +715,7 @@ inline uint32_t MixChannelSai2U8(uint32_t prev, uint32_t target, uint32_t w15) n
     return static_cast<uint32_t>((res < 0) ? 0 : ((res > 255) ? 255 : res));
 }
 
-inline void ModulateSai2Color8(
+inline void ModulateColorMixColor8(
     uint8_t pr, uint8_t pg, uint8_t pb,
     uint8_t cr, uint8_t cg, uint8_t cb,
     uint8_t ca,
@@ -729,7 +729,7 @@ inline void ModulateSai2Color8(
     }
     constexpr float kInv255 = 1.0f / 255.0f;
     float fr = 0.0f, fg = 0.0f, fb = 0.0f;
-    ModulateSai2ColorF(
+    ModulateColorMixColorF(
         float(pr) * kInv255, float(pg) * kInv255, float(pb) * kInv255,
         float(cr) * kInv255, float(cg) * kInv255, float(cb) * kInv255,
         float(ca) * kInv255,
@@ -739,7 +739,7 @@ inline void ModulateSai2Color8(
     outB = FloatToU8(fb);
 }
 
-inline void ModulateSai2Color16(
+inline void ModulateColorMixColor16(
     uint16_t pr, uint16_t pg, uint16_t pb,
     uint16_t cr, uint16_t cg, uint16_t cb,
     uint16_t ca,
@@ -753,7 +753,7 @@ inline void ModulateSai2Color16(
     }
     constexpr float kInv65535 = 1.0f / 65535.0f;
     float fr = 0.0f, fg = 0.0f, fb = 0.0f;
-    ModulateSai2ColorF(
+    ModulateColorMixColorF(
         float(pr) * kInv65535, float(pg) * kInv65535, float(pb) * kInv65535,
         float(cr) * kInv65535, float(cg) * kInv65535, float(cb) * kInv65535,
         float(ca) * kInv65535,
@@ -832,11 +832,11 @@ inline uint32_t CombineDualBrushAlpha(uint32_t a1, uint32_t a2, uint32_t op, uin
     }
 }
 
-// Per-pixel CPU StrokeToLayer compositor for Normal alpha-over with SAI2 Vivid / Deep modulation.
+// Per-pixel CPU StrokeToLayer compositor for Normal alpha-over with ColorMix Vivid / Deep modulation.
 // Supports opaque/semi-transparent base, blank base, Lock Transparent Pixels (alphaWriteEnabled == 0),
 // opacity (1..32768), selection mask, per-pixel stroke color, and Dual Brush (modes 0..12).
 // Packed pixel layout: B | (G << 8) | (R << 16) | (A << 24).
-inline uint32_t ComputeSai2StrokeToLayerPixel(
+inline uint32_t ComputeColorMixStrokeToLayerPixel(
     uint16_t strokeAlpha15, uint32_t baseBgra,
     uint8_t srcR, uint8_t srcG, uint8_t srcB,
     PaintMode mode,
@@ -874,7 +874,7 @@ inline uint32_t ComputeSai2StrokeToLayerPixel(
 
     uint8_t modR = srcR, modG = srcG, modB = srcB;
     if (mode != PaintMode::Normal) {
-        ModulateSai2Color8(srcR, srcG, srcB, baseR, baseG, baseB, baseA, mode, modR, modG, modB);
+        ModulateColorMixColor8(srcR, srcG, srcB, baseR, baseG, baseB, baseA, mode, modR, modG, modB);
     }
 
     if (a >= 32768u) {
@@ -901,10 +901,10 @@ inline uint32_t ComputeSai2StrokeToLayerPixel(
     return pack(outR, outG, outB, outA);
 }
 
-// Per-dab SAI2 pigment carry state (strictly aligns with sai2.exe @ 0x32300..0x32dff).
+// Per-dab ColorMix pigment carry state (strictly aligns with bristle-carry model).
 // Always modulates unmodified foreground fgRGB against the dab's canvas average (preventing
 // quadratic C*C hue collapse), then applies Persistence inertia across consecutive dabs.
-struct Sai2BrushCarryState {
+struct ColorMixBrushCarryState {
     uint16_t carryR16 = 0u;
     uint16_t carryG16 = 0u;
     uint16_t carryB16 = 0u;
@@ -930,7 +930,7 @@ struct Sai2BrushCarryState {
         }
         uint16_t modR = fgR16, modG = fgG16, modB = fgB16;
         if (avgA16 != 0u) {
-            ModulateSai2Color16(fgR16, fgG16, fgB16, avgR16, avgG16, avgB16, avgA16, mode, modR, modG, modB);
+            ModulateColorMixColor16(fgR16, fgG16, fgB16, avgR16, avgG16, avgB16, avgA16, mode, modR, modG, modB);
         }
         const uint32_t p = (persistQ15 > 27852u) ? 27852u : persistQ15; // cap <= 0.85
         if (!valid) {
@@ -966,8 +966,8 @@ struct Sai2BrushCarryState {
 
 // Jitter-immune chord-length cadence tracker (in units of brush diameter D) so dense CSP
 // brushes (50..400 dabs/D, including multi-tip / random-rotation material brushes) sample and
-// step the SAI2 0x32300 bristle engine at SAI2's exact spacing cadence without jitter inflation.
-struct Sai2CadenceTracker {
+// step the ColorMix bristle-carry bristle engine at ColorMix's exact spacing cadence without jitter inflation.
+struct ColorMixCadenceTracker {
     double   arcAccumD  = 0.0;
     double   lastCx     = 0.0;
     double   lastCy     = 0.0;
@@ -985,7 +985,7 @@ struct Sai2CadenceTracker {
     // Normalized [0, 1] progress through the current cadence interval (for smooth sub-cadence color ramp).
     float ProgressFraction(
         double cx, double cy, double diamPx,
-        double cadenceD = double(kDefaultSai2CadenceD)) const noexcept
+        double cadenceD = double(kDefaultColorMixCadenceD)) const noexcept
     {
         if (!hasPos || cadenceD <= 1e-6) return 1.0f;
         const double d = (diamPx >= 4.0) ? diamPx : 4.0;
@@ -1008,7 +1008,7 @@ struct Sai2CadenceTracker {
     bool PeekDab(
         uint32_t paintMode, uint32_t resetEpoch,
         double cx, double cy, double diamPx,
-        double cadenceD = double(kDefaultSai2CadenceD)) const noexcept
+        double cadenceD = double(kDefaultColorMixCadenceD)) const noexcept
     {
         if (paintMode == 0u) return false;
         if (resetEpoch != lastEpoch || paintMode != lastMode || !hasPos) {
@@ -1027,7 +1027,7 @@ struct Sai2CadenceTracker {
         uint32_t paintMode, uint32_t resetEpoch,
         double cx, double cy, double diamPx,
         bool& outReset, float& outSteps,
-        double cadenceD = double(kDefaultSai2CadenceD),
+        double cadenceD = double(kDefaultColorMixCadenceD),
         bool forceStep = false) noexcept
     {
         outReset = false;
@@ -1080,7 +1080,7 @@ struct Sai2CadenceTracker {
 // so multi-tip / random-rotation / high-density material brushes NEVER inflate totalArc or
 // falsely trigger self-overlap along straight lines, while transitioning C1-continuously
 // (zero hard seam!) on genuine crossings, U-turns, and back-and-forth scrubbing.
-struct Sai2SelfOverlapTracker {
+struct ColorMixSelfOverlapTracker {
     static constexpr uint32_t kMaxNodes = 512u;
     struct Node {
         float x      = 0.0f;
@@ -1157,7 +1157,7 @@ struct Sai2SelfOverlapTracker {
             // 1. Standard crossing / large loop path: arcGap > 1.42 * sumR guarantees 0.0 on
             //    straight lines and sharp 90-deg L-turns (where dist >= arcGap / sqrt(2) > sumR).
             const bool loopEligible = (arcGap > 1.42 * sumR);
-            // 2. Short back-and-forth scrubbing / 180-deg hairpin reversal path (like SAI2 live-layer
+            // 2. Short back-and-forth scrubbing / 180-deg hairpin reversal path (like ColorMix live-layer
             //    blending): engages smoothly at arcGap > 0.35 * sumR ONLY when current travel reverses
             //    against the earlier node's tangent (dot < -0.25, i.e., > 104.5 deg -> strictly 0.0 on
             //    straight lines, jitter, and 90-deg L-turns!).
@@ -1281,7 +1281,7 @@ struct Sai2SelfOverlapTracker {
 
 // C1 smoothstep start-of-stroke wake ramp over the first 0.50 D of travel so Dab 0 -> Dab 1..K
 // builds self-wake gradually from 0 up to steady-state f0 instead of jumping abruptly on Dab 1.
-inline float ComputeSai2StrokeStartWakeRamp(double travelD) noexcept {
+inline float ComputeColorMixStrokeStartWakeRamp(double travelD) noexcept {
     if (travelD <= 0.0) return 0.0f;
     if (travelD >= 0.50) return 1.0f;
     const double t = travelD * 2.0;
@@ -1292,7 +1292,7 @@ inline float ComputeSai2StrokeStartWakeRamp(double travelD) noexcept {
 // - Fixed slider or smooth pen pressure (low dab-to-dab delta): passes exact interval mean (0 lag, 1:1).
 // - Random effector (BrushMixColorEffector 0x80 on textured/pencil brushes with 0% Color Stretch):
 //   smoothly converges to multi-dab EMA to eliminate sample-and-hold brush-tip banding!
-struct Sai2PaintAmtFilter {
+struct ColorMixPaintAmtFilter {
     double   intervalSum = 0.0;
     uint32_t intervalCnt = 0u;
     float    lastRaw     = 0.5f;
@@ -1346,7 +1346,7 @@ struct Sai2PaintAmtFilter {
 // - Dab 0 & genuinely sparse brushes (0 sub-cadence dabs across consecutive intervals): snaps immediately (0 lag).
 // - Any brush with >= 1 sub-cadence dab/interval (including 5%..12.5% round brushes, with 1-interval
 //   hysteresis so alternating 1/0 intervals never flicker off): linearly interpolates across the interval!
-struct Sai2SubCadenceColorSmoother {
+struct ColorMixSubCadenceColorSmoother {
     uint16_t prevR16 = 0u, prevG16 = 0u, prevB16 = 0u, prevA15 = 32768u;
     uint16_t curR16  = 0u, curG16  = 0u, curB16  = 0u, curA15  = 32768u;
     uint16_t dispR16 = 0u, dispG16 = 0u, dispB16 = 0u, dispA15 = 32768u;
@@ -1461,13 +1461,13 @@ struct Sai2SubCadenceColorSmoother {
 // Diameter-aware effective cadence spacing (in brush diameters D):
 // Caps large-brush sampling blind span to ~10 px (with 0.04 D floor) so 150..400 px material
 // brushes track color boundaries responsively without 20..50 px stair-stepping.
-inline double ComputeSai2EffectiveCadenceD(
-    const Sai2BrushStateExtV3& ext, double diamPx) noexcept
+inline double ComputeColorMixEffectiveCadenceD(
+    const ColorMixBrushStateExtV3& ext, double diamPx) noexcept
 {
-    const double baseCadenceD = GetSai2CadenceD(ext);
+    const double baseCadenceD = GetColorMixCadenceD(ext);
     double cadenceD = baseCadenceD;
     if ((ext.extFlags & kExtFlagDiamCadence) != 0u && ext.minCadenceDQ15 > 0u) {
-        cadenceD = ComputeSai2StepD(
+        cadenceD = ComputeColorMixStepD(
             diamPx, double(ext.minCadenceDQ15) * (1.0 / 32768.0), baseCadenceD);
     }
     const double d = (diamPx >= 4.0) ? diamPx : 4.0;
@@ -1475,13 +1475,13 @@ inline double ComputeSai2EffectiveCadenceD(
     return (cadenceD > maxBlindD) ? maxBlindD : cadenceD;
 }
 
-// Procreate/Krita-inspired Hybrid Per-Pixel Vivid/Deep local canvas anchoring weight (Q15: 0..32768):
+// Hybrid Per-Pixel Vivid/Deep local canvas anchoring weight (Q15: 0..32768):
 //   - High on straight strokes (selfOverlapW == 0) when 色彩延伸 (Persistence) is low so textured
 //     material tips lock pixel-accurately onto underlay boundaries with zero flat-stamp blocks.
 //   - Tapers strongly as 色彩延伸 rises ((1-p)^1.25) so long Color Stretch genuinely carries pigment.
 //   - Tapers smoothly to 0 as selfOverlapW -> 1 ((1-ovW)^2) so VramAccWetM2 NEVER re-modulates
 //     wetTilePool per dab during overlapping/scrubbing strokes (eliminates 3-5x GPU runaway snowball!).
-inline uint32_t ComputeSai2HybridLocalWeightQ15(
+inline uint32_t ComputeColorMixHybridLocalWeightQ15(
     float blending01, float persistence01, bool hasSoftDefocusGlaze = false,
     float selfOverlapW = 0.0f) noexcept
 {
@@ -1500,9 +1500,9 @@ inline uint32_t ComputeSai2HybridLocalWeightQ15(
 // Along-stroke spatial dab gradient tracker (trailing edge = distance-lagged trail color,
 // leading edge = live bristle color) so consecutive overlapping textured dabs agree on a smooth
 // world-space color field instead of stamping monochrome ridges along hard tip silhouettes.
-inline constexpr double kSai2SpatialTrailTauD = 0.35;
+inline constexpr double kColorMixSpatialTrailTauD = 0.35;
 
-struct Sai2SpatialTrailTracker {
+struct ColorMixSpatialTrailTracker {
     double   lastCx  = 0.0;
     double   lastCy  = 0.0;
     double   dirX    = 0.0;
@@ -1592,7 +1592,7 @@ struct Sai2SpatialTrailTracker {
             }
             const float decay = reversed
                 ? 0.65f
-                : Clamp01(static_cast<float>(1.0 - std::exp(-stepD / kSai2SpatialTrailTauD)));
+                : Clamp01(static_cast<float>(1.0 - std::exp(-stepD / kColorMixSpatialTrailTauD)));
             tailR += decay * (float(curR16) - tailR);
             tailG += decay * (float(curG16) - tailG);
             tailB += decay * (float(curB16) - tailB);
@@ -1623,7 +1623,7 @@ struct Sai2SpatialTrailTracker {
 };
 
 // Exact scalar mirror of GPU WetM2 along-stroke smoothstep spatial gradient.
-inline void EvalSai2SpatialGradient16(
+inline void EvalColorMixSpatialGradient16(
     float px, float py,
     float originX, float originY, float gradDirX, float gradDirY,
     uint16_t tailR16, uint16_t tailG16, uint16_t tailB16,
@@ -1643,15 +1643,15 @@ inline void EvalSai2SpatialGradient16(
 // Exact scalar mirror of GPU StrokeComposite Interleaved Gradient Noise (IGN) 16->8 bit dithering.
 // Guarantees 0 noise on all 256 exact 8-bit flat colors (k * 257) while eliminating 1-LSB Mach bands
 // on smooth dark/semi-transparent Vivid & Deep gradients.
-inline float ComputeSai2Ign01(uint32_t x, uint32_t y) noexcept {
+inline float ComputeColorMixIgn01(uint32_t x, uint32_t y) noexcept {
     const float inner = 0.06711056f * float(x) + 0.00583715f * float(y);
     const float f1 = inner - std::floor(inner);
     const float outer = 52.9829189f * f1;
     return outer - std::floor(outer);
 }
 
-inline uint8_t QuantizeSai2U16ToU8Dithered(uint16_t c16, uint32_t x, uint32_t y) noexcept {
-    const float ign = ComputeSai2Ign01(x, y);
+inline uint8_t QuantizeColorMixU16ToU8Dithered(uint16_t c16, uint32_t x, uint32_t y) noexcept {
+    const float ign = ComputeColorMixIgn01(x, y);
     uint32_t d257 = static_cast<uint32_t>(ign * 257.0f);
     if (d257 > 256u) d257 = 256u;
     const uint32_t q = (uint32_t(c16) + d257) / 257u;
@@ -1662,12 +1662,12 @@ inline uint8_t QuantizeSai2U16ToU8Dithered(uint16_t c16, uint32_t x, uint32_t y)
 // Scheme 2: GPU 64x64 2D Bristle Pigment Reservoir Advection Math Helpers
 //   - Pure Lagrangian canvas-aligned bristle grid (zero tip-rotation confetti,
 //     zero stamp-silhouette banding across sharp vertical/diagonal color edges)
-//   - Spacing-invariant lateral 3x3 Gaussian diffusion + 0x32300 premultiplied
+//   - Spacing-invariant lateral 3x3 Gaussian diffusion + bristle-carry premultiplied
 //     per-bristle Vivid/Deep carry with zero GPU->CPU readback stalls!
 // =============================================================================
-inline constexpr uint32_t kSai2ReservoirSize = 64u;
+inline constexpr uint32_t kColorMixReservoirSize = 64u;
 
-inline float ComputeSai2ReservoirHalfSpanPx(double diamPx) noexcept {
+inline float ComputeColorMixReservoirHalfSpanPx(double diamPx) noexcept {
     const double d = (diamPx >= 4.0) ? diamPx : 4.0;
     // 0.72 * D > (sqrt(2)/2) * D = 0.7071 * D so any 0..360 deg rotated square tip fits inside [0,1]^2.
     const double halfSpan = 0.72 * d;
@@ -1678,7 +1678,7 @@ inline float ComputeSai2ReservoirHalfSpanPx(double diamPx) noexcept {
 //   - userDiff01 = 0.0 -> 1.5 (razor-crisp PS Mixer Brush multi-color bristle streaks)
 //   - userDiff01 = 0.35 (default) -> ~6.4 (creamy oil/gouache blend with lush multi-color streaks)
 //   - Contour Defocus ON (mixSoftness in [0, 1]) smoothly adds watercolor wash diffusion up to ~24.0.
-inline float ComputeSai2ReservoirDiffusionRate(float mixSoftness, float userDiff01) noexcept {
+inline float ComputeColorMixReservoirDiffusionRate(float mixSoftness, float userDiff01) noexcept {
     const float u = Clamp01(userDiff01);
     float rate = 1.5f + u * 14.0f;
     if (mixSoftness >= 0.0f) {
@@ -1690,25 +1690,25 @@ inline float ComputeSai2ReservoirDiffusionRate(float mixSoftness, float userDiff
 
 // Converts physical displacement stepD = distPx / D into spacing-invariant per-dab 3x3 blur blend weight:
 //   variance per step = 0.5 * diffW -> cumulative variance over distance L = 0.5 * L * diffRate (independent of spacing!).
-inline float ComputeSai2ReservoirDiffusionWeight(double stepD, float diffRate) noexcept {
+inline float ComputeColorMixReservoirDiffusionWeight(double stepD, float diffRate) noexcept {
     if (stepD <= 1e-6 || diffRate <= 1e-6f) return 0.0f;
     const double d = (stepD > 2.0) ? 2.0 : stepD;
     const float w = 1.0f - static_cast<float>(std::exp(-d * double(diffRate)));
     return (w < 0.0f) ? 0.0f : ((w > 0.75f) ? 0.75f : w);
 }
 
-// Exact scalar mirror of GPU VramUpdateSai2Reservoir per-bristle 0x32300 premultiplied update.
-struct Sai2ReservoirTexelF {
+// Exact scalar mirror of GPU VramUpdateColorMixReservoir per-bristle bristle-carry premultiplied update.
+struct ColorMixReservoirTexelF {
     float r = 0.0f;
     float g = 0.0f;
     float b = 0.0f;
     float a = 0.0f;
 };
 
-inline Sai2ReservoirTexelF StepSai2ReservoirTexelScalar(
+inline ColorMixReservoirTexelF StepColorMixReservoirTexelScalar(
     float fgR, float fgG, float fgB,
     float aAvg, float cPreR, float cPreG, float cPreB,
-    const Sai2ReservoirTexelF& prevDiffused,
+    const ColorMixReservoirTexelF& prevDiffused,
     bool isFirstDab,
     PaintMode mode,
     float kLoadBase, float kDilute, float blending, float maxAlpha,
@@ -1745,7 +1745,7 @@ inline Sai2ReservoirTexelF StepSai2ReservoirTexelScalar(
 
     float modR = fgR, modG = fgG, modB = fgB;
     if (!transparentFg && hasCanvas && (mode == PaintMode::Vivid || mode == PaintMode::Deep)) {
-        ModulateSai2ColorF(fgR, fgG, fgB, cStrR, cStrG, cStrB, aAvg, mode, modR, modG, modB, maxAlpha);
+        ModulateColorMixColorF(fgR, fgG, fgB, cStrR, cStrG, cStrB, aAvg, mode, modR, modG, modB, maxAlpha);
     }
 
     const float softCap = softOpaqueCap ? ((aAvg * blending > 0.5f) ? 0.5f : (aAvg * blending)) : 0.0f;
@@ -1770,7 +1770,7 @@ inline Sai2ReservoirTexelF StepSai2ReservoirTexelScalar(
         dabA = aMix;
     }
 
-    Sai2ReservoirTexelF out{};
+    ColorMixReservoirTexelF out{};
     if (isFirstDab) {
         out.r = Clamp01(dabR);
         out.g = Clamp01(dabG);
@@ -1785,21 +1785,21 @@ inline Sai2ReservoirTexelF StepSai2ReservoirTexelScalar(
     return out;
 }
 
-// Full configuration for exact sai2.exe @ 0x32300..0x32e22 + 0x49f2d..0x4cc4f bristle mixing step.
-struct Sai2TipStepConfig {
-    bool  softOpaqueCap    = false; // sai2.exe brushCtx+0x3b1: FALSE for Brush/Marker, TRUE for Watercolor/Blur
+// Full configuration for exact bristle-carry model + 0x49f2d..0x4cc4f bristle mixing step.
+struct ColorMixTipStepConfig {
+    bool  softOpaqueCap    = false; // bristle-carry model brushCtx+0x3b1: FALSE for Brush/Marker, TRUE for Watercolor/Blur
     float pressure         = 1.0f;  // Live dab pressure in [0, 1]
-    float minPressure      = 0.0f;  // sai2.exe 0x2c660 Min Pressure floor in [0, 1)
-    bool  pressureBlend    = false; // sai2.exe 0x4cb5e: kLoad *= p_eff
-    bool  pressureDilute   = false; // sai2.exe 0x4cb99: kDilute *= p_eff
-    bool  preserveOpacity  = false; // sai2.exe 0x3b0: Lock Transparent Pixels -> aAvg=1, cPre=cStr, kDilute=1
-    bool  keepOpacity      = false; // sai2.exe 0x3b5: sampler 3/4*prevAAvg threshold + prevCPre replacement
-    bool  wcD0Fill         = false; // sai2.exe 0x3b6: Water Color Dilution==0% empty pixel fill with prevOut
-    bool  transparentFg    = false; // sai2.exe 0x32b69: transparent FG ('C' key) mixes toward transparent
-    bool  strokeEndFlush   = false; // sai2.exe 0xcad==1 (0x327ac): stroke-end flush attenuation by prevAAvg
-    float maxAlpha          = 1.0f;  // sai2.exe 0x3281e: Marker maxAlpha (1.0 for Brush/WC)
-    bool  useSai2BatchPers  = true;  // sai2.exe 0x4cbb5: kPers1 + (kPers1^0.25 - kPers1)*sqrt(u)
-    bool  useBatchSubstep   = false; // Continuous-time sub-step matching SAI2's 0.50D N(s) batch engine
+    float minPressure      = 0.0f;  // bristle-carry model Min Pressure floor in [0, 1)
+    bool  pressureBlend    = false; // bristle-carry model: kLoad *= p_eff
+    bool  pressureDilute   = false; // bristle-carry model: kDilute *= p_eff
+    bool  preserveOpacity  = false; // bristle-carry model: Lock Transparent Pixels -> aAvg=1, cPre=cStr, kDilute=1
+    bool  keepOpacity      = false; // bristle-carry model: sampler 3/4*prevAAvg threshold + prevCPre replacement
+    bool  wcD0Fill         = false; // bristle-carry model: Water Color Dilution==0% empty pixel fill with prevOut
+    bool  transparentFg    = false; // bristle-carry model: transparent FG ('C' key) mixes toward transparent
+    bool  strokeEndFlush   = false; // bristle-carry model==1 (stroke-end/opacity control): stroke-end flush attenuation by prevAAvg
+    float maxAlpha          = 1.0f;  // bristle-carry model: Marker maxAlpha (1.0 for Brush/WC)
+    bool  useColorMixBatchPers  = true;  // bristle-carry model: kPers1 + (kPers1^0.25 - kPers1)*sqrt(u)
+    bool  useBatchSubstep   = false; // Continuous-time sub-step matching ColorMix's 0.50D N(s) batch engine
     float virtualWakeWeight = 0.0f;  // Underlay-only straight-stroke batch wake: (1 - ovW) * f0(density, s)
     float batchWakeBase     = 0.0f;  // Full batch wake f0(density, s) for C-inf eigenvalue match across ovW=0..1
     float refStepRatio      = 1.0f;  // Actual step distance / batchSpanD(s)
@@ -1808,28 +1808,28 @@ struct Sai2TipStepConfig {
 };
 
 // Snapshot of the most recent cadence step's parameters used for non-mutating continuous-time lookahead.
-struct Sai2LookaheadParams {
+struct ColorMixLookaheadParams {
     float             pr          = 0.0f;
     float             pg          = 0.0f;
     float             pb          = 0.0f;
     PaintMode         mode        = PaintMode::Normal;
-    float             blending    = kDefaultSai2Blending;
+    float             blending    = kDefaultColorMixing;
     float             dilution    = 0.0f;
-    float             persistence = kDefaultSai2Persistence;
-    Sai2TipStepConfig cfg{};
+    float             persistence = kDefaultColorMixPersistence;
+    ColorMixTipStepConfig cfg{};
     bool              valid       = false;
 
-    void Reset() noexcept { *this = Sai2LookaheadParams{}; }
+    void Reset() noexcept { *this = ColorMixLookaheadParams{}; }
 };
 
-// Exact 1:1 implementation of sai2.exe @ 0x32300..0x32c54 + 0x49f2d..0x4cc4f + 0x32a5f:
+// Exact 1:1 implementation of bristle-carry model + 0x49f2d..0x4cc4f + stroke-end/opacity control:
 //   - Per-dab footprint premultiplied canvas average -> (A_avg, C_pre, C_str)
-//   - Preserve Opacity (0x3b0) & Stroke-end flush (0x327ac)
-//   - Vivid / Deep / Multiply ink modulation P' = ModulateSai2ColorF(P, C_str, A_avg, mode, maxAlpha)
-//   - Power-curve Dilution & Blending + pressure modulation (0x4caf0) + tool-gated 0x32a5f softening
+//   - Preserve Opacity (0x3b0) & Stroke-end flush (stroke-end/opacity control)
+//   - Vivid / Deep / Multiply ink modulation P' = ModulateColorMixColorF(P, C_str, A_avg, mode, maxAlpha)
+//   - Power-curve Dilution & Blending + pressure modulation (0x4caf0) + tool-gated stroke-end/opacity control softening
 //   - Transparent FG (0x32b69) & Persistence bristle carry (0x4cbb5 batch curve)
 //   - Outputs smooth straight dab paint color (paintR/G/B) + effective premultiplied outA (paintAlpha15)!
-struct Sai2Exact0x32300State {
+struct ColorMixBristleCarryState {
     float    prevOutR     = 0.0f;
     float    prevOutG     = 0.0f;
     float    prevOutB     = 0.0f;
@@ -1865,7 +1865,7 @@ struct Sai2Exact0x32300State {
         PaintMode mode,
         float blending, float dilution, float persistence,
         float steps = 1.0f,
-        const Sai2TipStepConfig& cfg = {}) noexcept
+        const ColorMixTipStepConfig& cfg = {}) noexcept
     {
         pr = Clamp01(pr);
         pg = Clamp01(pg);
@@ -1888,7 +1888,7 @@ struct Sai2Exact0x32300State {
             return;
         }
 
-        // Exact sai2.exe @ 0x323a0..0x327a4 straight canvas color threshold (1/128)
+        // Exact bristle-carry model straight canvas color threshold (1/128)
         float cStrR = pr, cStrG = pg, cStrB = pb;
         if (aAvg >= (1.0f / 128.0f)) {
             cStrR = Clamp01(cPreR / aAvg);
@@ -1896,7 +1896,7 @@ struct Sai2Exact0x32300State {
             cStrB = Clamp01(cPreB / aAvg);
         }
 
-        // Exact sai2.exe @ 0x32627..0x326e3: Preserve Opacity (+0x3b0) treats non-empty canvas as full alpha
+        // Exact bristle-carry model: Preserve Opacity (+0x3b0) treats non-empty canvas as full alpha
         if (cfg.preserveOpacity && aAvg >= (1.0f / 128.0f)) {
             aAvg  = 1.0f;
             cPreR = cStrR;
@@ -1904,7 +1904,7 @@ struct Sai2Exact0x32300State {
             cPreB = cStrB;
         }
 
-        // Exact sai2.exe @ 0x327ac..0x327ff: stroke-end flush (+0xcad == 1) with dabIdx >= 1
+        // Exact bristle-carry model: stroke-end flush (+0xcad == 1) with dabIdx >= 1
         if (cfg.strokeEndFlush && hasPrev) {
             cPreR *= prevAAvg;
             cPreG *= prevAAvg;
@@ -1919,15 +1919,15 @@ struct Sai2Exact0x32300State {
             }
         }
 
-        // Exact sai2.exe @ 0x32830..0x32a36 Vivid / Deep modulation (+ Marker maxAlpha @ 0x3281e)
-        // combined with continuous-time sub-step batch matching (sai2.exe 0.50D N=7 batch engine).
+        // Exact bristle-carry model Vivid / Deep modulation (+ Marker maxAlpha @ 0x3281e)
+        // combined with continuous-time sub-step batch matching (bristle-carry model 0.50D N=7 batch engine).
         // When useBatchSubstep is active (WetM2 GPU/CPU trackers):
         //   - Straight strokes (ovW < 1): fuses exact two-batch wake wWake = (1 - ovW) * f0(density)
         //     into (mixAAvg, mixCPre, mixCStr) for BOTH modulation AND 0x32ab9 Dilution+Blending,
         //     transitioning C1-smoothly to live stroke sampling as ovW -> 1.
-        //   - Uses UNMODIFIED 1-batch kLoad/kDilute (exact 0-LSB SAI2 steady-state fixed point!) and
-        //     eigenvalue-matched sub-step persistence ComputeSai2SubstepPersistence(kPersBatch, alpha, dt)
-        //     so mixing speed & carry length match real sai2.exe 1:1 across all CadenceD (0.05..0.25 D)!
+        //   - Uses UNMODIFIED 1-batch kLoad/kDilute (exact 0-LSB ColorMix steady-state fixed point!) and
+        //     eigenvalue-matched sub-step persistence ComputeColorMixSubstepPersistence(kPersBatch, alpha, dt)
+        //     so mixing speed & carry length match real bristle-carry model 1:1 across all CadenceD (0.05..0.25 D)!
         const bool  useBatch = cfg.useBatchSubstep;
         const bool  useWake  = useBatch && (cfg.virtualWakeWeight > 0.0f) && hasPrev;
         const float wWake    = useWake ? Clamp01(cfg.virtualWakeWeight) : 0.0f;
@@ -1964,11 +1964,11 @@ struct Sai2Exact0x32300State {
         }
         float modR = pr, modG = pg, modB = pb;
         if (!cfg.transparentFg) {
-            ModulateSai2ColorF(pr, pg, pb, mixCStrR, mixCStrG, mixCStrB, mixAAvg, mode, modR, modG, modB, cfg.maxAlpha);
+            ModulateColorMixColorF(pr, pg, pb, mixCStrR, mixCStrG, mixCStrB, mixAAvg, mode, modR, modG, modB, cfg.maxAlpha);
         }
 
-        // Exact sai2.exe @ 0x49f2d..0x4cc4f power curves, pressure modulation, & tool-gated 0x32a5f softening
-        const float pEff      = ComputeSai2PressureEff(cfg.pressure, cfg.minPressure);
+        // Exact bristle-carry model power curves, pressure modulation, & tool-gated stroke-end/opacity control softening
+        const float pEff      = ComputeColorMixPressureEff(cfg.pressure, cfg.minPressure);
         const float kLoadBase = std::pow(1.0f - blending, 1.6f) * (cfg.pressureBlend ? pEff : 1.0f);
         const float softCap   = cfg.softOpaqueCap ? ((mixAAvg * blending > 0.5f) ? 0.5f : (mixAAvg * blending)) : 0.0f;
         const float kLoad     = Clamp01(kLoadBase * (1.0f - softCap));
@@ -1984,20 +1984,20 @@ struct Sai2Exact0x32300State {
         float kpA   = kPers1;
         if (useBatch) {
             const float refBatchCount = (cfg.defocusSoftness >= 0.0f)
-                ? ComputeSai2DefocusBatchCount(cfg.defocusSoftness)
-                : kSai2RefBatchCount;
-            const float kPersBatch = ComputeSai2BatchPersistence(kPers1, refBatchCount);
+                ? ComputeColorMixDefocusBatchCount(cfg.defocusSoftness)
+                : kColorMixRefBatchCount;
+            const float kPersBatch = ComputeColorMixBatchPersistence(kPers1, refBatchCount);
             const float fEff = (cfg.batchWakeBase > 0.0f) ? Clamp01(cfg.batchWakeBase) : wWake;
             const float alphaRgb = cfg.transparentFg
                 ? Clamp01(1.0f - fEff * (1.0f - kDilute))
                 : Clamp01(1.0f - fEff * (1.0f - kLoad));
             const float alphaA   = Clamp01(1.0f - fEff * (1.0f - kDilute));
-            const float fbScale  = ComputeSai2FeedbackRateScale(fEff, cfg.defocusSoftness);
-            kpRgb = ComputeSai2BlendedSubstepPersistence(kPersBatch, alphaRgb, dt, cfg.selfOverlapW, fbScale);
-            kpA   = ComputeSai2BlendedSubstepPersistence(kPersBatch, alphaA,   dt, cfg.selfOverlapW, fbScale);
+            const float fbScale  = ComputeColorMixFeedbackRateScale(fEff, cfg.defocusSoftness);
+            kpRgb = ComputeColorMixedSubstepPersistence(kPersBatch, alphaRgb, dt, cfg.selfOverlapW, fbScale);
+            kpA   = ComputeColorMixedSubstepPersistence(kPersBatch, alphaA,   dt, cfg.selfOverlapW, fbScale);
         } else if (steps > 1.001f) {
-            const float kPersBatch = cfg.useSai2BatchPers
-                ? ComputeSai2BatchPersistence(kPers1, steps)
+            const float kPersBatch = cfg.useColorMixBatchPers
+                ? ComputeColorMixBatchPersistence(kPers1, steps)
                 : (1.0f - std::pow(1.0f - kPers1, steps));
             kpRgb = kPersBatch;
             kpA   = kPersBatch;
@@ -2005,14 +2005,14 @@ struct Sai2Exact0x32300State {
 
         float dabNewR = 0.0f, dabNewG = 0.0f, dabNewB = 0.0f, dabNewA = 0.0f;
         if (cfg.transparentFg) {
-            // Exact sai2.exe @ 0x32b69: fgA == 0 -> lerp premultiplied canvas toward (0,0,0,0) by kDilute
+            // Exact bristle-carry model: fgA == 0 -> lerp premultiplied canvas toward (0,0,0,0) by kDilute
             const float invD = 1.0f - kDilute;
             dabNewR = mixCPreR * invD;
             dabNewG = mixCPreG * invD;
             dabNewB = mixCPreB * invD;
             dabNewA = mixAAvg  * invD;
         } else if (useBatch) {
-            // Exact sai2.exe @ 0x32ab9..0x32b62 1-batch target (with two-batch wake already fused when ovW < 1)
+            // Exact bristle-carry model 1-batch target (with two-batch wake already fused when ovW < 1)
             const float aMix  = mixAAvg + (1.0f - mixAAvg) * kDilute;
             const float cDilR = mixCPreR + (mixCStrR - mixCPreR) * kDilute;
             const float cDilG = mixCPreG + (mixCStrG - mixCPreG) * kDilute;
@@ -2022,7 +2022,7 @@ struct Sai2Exact0x32300State {
             dabNewB = cDilB + (aMix * modB - cDilB) * kLoad;
             dabNewA = aMix;
         } else {
-            // Exact sai2.exe @ 0x32ab9..0x32b67 Dilution + Blending (raw single-step 0x32300 path)
+            // Exact bristle-carry model Dilution + Blending (raw single-step bristle-carry path)
             const float emptyAlpha = kDilute * (1.0f - aAvg);
             const float aMix       = aAvg + emptyAlpha;
             float fillR = modR, fillG = modG, fillB = modB;
@@ -2041,7 +2041,7 @@ struct Sai2Exact0x32300State {
             dabNewA = aMix;
         }
 
-        // Exact sai2.exe @ 0x32bc2..0x32c54 Persistence bristle color carry
+        // Exact bristle-carry model Persistence bristle color carry
         float outR = dabNewR, outG = dabNewG, outB = dabNewB, outA = dabNewA;
         if (hasPrev) {
             outR = prevOutR + kpRgb * (dabNewR - prevOutR);
@@ -2076,7 +2076,7 @@ struct Sai2Exact0x32300State {
         PaintMode mode,
         float blending, float dilution, float persistence,
         float steps = 1.0f,
-        const Sai2TipStepConfig& cfg = {}) noexcept
+        const ColorMixTipStepConfig& cfg = {}) noexcept
     {
         constexpr float kInv65535 = 1.0f / 65535.0f;
         const float pr = float(fgR16) * kInv65535;
@@ -2098,7 +2098,7 @@ struct Sai2Exact0x32300State {
     // ahead of the most recent cadence anchor, reusing the anchor's observed canvas underlay.
     void PredictAhead(
         double distD,
-        const Sai2LookaheadParams& lp,
+        const ColorMixLookaheadParams& lp,
         uint16_t& outR16, uint16_t& outG16, uint16_t& outB16, uint16_t& outA15) const noexcept
     {
         if (!valid) {
@@ -2113,12 +2113,12 @@ struct Sai2Exact0x32300State {
             outA15 = paintAlpha15;
             return;
         }
-        Sai2Exact0x32300State probe = *this;
-        Sai2TipStepConfig pcfg = lp.cfg;
+        ColorMixBristleCarryState probe = *this;
+        ColorMixTipStepConfig pcfg = lp.cfg;
         if (pcfg.useBatchSubstep) {
             const double spanD = (pcfg.defocusSoftness >= 0.0f)
-                ? ComputeSai2DefocusBatchSpanD(pcfg.defocusSoftness)
-                : kSai2RefBatchSpanD;
+                ? ComputeColorMixDefocusBatchSpanD(pcfg.defocusSoftness)
+                : kColorMixRefBatchSpanD;
             const float dt = static_cast<float>(distD / spanD);
             pcfg.refStepRatio = (dt < 0.001f) ? 0.001f : ((dt > 21.0f) ? 21.0f : dt);
         }
@@ -2151,12 +2151,12 @@ private:
 // Evaluates zero-lag display color for any dab at chord distance `distD` ahead of the last cadence anchor:
 //   - distD <= 0          : exact anchor color (0-LSB exact Dab 0!)
 //   - 0 < distD <= cadD   : fast Q15 linear interpolation between anchor and 1-step lookahead
-//   - distD > cadD        : exact continuous-time 0x32300 PredictAhead(distD) (zero lag on sparse/fast strokes!)
-inline void EvalSai2PredictiveColor(
-    Sai2SubCadenceColorSmoother& smoother,
+//   - distD > cadD        : exact continuous-time bristle-carry PredictAhead(distD) (zero lag on sparse/fast strokes!)
+inline void EvalColorMixPredictiveColor(
+    ColorMixSubCadenceColorSmoother& smoother,
     double distD, double cadenceD,
-    const Sai2Exact0x32300State& exact,
-    const Sai2LookaheadParams& lp,
+    const ColorMixBristleCarryState& exact,
+    const ColorMixLookaheadParams& lp,
     uint16_t& outR16, uint16_t& outG16, uint16_t& outB16, uint16_t& outA15) noexcept
 {
     if (!smoother.valid) {
@@ -2197,9 +2197,9 @@ inline void EvalSai2PredictiveColor(
     outA15 = smoother.dispA15;
 }
 
-// Exact Dab-0 0x32300 fallback color (used ONLY for rare Dab 0 pixels painted on a
+// Exact Dab-0 bristle-carry fallback color (used ONLY for rare Dab 0 pixels painted on a
 // non-blank layer before StrokeToLayer has uploaded BaseLayer into underlayPool_).
-inline void ComputeSai2Dab0Color8(
+inline void ComputeColorMixDab0Color8(
     uint8_t pr, uint8_t pg, uint8_t pb,
     uint8_t br, uint8_t bg, uint8_t bb, uint8_t ba,
     PaintMode mode, float blending,
@@ -2219,7 +2219,7 @@ inline void ComputeSai2Dab0Color8(
         if (outAlpha15) *outAlpha15 = 32768u;
         return;
     }
-    const float pEff = ComputeSai2PressureEff(pressure, minPressure);
+    const float pEff = ComputeColorMixPressureEff(pressure, minPressure);
     const float d = Clamp01(dilution);
     const float kDilute = preserveOpacity
         ? 1.0f
@@ -2234,7 +2234,7 @@ inline void ComputeSai2Dab0Color8(
     const float fBr = float(br) * kInv255, fBg = float(bg) * kInv255, fBb = float(bb) * kInv255;
     const float fBa = preserveOpacity ? 1.0f : (float(ba) * kInv255);
     float mr = fPr, mg = fPg, mb = fPb;
-    ModulateSai2ColorF(fPr, fPg, fPb, fBr, fBg, fBb, fBa, mode, mr, mg, mb, maxAlpha);
+    ModulateColorMixColorF(fPr, fPg, fPb, fBr, fBg, fBb, fBa, mode, mr, mg, mb, maxAlpha);
     const float b = Clamp01(blending);
     const float softCap = softOpaqueCap ? ((fBa * b > 0.5f) ? 0.5f : (fBa * b)) : 0.0f;
     const float kLoad = std::pow(1.0f - b, 1.6f) * (pressureBlend ? pEff : 1.0f) * (1.0f - softCap);
@@ -2248,7 +2248,7 @@ inline void ComputeSai2Dab0Color8(
 }
 
 // Quantizes one dab's effective exposure into Q4 units (16 = 1.0 full-opacity dab, min 1 when alpha > 0).
-inline uint32_t ComputeSai2ExposureDeltaQ4(uint32_t dabAlpha15, uint32_t gainQ15) noexcept {
+inline uint32_t ComputeColorMixExposureDeltaQ4(uint32_t dabAlpha15, uint32_t gainQ15) noexcept {
     if (dabAlpha15 == 0u || gainQ15 == 0u) return 0u;
     const uint64_t scaled = (uint64_t(dabAlpha15) * uint64_t(gainQ15) + 16384ULL) >> 15;
     uint32_t q4 = static_cast<uint32_t>((scaled * 16ULL + 16384ULL) >> 15);
@@ -2260,7 +2260,7 @@ inline uint32_t ComputeSai2ExposureDeltaQ4(uint32_t dabAlpha15, uint32_t gainQ15
 // 7-bit logarithmic exposure mirror (1..127 -> ~0.0625..191.7 full dabs) stored in BGRX byte 3
 // alongside the exact 16-bit Q4 counter in VRAM tilePool.x[31:16], so RAM readbacks and CPU
 // fallbacks inherit full overlapping exposure without saturating at 8 dabs.
-inline uint32_t EncodeSai2LogExp7(uint32_t expQ4) noexcept {
+inline uint32_t EncodeColorMixLogExp7(uint32_t expQ4) noexcept {
     if (expQ4 == 0u) return 0u;
     const float v = 12.0f * std::log2(1.0f + float(expQ4) * 0.5f);
     int c = static_cast<int>(v + 0.5f);
@@ -2269,7 +2269,7 @@ inline uint32_t EncodeSai2LogExp7(uint32_t expQ4) noexcept {
     return static_cast<uint32_t>(c);
 }
 
-inline uint32_t DecodeSai2LogExp7(uint32_t code7) noexcept {
+inline uint32_t DecodeColorMixLogExp7(uint32_t code7) noexcept {
     if (code7 == 0u) return 0u;
     const uint32_t c = (code7 > 127u) ? 127u : code7;
     const float q4 = 2.0f * (std::exp2(float(c) * (1.0f / 12.0f)) - 1.0f);
@@ -2280,11 +2280,11 @@ inline uint32_t DecodeSai2LogExp7(uint32_t code7) noexcept {
 }
 
 // Geometric arc-length pass-counting state machine (100% spacing-invariant across 5..40,000+ dabs/stroke;
-// matches HLSL advanceSai2SolidPass bit-for-bit!).
+// matches HLSL advanceColorMixSolidPass bit-for-bit!).
 //   - curArcQ2: cumulative stroke arc-length quantized to 1/4 brush-diameter units in [1..255] (wraps 63.75 D);
 //               0 = legacy/untracked (keeps existing passCount >= 1).
 //   - Same pass dwell <= 1.0 D (gap <= 1, span <= 4); crossing/re-entry has gap >= 3 (0.75 D) or span >= 6 (1.5 D).
-inline void AdvanceSai2PassState8(
+inline void AdvanceColorMixPassState8(
     uint8_t curArcQ2, bool isBlankPixel,
     uint8_t& lastTouch, uint8_t& lastPass, uint8_t& passCount) noexcept
 {
@@ -2316,12 +2316,12 @@ inline void AdvanceSai2PassState8(
     lastTouch = curArcQ2;
 }
 
-// Direct-SAI2 geometric pass-count compositor for Solid Brushes (matches GPU StrokeComposite HLSL!).
+// Direct-ColorMix geometric pass-count compositor for Solid Brushes (matches GPU StrokeComposite HLSL!).
 // Replays discrete geometric overlap passes `passCount` (1..127) over pre-stroke canvas (baseBgra):
 //   - Pass 1 (passCount == 1) on Blank: 100% pure fg (0-LSB, regardless of brush dab density 5..40,000!).
-//   - Pass 1 (passCount == 1) on White/Existing: exact 1-stroke SAI2 Vivid/Deep.
-//   - Pass 2+ (CROSS / back-and-forth shading): exact multi-stroke SAI2 Vivid/Deep overlap!
-inline uint32_t ComputeSai2ExposureStrokeToLayerPixel(
+//   - Pass 1 (passCount == 1) on White/Existing: exact 1-stroke ColorMix Vivid/Deep.
+//   - Pass 2+ (CROSS / back-and-forth shading): exact multi-stroke ColorMix Vivid/Deep overlap!
+inline uint32_t ComputeColorMixExposureStrokeToLayerPixel(
     uint16_t strokeAlpha15, uint32_t baseBgra,
     uint8_t fgR, uint8_t fgG, uint8_t fgB,
     PaintMode mode, uint32_t passCount,
@@ -2330,7 +2330,7 @@ inline uint32_t ComputeSai2ExposureStrokeToLayerPixel(
     bool dualActive = false, uint16_t dualAlpha15 = 0u, uint32_t dualMode = 0u) noexcept
 {
     if (mode == PaintMode::Normal || passCount == 0u) {
-        return ComputeSai2StrokeToLayerPixel(
+        return ComputeColorMixStrokeToLayerPixel(
             strokeAlpha15, baseBgra, fgR, fgG, fgB, mode,
             opacity, alphaWriteEnabled, hasMask, maskByte, dualActive, dualAlpha15, dualMode);
     }
@@ -2387,7 +2387,7 @@ inline uint32_t ComputeSai2ExposureStrokeToLayerPixel(
     for (int s = 0; s < steps; ++s) {
         float mr = pr, mg = pg, mb = pb;
         if (curA > 0.0f) {
-            ModulateSai2ColorF(pr, pg, pb, curR, curG, curB, curA, mode, mr, mg, mb);
+            ModulateColorMixColorF(pr, pg, pb, curR, curG, curB, curA, mode, mr, mg, mb);
         }
         const float nextA = stepA + curA * (1.0f - stepA);
         float w = stepA;
@@ -2426,7 +2426,7 @@ inline uint32_t ComputeSelfMixStep8(
     if (prevA8 > 255u) prevA8 = 255u;
 
     uint8_t modR = dabR, modG = dabG, modB = dabB;
-    ModulateSai2Color8(dabR, dabG, dabB, prevR, prevG, prevB, static_cast<uint8_t>(prevA8), mode, modR, modG, modB);
+    ModulateColorMixColor8(dabR, dabG, dabB, prevR, prevG, prevB, static_cast<uint8_t>(prevA8), mode, modR, modG, modB);
 
     uint32_t wSelf = static_cast<uint32_t>((uint64_t(dabAlpha15) * uint64_t(gainQ15) + 16384ULL) >> 15);
     if (wSelf > 32768u) wSelf = 32768u;
@@ -2593,8 +2593,8 @@ inline uint32_t ComputeUnmattedBlendOpaquePixel(
     return packBgr24(outR, outG, outB);
 }
 
-// Exact SAI2 non-[TS] opaque blended color B_nonTS(base, src, a) for the 8 Special Blending Modes
-// (sai2.exe @ 0x211670..0x215060, .rdata @ 0x3b45a0): applies srcA BEFORE clamping, unlike [TS]
+// Exact ColorMix non-[TS] opaque blended color B_nonTS(base, src, a) for the 8 Special Blending Modes
+// (bristle-carry model, .rdata @ 0x3b45a0): applies srcA BEFORE clamping, unlike [TS]
 // which clamps B(base, src) first and then lerps with srcA.
 // Returns packed BGR24 for direct input into ComputePorterDuffNormTransPixel on 0 <= baseA <= 255.
 inline uint32_t ComputeNonTsOpaquePixel(
@@ -2622,7 +2622,7 @@ inline uint32_t ComputeNonTsOpaquePixel(
                 else                   out = 1.0f - Clamp01((1.0f - c) / se);
                 break;
             }
-            case 4: // Linear Burn / Shade (sai2.exe 0x211670): clamp(c + a*(s - 1), 0, 1)
+            case 4: // Linear Burn / Shade (bristle-carry model): clamp(c + a*(s - 1), 0, 1)
                 out = Clamp01(c + a * (s - 1.0f));
                 break;
             case 9:  // Color Dodge: s_eff = a*s
@@ -2633,7 +2633,7 @@ inline uint32_t ComputeNonTsOpaquePixel(
                 else                   out = Clamp01(c / (1.0f - se));
                 break;
             }
-            case 11: // Add / Shine (sai2.exe 0x21176f): clamp(c + a*s, 0, 1)
+            case 11: // Add / Shine (bristle-carry model): clamp(c + a*s, 0, 1)
             case 12: // Add (Glow)
                 out = Clamp01(c + a * s);
                 break;
@@ -2652,10 +2652,10 @@ inline uint32_t ComputeNonTsOpaquePixel(
                 }
                 break;
             }
-            case 18: // Linear Light (sai2.exe 0x21471d): clamp(c + a*(2*s - 1), 0, 1)
+            case 18: // Linear Light (bristle-carry model): clamp(c + a*(2*s - 1), 0, 1)
                 out = Clamp01(c + a * (2.0f * s - 1.0f));
                 break;
-            case 20: { // Hard Mix (sai2.exe 0x214a78): clamp((c + a*s - a)/(1 - a), 0, 1)
+            case 20: { // Hard Mix (bristle-carry model): clamp((c + a*s - a)/(1 - a), 0, 1)
                 if (a >= 1.0f - 1e-6f) {
                     out = ((int32_t(c8) + int32_t(s8) + ((2 * int32_t(c8) >= 255) ? 0 : -1)) >= 255) ? 1.0f : 0.0f;
                 } else {
@@ -2679,7 +2679,7 @@ inline uint32_t ComputeNonTsOpaquePixel(
         blendNonTsCh(baseB, srcB));
 }
 
-// Complete SAI2 non-[TS] NormTrans pixel (matches sai2.exe 0x211670..0x214b37: Normal on baseA==0,
+// Complete ColorMix non-[TS] NormTrans pixel (matches bristle-carry model: Normal on baseA==0,
 // non-[TS] opaque blend on baseA==255, and exact un-matted Porter-Duff blend on 0<baseA<255).
 inline uint32_t ComputeNonTsNormTransPixel(
     int32_t blendMode,
@@ -2792,7 +2792,7 @@ struct ModeStore {
     }
 };
 
-// Per-SubTool SAI2 0x32300 parameter overrides (-1 = inherit global INI default; zero .sut mutation).
+// Per-SubTool ColorMix bristle-carry parameter overrides (-1 = inherit global INI default; zero .sut mutation).
 struct SubToolParams {
     int16_t blendingPct    = -1; // -1 = inherit, 0..100
     int16_t dilutionPct    = -1; // -1 = inherit, 0..95
@@ -2997,8 +2997,8 @@ struct BoolStore {
 };
 
 // ============================================================================
-// SAI2 Contour Defocus ("轮廓散焦") exact radial falloff math, persistence & ABI
-// Reverse-engineered from sai2.exe @ 0x3a2d40, 0x2fa05..0x2faae, 0x22b4df..0x22b522, 0x3a2dd0.
+// ColorMix Contour Defocus ("轮廓散焦") exact radial falloff math, persistence & ABI
+// Radial defocus & spacing curve parameters (piecewise-cubic falloff LUT).
 // ============================================================================
 inline constexpr uint32_t kDefocusFlagEnabled           = 1u << 0; // Active subtool has "轮廓散焦" checked (overriding CSP 硬度)
 inline constexpr uint32_t kDefocusFlagApplyToMaterial   = 1u << 1; // Active subtool has "应用到素材笔尖" checked
@@ -3009,15 +3009,15 @@ inline constexpr uint32_t kDefocusNativeSoftMask        = 0xFF00u;
 inline constexpr uint32_t kDefocusSpacingQ15Shift       = 16u;     // Bits [31:16] optionally carry effective stroke spacing in Q15 (0 = unset)
 inline constexpr uint32_t kDefocusSpacingQ15Mask        = 0xFFFF0000u;
 
-struct Sai2DefocusStateV1 {
-    uint32_t structSize  = sizeof(Sai2DefocusStateV1);
+struct ColorMixDefocusStateV1 {
+    uint32_t structSize  = sizeof(ColorMixDefocusStateV1);
     uint32_t version     = 1u;
     uint32_t flags       = 0u; // kDefocusFlag* | [15:8]=nativeSoftness | [31:16]=effectiveSpacingQ15 (0 = unset)
-    uint32_t defocusPct  = 0u; // 0..100 (exact SAI2 stops: 0, 8, 25, 50, 100; non-zero only when Enabled)
+    uint32_t defocusPct  = 0u; // 0..100 (exact ColorMix stops: 0, 8, 25, 50, 100; non-zero only when Enabled)
 };
-static_assert(sizeof(Sai2DefocusStateV1) == 16u, "Sai2DefocusStateV1 ABI size");
+static_assert(sizeof(ColorMixDefocusStateV1) == 16u, "ColorMixDefocusStateV1 ABI size");
 
-inline uint32_t PackSai2NativeSoftnessFlags(
+inline uint32_t PackColorMixNativeSoftnessFlags(
     uint32_t baseFlags, bool hasNativeHardness, int32_t nativeHardnessPct) noexcept
 {
     uint32_t out = baseFlags & ~(kDefocusFlagHasNativeHardness | kDefocusNativeSoftMask);
@@ -3027,7 +3027,7 @@ inline uint32_t PackSai2NativeSoftnessFlags(
     return out | kDefocusFlagHasNativeHardness | ((softPct & 0xFFu) << kDefocusNativeSoftShift);
 }
 
-inline uint32_t PackSai2DefocusSpacingFlags(uint32_t baseFlags, double effectiveSpacingD) noexcept {
+inline uint32_t PackColorMixDefocusSpacingFlags(uint32_t baseFlags, double effectiveSpacingD) noexcept {
     uint32_t out = baseFlags & ~kDefocusSpacingQ15Mask;
     if (!(effectiveSpacingD > 0.0) || !std::isfinite(effectiveSpacingD)) return out;
     const double clamped = (effectiveSpacingD > 1.0) ? 1.0 : effectiveSpacingD;
@@ -3037,7 +3037,7 @@ inline uint32_t PackSai2DefocusSpacingFlags(uint32_t baseFlags, double effective
     return out | ((q15 & 0xFFFFu) << kDefocusSpacingQ15Shift);
 }
 
-inline double ExtractSai2DefocusSpacingD(const Sai2DefocusStateV1& ds) noexcept {
+inline double ExtractColorMixDefocusSpacingD(const ColorMixDefocusStateV1& ds) noexcept {
     const uint32_t q15 = (ds.flags & kDefocusSpacingQ15Mask) >> kDefocusSpacingQ15Shift;
     if (q15 == 0u) return 0.0;
     return static_cast<double>((q15 > 32768u) ? 32768u : q15) * (1.0 / 32768.0);
@@ -3048,7 +3048,7 @@ inline double ExtractSai2DefocusSpacingD(const Sai2DefocusStateV1& ds) noexcept 
 //   - Contour Defocus ON + Circle tip:                   defocusPct / 100
 //   - Contour Defocus ON + Material tip + ApplyMat ON:   defocusPct / 100
 //   - Contour Defocus ON + Material tip + ApplyMat OFF:  -1.0 (material tip not defocused -> untouched!)
-inline float ExtractSai2MixSoftness01(const Sai2DefocusStateV1& ds) noexcept {
+inline float ExtractColorMixMixSoftness01(const ColorMixDefocusStateV1& ds) noexcept {
     if ((ds.flags & kDefocusFlagEnabled) == 0u) return -1.0f;
     const bool isMatTip = (ds.flags & kDefocusFlagIsMaterialTip) != 0u;
     const bool applyMat = (ds.flags & kDefocusFlagApplyToMaterial) != 0u;
@@ -3061,7 +3061,7 @@ inline float ExtractSai2MixSoftness01(const Sai2DefocusStateV1& ds) noexcept {
 //   - Contour Defocus OFF (native CSP 硬度):       ALWAYS false (native 硬度 100% untouched!).
 //   - Contour Defocus ON + Circle / Elliptical tip: true.
 //   - Contour Defocus ON + Material tip:            true ONLY when "应用到素材笔尖" is checked & defocusPct > 0.
-inline bool ShouldApplySai2MicroGlaze(const Sai2DefocusStateV1& ds) noexcept {
+inline bool ShouldApplyColorMixMicroGlaze(const ColorMixDefocusStateV1& ds) noexcept {
     if ((ds.flags & kDefocusFlagEnabled) == 0u) return false;
     const bool isMatTip = (ds.flags & kDefocusFlagIsMaterialTip) != 0u;
     if (!isMatTip) return true;
@@ -3069,16 +3069,16 @@ inline bool ShouldApplySai2MicroGlaze(const Sai2DefocusStateV1& ds) noexcept {
     return applyMat && (ds.defocusPct > 0u);
 }
 
-// Auto-densified SAI2 spacing eligibility (identical strict gating as Micro-Glaze so dense spacing
+// Auto-densified ColorMix spacing eligibility (identical strict gating as Micro-Glaze so dense spacing
 // and per-dab Micro-Glaze normalization are always mathematically paired!).
-inline bool ShouldApplySai2DefocusSpacing(const Sai2DefocusStateV1& ds) noexcept {
-    return ShouldApplySai2MicroGlaze(ds);
+inline bool ShouldApplyColorMixDefocusSpacing(const ColorMixDefocusStateV1& ds) noexcept {
+    return ShouldApplyColorMixMicroGlaze(ds);
 }
 
-// Exact sai2.exe @ 0x3a2d68 5-stop brush dab spacing (fraction of brush diameter D) by defocus softness s in [0, 1]:
+// Exact bristle-carry model 5-stop brush dab spacing (fraction of brush diameter D) by defocus softness s in [0, 1]:
 //   s=0.00 -> 3/128 (2.34375% D), s=0.08 -> 4/128 (3.125% D), s=0.25 -> 6/128 (4.6875% D),
 //   s=0.50 -> 7/96  (7.29167% D), s=1.00 -> 16/128 (12.5% D).
-inline double ComputeSai2DefocusSpacingD(float defocusSoftness01) noexcept {
+inline double ComputeColorMixDefocusSpacingD(float defocusSoftness01) noexcept {
     static constexpr double kStopsS[5]  = { 0.00, 0.08, 0.25, 0.50, 1.00 };
     static constexpr double kStopsSp[5] = {
         3.0 / 128.0, 4.0 / 128.0, 6.0 / 128.0, 7.0 / 96.0, 16.0 / 128.0
@@ -3104,11 +3104,11 @@ inline double ComputeCspAutoSpacingD(int32_t intervalType, double hardness01) no
 
 // Evaluates effective stroke dab spacing (fraction of D) when Contour Defocus is active in Vivid/Deep mode:
 //   - Returns effective spacing D (used to seed Dab-0 Micro-Glaze accurately with zero start-circle cliff!).
-//   - Sets outOverrideToFixed=true and outNewFrac=sai2Sp ONLY when ShouldApplySai2DefocusSpacing(ds) is true,
-//     intervalType is Fixed(0) or Auto Wide/Normal/Narrow(1..3), and sai2Sp < userSpacingD (never coarsens!).
-inline double ComputeSai2EffectiveStrokeSpacingD(
+//   - Sets outOverrideToFixed=true and outNewFrac=colorMixSp ONLY when ShouldApplyColorMixDefocusSpacing(ds) is true,
+//     intervalType is Fixed(0) or Auto Wide/Normal/Narrow(1..3), and colorMixSp < userSpacingD (never coarsens!).
+inline double ComputeColorMixEffectiveStrokeSpacingD(
     int32_t intervalType, double intervalFrac, double hardness01,
-    const Sai2DefocusStateV1& ds,
+    const ColorMixDefocusStateV1& ds,
     bool& outOverrideToFixed, double& outNewFrac) noexcept
 {
     outOverrideToFixed = false;
@@ -3124,30 +3124,30 @@ inline double ComputeSai2EffectiveStrokeSpacingD(
         // Special spray/dot interval modes (4, 5, etc.): never override!
         return 0.0;
     }
-    if (!ShouldApplySai2DefocusSpacing(ds)) {
+    if (!ShouldApplyColorMixDefocusSpacing(ds)) {
         return userSp;
     }
-    const float mixSoft = ExtractSai2MixSoftness01(ds);
+    const float mixSoft = ExtractColorMixMixSoftness01(ds);
     if (mixSoft < 0.0f) return userSp;
-    const double sai2Sp = ComputeSai2DefocusSpacingD(mixSoft);
-    if (userSp <= 0.0 || sai2Sp < userSp) {
+    const double colorMixSp = ComputeColorMixDefocusSpacingD(mixSoft);
+    if (userSp <= 0.0 || colorMixSp < userSp) {
         outOverrideToFixed = true;
-        outNewFrac = sai2Sp;
-        return sai2Sp;
+        outNewFrac = colorMixSp;
+        return colorMixSp;
     }
     return userSp;
 }
 
-// Exact SAI2 inner-core ratio r_in / r_out = (1 - s) / (1 + 0.5*s) matching sai2.exe @ 0x2fa05..0x2faae:
+// Exact ColorMix inner-core ratio r_in / r_out = (1 - s) / (1 + 0.5*s) matching bristle-carry model:
 //   s=0.00 -> 1.0000, s=0.08 -> 0.8846, s=0.25 -> 0.6667, s=0.50 -> 0.4000, s=1.00 -> 0.0000.
-inline double ComputeSai2DefocusInnerRatio(double s) noexcept {
+inline double ComputeColorMixDefocusInnerRatio(double s) noexcept {
     if (s <= 0.0) return 1.0;
     if (s >= 1.0) return 0.0;
     return (1.0 - s) / (1.0 + 0.5 * s);
 }
 
-// Exact SAI2 0x3a2dd0 row 10 cubicA LUT for full-density brush (11 entries over s in [0, 1]).
-inline double ComputeSai2DefocusCubicA(double s) noexcept {
+// Exact ColorMix defocus row 10 cubicA LUT for full-density brush (11 entries over s in [0, 1]).
+inline double ComputeColorMixDefocusCubicA(double s) noexcept {
     static constexpr double kLut[11] = {
         0.810, 0.832, 0.850, 0.862, 0.871, 0.880, 0.891, 0.900, 0.904, 0.903, 0.900
     };
@@ -3159,22 +3159,22 @@ inline double ComputeSai2DefocusCubicA(double s) noexcept {
     return kLut[i0] + (kLut[i0 + 1] - kLut[i0]) * frac;
 }
 
-// Exact SAI2 radial defocus alpha in [0, 1] for normalized radius rNorm in [0, +inf) and defocusPct in [0..100]:
+// Exact ColorMix radial defocus alpha in [0, 1] for normalized radius rNorm in [0, +inf) and defocusPct in [0..100]:
 //   u = clamp(1 - (rNorm - r_in) / (1 - r_in), 0, 1)
 //   f(u) = lerp(u + a*(u^3 - u), (u^2*(3 - 2*u))^2, w)
 // Guarantees peak center alpha = 1.0 at rNorm = 0 for all defocusPct (unlike CSP H=1 which drops to 0.901!).
-inline double ComputeSai2DefocusAlpha(double rNorm, uint32_t defocusPct) noexcept {
+inline double ComputeColorMixDefocusAlpha(double rNorm, uint32_t defocusPct) noexcept {
     if (rNorm >= 1.0) return 0.0;
     if (defocusPct == 0u) return 1.0;
     const double s = (defocusPct >= 100u) ? 1.0 : (double(defocusPct) * 0.01);
-    const double rIn = ComputeSai2DefocusInnerRatio(s);
+    const double rIn = ComputeColorMixDefocusInnerRatio(s);
     if (rNorm <= rIn) return 1.0;
     const double span = 1.0 - rIn;
     if (span <= 1e-9) return 0.0;
     double u = 1.0 - (rNorm - rIn) / span;
     if (u <= 0.0) return 0.0;
     if (u >= 1.0) return 1.0;
-    const double a = ComputeSai2DefocusCubicA(s);
+    const double a = ComputeColorMixDefocusCubicA(s);
     const double fCubic = u + a * (u * u * u - u);
     const double sm = u * u * (3.0 - 2.0 * u);
     const double fSmooth2 = sm * sm;
@@ -3183,18 +3183,18 @@ inline double ComputeSai2DefocusAlpha(double rNorm, uint32_t defocusPct) noexcep
     return (out <= 0.0) ? 0.0 : ((out >= 1.0) ? 1.0 : out);
 }
 
-inline uint32_t ComputeSai2DefocusQ15(double rNorm, uint32_t defocusPct) noexcept {
-    const double a = ComputeSai2DefocusAlpha(rNorm, defocusPct);
+inline uint32_t ComputeColorMixDefocusQ15(double rNorm, uint32_t defocusPct) noexcept {
+    const double a = ComputeColorMixDefocusAlpha(rNorm, defocusPct);
     const int q = static_cast<int>(a * 32768.0 + 0.5);
     return (q <= 0) ? 0u : ((q >= 32768) ? 32768u : static_cast<uint32_t>(q));
 }
 
-// Exact sai2.exe @ 0x2e810 / 0x2e950 centerline per-dab alpha normalization solver:
+// Exact bristle-carry model centerline per-dab alpha normalization solver:
 // Solves 1 - prod_{|2*k*stepD| < 1} (1 - a_dab * profile(2*|k|*stepD, s)) = 0.995
 // so dense continuous strokes smoothly reach 99.5% along the centerline while each individual
 // dab deposits thin glazing layers (eliminating coin rings & soft-rim alpha bloating!).
 // Returns 1.0 for sparse steps / single dots (stepD >= 0.50 D).
-inline float ComputeSai2MicroGlazeAlpha(float defocusSoftness01, double stepD) noexcept {
+inline float ComputeColorMixMicroGlazeAlpha(float defocusSoftness01, double stepD) noexcept {
     if (stepD >= 0.50) return 1.0f;
     const double h = (stepD < 0.015) ? 0.015 : stepD;
     const int maxK = static_cast<int>(std::floor(0.499999 / h));
@@ -3206,14 +3206,14 @@ inline float ComputeSai2MicroGlazeAlpha(float defocusSoftness01, double stepD) n
         const double rNorm = 2.0 * double(k) * h;
         double p = 1.0;
         if (s > 0.0) {
-            const double rIn = ComputeSai2DefocusInnerRatio(s);
+            const double rIn = ComputeColorMixDefocusInnerRatio(s);
             if (rNorm > rIn) {
                 const double span = 1.0 - rIn;
                 const double u = (span > 1e-9) ? (1.0 - (rNorm - rIn) / span) : 0.0;
                 if (u <= 0.0) {
                     p = 0.0;
                 } else if (u < 1.0) {
-                    const double a = ComputeSai2DefocusCubicA(s);
+                    const double a = ComputeColorMixDefocusCubicA(s);
                     const double fCubic = u + a * (u * u * u - u);
                     const double sm = u * u * (3.0 - 2.0 * u);
                     const double fSm2 = sm * sm;
@@ -3243,14 +3243,14 @@ inline float ComputeSai2MicroGlazeAlpha(float defocusSoftness01, double stepD) n
 }
 
 // Non-destructive Q15 per-dab coverage multiplier for CSP WetM2 (respects low 笔刷浓度 inkF):
-//   - inkDensity01 == 1.0: exact SAI2 0x2e810 a_dab in Q15.
+//   - inkDensity01 == 1.0: exact ColorMix micro-glaze a_dab in Q15.
 //   - inkDensity01 <= a_dab (low-flow glazing/airbrush): returns 32768u (1.0, zero dimming!).
 //   - Floor at 2048u (~6.25%) to prevent Q15 integer rounding stalls on extreme spacing.
-inline uint32_t ComputeSai2MicroGlazeScaleQ15(
+inline uint32_t ComputeColorMixMicroGlazeScaleQ15(
     float defocusSoftness01, double stepD, float inkDensity01) noexcept
 {
     if (stepD >= 0.50 || inkDensity01 <= 1e-4f) return 32768u;
-    const float aSol = ComputeSai2MicroGlazeAlpha(defocusSoftness01, stepD);
+    const float aSol = ComputeColorMixMicroGlazeAlpha(defocusSoftness01, stepD);
     if (aSol >= inkDensity01) return 32768u;
     const float scale = Clamp01(aSol / inkDensity01);
     const uint32_t q15 = FloatToU15(scale);
@@ -3259,17 +3259,17 @@ inline uint32_t ComputeSai2MicroGlazeScaleQ15(
 }
 
 // Synthetic hardness scalar passed to CSP's SetStrokeConfig / SoftCircleBuild when 轮廓散焦 is enabled:
-//   - defocusPct == 0 -> 1.0 (forces crisp 1px AA hard circle matching SAI2 tier 5 s=0.0, overriding native 硬度!)
+//   - defocusPct == 0 -> 1.0 (forces crisp 1px AA hard circle matching ColorMix tier 5 s=0.0, overriding native 硬度!)
 //   - defocusPct 1..100 -> strictly in (0, 1) and disjoint from all native CSP 0.01*k steps so SoftCircleBuild's
 //     1e-8 cache check ALWAYS rebuilds on every slider change or 硬度<->轮廓散焦 switch!
-inline double EncodeSai2SyntheticHardness(uint32_t defocusPct) noexcept {
+inline double EncodeColorMixSyntheticHardness(uint32_t defocusPct) noexcept {
     if (defocusPct == 0u) return 1.0;
     const uint32_t clamped = (defocusPct > 100u) ? 100u : defocusPct;
     return double(100u - clamped) * 0.01 + 0.0037;
 }
 
 // Exact drop-in fill for CSP SoftCircleMask's 16-bit Q15 quadrant LUT (modeFlag == 0, maskObj + 0x08).
-inline void FillSai2SoftCircleLut16(uint16_t* lut, int32_t dim, uint32_t defocusPct) noexcept {
+inline void FillColorMixSoftCircleLut16(uint16_t* lut, int32_t dim, uint32_t defocusPct) noexcept {
     if (!lut || dim <= 0) return;
     const double invDim2 = 1.0 / (double(dim) * double(dim));
     for (int32_t y = 0; y < dim; ++y) {
@@ -3281,7 +3281,7 @@ inline void FillSai2SoftCircleLut16(uint16_t* lut, int32_t dim, uint32_t defocus
                 row[x] = 0u;
             } else {
                 const double r = std::sqrt(r2);
-                row[x] = static_cast<uint16_t>(ComputeSai2DefocusQ15(r, defocusPct));
+                row[x] = static_cast<uint16_t>(ComputeColorMixDefocusQ15(r, defocusPct));
             }
         }
     }
@@ -3290,10 +3290,10 @@ inline void FillSai2SoftCircleLut16(uint16_t* lut, int32_t dim, uint32_t defocus
 // Exact drop-in fill for CSP SoftCircleMask's 32-bit quadrant LUT (modeFlag != 0, maskObj + 0x28).
 // Binary-verified on CSP 5.2.1 SoftCircleBuild (0x27d821c..0x27d830b) & all 9/9 LookupLut32 (0x27d7f70)
 // callers (including WetM2 soft-circle row kernel 0x27adae0) + GPU VramAccWetM2 tipMode=3: callers compute
-// (lut32 * cov) >> 15 and clamp to 32768 without normalizing by lut32[0]. Because ComputeSai2DefocusQ15
+// (lut32 * cov) >> 15 and clamp to 32768 without normalizing by lut32[0]. Because ComputeColorMixDefocusQ15
 // already embeds the [0, rIn] solid core plateau and smooth [rIn, 1] falloff in [0..32768], write it directly
 // (never multiply by 1/(1 - rIn), which double-amplified edges up to 100x and risked 16-bit newA overflow).
-inline void FillSai2SoftCircleLut32(uint32_t* lut, int32_t dim, uint32_t defocusPct) noexcept {
+inline void FillColorMixSoftCircleLut32(uint32_t* lut, int32_t dim, uint32_t defocusPct) noexcept {
     if (!lut || dim <= 0) return;
     const double invDim2 = 1.0 / (double(dim) * double(dim));
     for (int32_t y = 0; y < dim; ++y) {
@@ -3305,14 +3305,14 @@ inline void FillSai2SoftCircleLut32(uint32_t* lut, int32_t dim, uint32_t defocus
                 row[x] = 0u;
             } else {
                 const double r = std::sqrt(r2);
-                row[x] = ComputeSai2DefocusQ15(r, defocusPct);
+                row[x] = ComputeColorMixDefocusQ15(r, defocusPct);
             }
         }
     }
 }
 
-// Radial SAI2 defocus envelope for BrushLab packed Material tip pixels (all 3 formats store straight alpha in bits [7:0]).
-inline void ApplySai2RadialDefocusToTipPixels(
+// Radial ColorMix defocus envelope for BrushLab packed Material tip pixels (all 3 formats store straight alpha in bits [7:0]).
+inline void ApplyColorMixRadialDefocusToTipPixels(
     uint32_t* pixels, int32_t w, int32_t h, uint32_t defocusPct) noexcept
 {
     if (!pixels || w <= 0 || h <= 0 || defocusPct == 0u) return;
@@ -3332,7 +3332,7 @@ inline void ApplySai2RadialDefocusToTipPixels(
             if (r2 >= 1.0) {
                 row[x] = px & ~0xFFu;
             } else {
-                const uint32_t w15 = ComputeSai2DefocusQ15(std::sqrt(r2), pct);
+                const uint32_t w15 = ComputeColorMixDefocusQ15(std::sqrt(r2), pct);
                 const uint32_t newA = (a * w15 + 16384u) >> 15;
                 row[x] = (px & ~0xFFu) | (newA & 0xFFu);
             }
@@ -3397,7 +3397,7 @@ struct DefocusStore {
     bool Empty() const noexcept { return entries.empty(); }
     void Clear() noexcept { entries.clear(); }
 
-    // Format: "uuid:en:pct:mat:ind" (or "uuid:en:pct:mat:ind:s0-s1-s2-s3-s4" when custom stops differ from SAI2 default)
+    // Format: "uuid:en:pct:mat:ind" (or "uuid:en:pct:mat:ind:s0-s1-s2-s3-s4" when custom stops differ from ColorMix default)
     std::wstring Serialize() const {
         std::wstring out;
         bool first = true;
@@ -3484,4 +3484,4 @@ struct DefocusStore {
     }
 };
 
-} // namespace Sai2BlendMath
+} // namespace ColorMixMath

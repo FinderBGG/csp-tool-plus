@@ -3,6 +3,8 @@
 #include "LensBlur.h"
 #include "Graphic/LensBlurContext.h"
 #include "Graphic/D3D11Graphic.h"
+#include <dxgi.h>
+#include <wrl/client.h>
 #include <algorithm>
 #include <chrono>
 #include <cmath>
@@ -493,43 +495,153 @@ static void TestGpuParityAndPerformance() {
     std::printf("[PASS] GPU sub-rect & feathered selection mask parity: maxDiff=%d LSB\n", subMaxDiff);
     require(subMaxDiff <= 1, "sub-rect selection matches CPU reference <= 1 LSB");
 
-    // Test 3: Real-world 1920x1080 @ R=100 interactive drag timing (warm cache + brightness change)
+    // Test 3 (P01): Adapter/Driver + Cold Start + 100-frame P50/P95 Interactive Preview & Full Commit Parity
+    {
+        auto dev = D3D11Graphic::GetDevice();
+        if (dev) {
+            Microsoft::WRL::ComPtr<IDXGIDevice> dxgiDev;
+            Microsoft::WRL::ComPtr<IDXGIAdapter> adapter;
+            if (SUCCEEDED(dev->QueryInterface(IID_PPV_ARGS(&dxgiDev))) &&
+                SUCCEEDED(dxgiDev->GetAdapter(&adapter))) {
+                DXGI_ADAPTER_DESC desc{};
+                LARGE_INTEGER umdVer{};
+                if (SUCCEEDED(adapter->GetDesc(&desc))) {
+                    const bool hasVer = SUCCEEDED(adapter->CheckInterfaceSupport(__uuidof(IDXGIDevice), &umdVer));
+                    const uint64_t v = static_cast<uint64_t>(umdVer.QuadPart);
+                    std::printf("[P01 ADAPTER] %ls | VRAM=%.0f MiB | UMD=%u.%u.%u.%u\n",
+                        desc.Description,
+                        static_cast<double>(desc.DedicatedVideoMemory) / (1024.0 * 1024.0),
+                        hasVer ? static_cast<unsigned>((v >> 48) & 0xFFFFu) : 0u,
+                        hasVer ? static_cast<unsigned>((v >> 32) & 0xFFFFu) : 0u,
+                        hasVer ? static_cast<unsigned>((v >> 16) & 0xFFFFu) : 0u,
+                        hasVer ? static_cast<unsigned>(v & 0xFFFFu) : 0u);
+                }
+            }
+        }
+    }
+
     const int BW = 1920, BH = 1080;
     std::vector<uint8_t> big(static_cast<size_t>(BW) * BH * 4, 128);
+    for (int y = 0; y < BH; ++y) {
+        for (int x = 0; x < BW; ++x) {
+            const size_t i = (static_cast<size_t>(y) * BW + x) * 4;
+            big[i + 0] = static_cast<uint8_t>((x * 255) / BW);
+            big[i + 1] = static_cast<uint8_t>((y * 255) / BH);
+            big[i + 2] = static_cast<uint8_t>(((x ^ y) & 0xFF));
+            big[i + 3] = 255u;
+        }
+    }
     Texture bigTex(Texture::B8G8R8A8);
     RenderTexture bigRt;
     require(bigTex.Resize(BW, BH, big.data()), "upload 1080p");
     require(bigRt.Resize(BW, BH), "alloc 1080p rt");
     std::vector<uint8_t> bigOut(static_cast<size_t>(BW) * BH * 4, 0);
 
-    // Cold frame (builds full L0->R4->B4->H16->B16 pyramid + gathers R=100)
-    auto t0 = std::chrono::steady_clock::now();
-    require(LensBlurContext::GetIns().BindAndDraw(
-        &bigRt, &bigTex, &fullSel, ++gen,
-        6, 100.0, 0.0, 0, 20.0, 0, 0, 0, 0), "1080p R=100 cold");
-    require(bigRt.CopyToMem(bigOut.data(), true), "1080p readback");
-    auto t1 = std::chrono::steady_clock::now();
+    auto measureSingleFrame = [&](double radius, double roundness, int angle, LensRenderQuality q,
+                                  uint64_t frameGen, LensBlurFrameTiming& outT, double& outWaitPlusRbMs, double& outEstRbMs, double& outTotalMs) {
+        const auto t0 = std::chrono::steady_clock::now();
+        require(LensBlurContext::GetIns().BindAndDraw(
+            &bigRt, &bigTex, &fullSel, frameGen,
+            6, radius, roundness, angle, 20.0, 0, 0, 0, 0, q, &outT), "1080p BindAndDraw");
+        const auto t1 = std::chrono::steady_clock::now();
+        require(bigRt.CopyToMem(bigOut.data(), true), "1080p readback");
+        const auto t2 = std::chrono::steady_clock::now();
+        outWaitPlusRbMs = std::chrono::duration<double, std::milli>(t2 - t1).count();
+        outTotalMs = std::chrono::duration<double, std::milli>(t2 - t0).count();
+        // Resolve GPU hardware timestamps AFTER frame wall-clock so query-retirement latency does not inflate Total.
+        LensBlurContext::GetIns().ResolveLastGpuTiming(outT);
+        outEstRbMs = outT.gpuTimestampValid ? (std::max)(0.0, outWaitPlusRbMs - outT.totalGpuMs) : outWaitPlusRbMs;
+    };
 
-    // Warm radius drag frame (pyramid cached, R=100 -> R=96, angle=15)
-    auto t2 = std::chrono::steady_clock::now();
-    require(LensBlurContext::GetIns().BindAndDraw(
-        &bigRt, &bigTex, &fullSel, gen,
-        6, 96.0, 20.0, 15, 20.0, 0, 0, 0, 0), "1080p R=96 warm drag");
-    require(bigRt.CopyToMem(bigOut.data(), true), "1080p warm readback");
-    auto t3 = std::chrono::steady_clock::now();
+    // Cold-start report (separately for InteractivePreview vs Full exact)
+    LensBlurFrameTiming coldPrevT{}, coldFullT{};
+    double coldPrevWrb = 0.0, coldPrevRb = 0.0, coldPrevTot = 0.0;
+    double coldFullWrb = 0.0, coldFullRb = 0.0, coldFullTot = 0.0;
+    ++gen;
+    measureSingleFrame(100.0, 0.0, 0, LensRenderQuality::InteractivePreview, gen, coldPrevT, coldPrevWrb, coldPrevRb, coldPrevTot);
+    measureSingleFrame(100.0, 0.0, 0, LensRenderQuality::Full, gen, coldFullT, coldFullWrb, coldFullRb, coldFullTot);
+    std::printf("[P01 COLD] 1920x1080 R=100 InteractivePreview(scale=%d): total=%.2f ms (submit=%.2f gpu=%.2f [prep=%.2f gather=%.2f up=%.2f] wait+rb=%.2f est_rb=%.2f)\n",
+        coldPrevT.previewScale, coldPrevTot, coldPrevT.cpuSubmitMs, coldPrevT.totalGpuMs, coldPrevT.prepMs, coldPrevT.gatherMs, coldPrevT.upsampleMs, coldPrevWrb, coldPrevRb);
+    std::printf("[P01 COLD] 1920x1080 R=100 FullExact(scale=%d):          total=%.2f ms (submit=%.2f gpu=%.2f [prep=%.2f gather=%.2f] wait+rb=%.2f est_rb=%.2f)\n",
+        coldFullT.previewScale, coldFullTot, coldFullT.cpuSubmitMs, coldFullT.totalGpuMs, coldFullT.prepMs, coldFullT.gatherMs, coldFullWrb, coldFullRb);
 
-    // Default radius R=20 warm drag frame
-    auto t4 = std::chrono::steady_clock::now();
-    require(LensBlurContext::GetIns().BindAndDraw(
-        &bigRt, &bigTex, &fullSel, gen,
-        6, 20.0, 0.0, 0, 20.0, 0, 0, 0, 0), "1080p R=20 warm drag");
-    require(bigRt.CopyToMem(bigOut.data(), true), "1080p R=20 readback");
-    auto t5 = std::chrono::steady_clock::now();
+    // 100-frame InteractivePreview benchmark across R=20, R=50, R=96, R=100
+    const double testRadii[] = { 20.0, 50.0, 96.0, 100.0 };
+    constexpr int kFrames = 100;
+    for (double baseR : testRadii) {
+        std::vector<double> totals, wrbs, gpus, preps, gathers, ups, rbs;
+        totals.reserve(kFrames); wrbs.reserve(kFrames); gpus.reserve(kFrames); preps.reserve(kFrames);
+        gathers.reserve(kFrames); ups.reserve(kFrames); rbs.reserve(kFrames);
+        int usedScale = 1;
+        for (int f = 0; f < kFrames; ++f) {
+            const double r = std::clamp(baseR - static_cast<double>(f % 4), 1.0, 100.0);
+            const double rnd = static_cast<double>((f * 7) % 40);
+            const int ang = (f * 3) % 60;
+            LensBlurFrameTiming ft{};
+            double wrbMs = 0.0, rbMs = 0.0, totMs = 0.0;
+            measureSingleFrame(r, rnd, ang, LensRenderQuality::InteractivePreview, gen, ft, wrbMs, rbMs, totMs);
+            usedScale = ft.previewScale;
+            totals.push_back(totMs);
+            wrbs.push_back(wrbMs);
+            if (ft.gpuTimestampValid) {
+                gpus.push_back(ft.totalGpuMs);
+                preps.push_back(ft.prepMs);
+                gathers.push_back(ft.gatherMs);
+                ups.push_back(ft.upsampleMs);
+            }
+            rbs.push_back(rbMs);
+        }
+        auto pct = [](std::vector<double>& v, double p) {
+            if (v.empty()) return 0.0;
+            std::sort(v.begin(), v.end());
+            const size_t idx = std::min(v.size() - 1, static_cast<size_t>(std::floor(p * static_cast<double>(v.size() - 1))));
+            return v[idx];
+        };
+        const double p50 = pct(totals, 0.50);
+        const double p95 = pct(totals, 0.95);
+        const double wrbP50 = pct(wrbs, 0.50);
+        const double gpuP50 = pct(gpus, 0.50);
+        const double prepP50 = pct(preps, 0.50);
+        const double gatherP50 = pct(gathers, 0.50);
+        const double upP50 = pct(ups, 0.50);
+        const double rbP50 = pct(rbs, 0.50);
+        std::printf("[P01 100F] 1920x1080 R=%.0f InteractivePreview(scale=%d): P50=%.2f ms P95=%.2f ms | GPU=%.2f ms (prep=%.2f gather=%.2f up=%.2f, valid=%zu/100) | Wait+RB=%.2f ms (estRB=%.2f ms)\n",
+            baseR, usedScale, p50, p95, gpuP50, prepP50, gatherP50, upP50, gpus.size(), wrbP50, rbP50);
+        require(!gpus.empty(), "P01 GPU timestamp queries produced valid samples");
+        if (baseR >= 50.0) {
+            require(usedScale >= 2, "P01 large radius interactive preview activates adaptive downscale");
+            require(p50 < 16.67, "P01 large radius interactive preview P50 stays within 16.67ms (60 FPS) budget");
+        }
+    }
 
-    const double coldMs = std::chrono::duration<double, std::milli>(t1 - t0).count();
-    const double warmMs = std::chrono::duration<double, std::milli>(t3 - t2).count();
-    const double r20Ms  = std::chrono::duration<double, std::milli>(t5 - t4).count();
-    std::printf("[PERF] 1920x1080 LensBlur R=100 cold=%.2f ms, R=96 warm=%.2f ms, R=20 warm=%.2f ms\n", coldMs, warmMs, r20Ms);
+    // Comparable single-line [PERF] summary (InteractivePreview vs FullExact)
+    LensBlurFrameTiming prev96T{}, prev20T{}, full96T{};
+    double prev96W = 0.0, prev96Rb = 0.0, prev96Tot = 0.0;
+    double prev20W = 0.0, prev20Rb = 0.0, prev20Tot = 0.0;
+    double full96W = 0.0, full96Rb = 0.0, full96Tot = 0.0;
+    measureSingleFrame(96.0, 20.0, 15, LensRenderQuality::InteractivePreview, gen, prev96T, prev96W, prev96Rb, prev96Tot);
+    measureSingleFrame(20.0, 0.0, 0, LensRenderQuality::InteractivePreview, gen, prev20T, prev20W, prev20Rb, prev20Tot);
+    measureSingleFrame(96.0, 20.0, 15, LensRenderQuality::Full, gen, full96T, full96W, full96Rb, full96Tot);
+    std::printf("[PERF] 1920x1080 LensBlur InteractivePreview: R=100 cold=%.2f ms, R=96 warm=%.2f ms (Full=%.2f ms [gpu=%.2f wait+rb=%.2f]), R=20 warm=%.2f ms\n",
+        coldPrevTot, prev96Tot, full96Tot, full96T.totalGpuMs, full96W, prev20Tot);
+
+    // Final-frame exact commit parity check RIGHT AFTER interactive preview drag (proves zero preview cache contamination!)
+    require(LensBlurContext::GetIns().BindAndDraw(
+        &subRt, &origTex, &selTex, 1,
+        6, 18.0, 15.0, 20, 40.0,
+        0, 0, subX, subY, LensRenderQuality::InteractivePreview), "preview drag before final commit");
+    require(LensBlurContext::GetIns().BindAndDraw(
+        &subRt, &origTex, &selTex, 1,
+        6, 18.0, 15.0, 20, 40.0,
+        0, 0, subX, subY, LensRenderQuality::Full), "final commit exact draw after preview");
+    std::vector<uint8_t> finalAfterPrev(static_cast<size_t>(subW) * subH * 4, 0);
+    require(subRt.CopyToMem(finalAfterPrev.data(), true), "final commit readback");
+    int finalMaxDiff = 0;
+    for (size_t k = 0; k < finalAfterPrev.size(); ++k) {
+        finalMaxDiff = std::max(finalMaxDiff, std::abs(int(finalAfterPrev[k]) - int(subRef[k])));
+    }
+    std::printf("[PASS] P01 final-frame commit after preview drag parity: maxDiff=%d LSB\n", finalMaxDiff);
+    require(finalMaxDiff <= 1, "P01 final commit after interactive preview matches CPU reference <= 1 LSB");
 
     LensBlurContext::ShutDown();
     D3D11Graphic::ShutDown();

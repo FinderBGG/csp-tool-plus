@@ -1,5 +1,5 @@
 #include "HistoryMath.h"
-#include <cassert>
+#include "TestAssert.h"
 #include <cstdio>
 #include <cstdint>
 #include <random>
@@ -124,7 +124,7 @@ struct SimUndoSystem {
         StockPush(cmd);
         if (plan.overrideMaxUndo) {
             maxUndoCount = baseMax;
-            assert(beforeActive - plan.frontEvictCount + 1 == stack.size());
+            CSPPLUS_REQUIRE(beforeActive - plan.frontEvictCount + 1 == stack.size());
         }
     }
 
@@ -185,7 +185,7 @@ struct SimUndoSystem {
     }
 
     void ExecRawUndoOne() {
-        assert(cursor > 0);
+        CSPPLUS_REQUIRE(cursor > 0);
         --cursor;
         const SimCommand& cmd = stack[cursor];
         if (cmd.isRotateFlip) {
@@ -193,14 +193,14 @@ struct SimUndoSystem {
         } else {
             // CRITICAL INTEGRITY ASSERTION:
             // Stroke Undo MUST run in the EXACT D4 canvas orientation in which it was drawn!
-            assert(canvasOrient == cmd.expectedOrient);
-            assert(!appliedStrokes.empty() && appliedStrokes.back() == cmd.strokeId);
+            CSPPLUS_REQUIRE(canvasOrient == cmd.expectedOrient);
+            CSPPLUS_REQUIRE(!appliedStrokes.empty() && appliedStrokes.back() == cmd.strokeId);
             appliedStrokes.pop_back();
         }
     }
 
     void ExecRawRedoOne() {
-        assert(cursor < stack.size());
+        CSPPLUS_REQUIRE(cursor < stack.size());
         const SimCommand& cmd = stack[cursor];
         ++cursor;
         if (cmd.isRotateFlip) {
@@ -208,7 +208,7 @@ struct SimUndoSystem {
         } else {
             // CRITICAL INTEGRITY ASSERTION:
             // Stroke Redo MUST run in the EXACT D4 canvas orientation in which it was drawn!
-            assert(canvasOrient == cmd.expectedOrient);
+            CSPPLUS_REQUIRE(canvasOrient == cmd.expectedOrient);
             appliedStrokes.push_back(cmd.strokeId);
         }
     }
@@ -230,31 +230,31 @@ struct SimUndoSystem {
     void ClickHistoryRow(int targetRow) {
         int curRow = 0;
         auto rows = VisibleHistoryRows(curRow);
-        assert(targetRow >= 0 && targetRow < static_cast<int>(rows.size()));
+        CSPPLUS_REQUIRE(targetRow >= 0 && targetRow < static_cast<int>(rows.size()));
         if (targetRow < curRow) UndoN(curRow - targetRow);
         else if (targetRow > curRow) RedoN(targetRow - curRow);
         int afterRow = 0;
         VisibleHistoryRows(afterRow);
-        assert(afterRow == targetRow);
+        CSPPLUS_REQUIRE(afterRow == targetRow);
     }
 
     void AssertInvariants(bool strictNeverToggledOff = false) const {
         int activeRow = 0;
         auto rows = VisibleHistoryRows(activeRow);
-        assert(CanUndo() == (activeRow > 0));
-        assert(CanRedo() == (activeRow + 1 < static_cast<int>(rows.size())));
+        CSPPLUS_REQUIRE(CanUndo() == (activeRow > 0));
+        CSPPLUS_REQUIRE(CanRedo() == (activeRow + 1 < static_cast<int>(rows.size())));
         if (featureEnabled) {
             // No hidden rotate/flip command may ever appear in visible rows!
             for (size_t i = 1; i < rows.size(); ++i) {
-                assert(rows[i].rfind("HiddenFlip_", 0) != 0);
+                CSPPLUS_REQUIRE(rows[i].rfind("HiddenFlip_", 0) != 0);
                 if (strictNeverToggledOff) {
-                    assert(rows[i].rfind("VisibleFlip_", 0) != 0);
+                    CSPPLUS_REQUIRE(rows[i].rfind("VisibleFlip_", 0) != 0);
                 }
             }
             if (strictNeverToggledOff) {
                 // When continuously enabled, baseLabel must never be a rotate/flip!
-                assert(baseLabel.rfind("HiddenFlip_", 0) != 0);
-                assert(baseLabel.rfind("VisibleFlip_", 0) != 0);
+                CSPPLUS_REQUIRE(baseLabel.rfind("HiddenFlip_", 0) != 0);
+                CSPPLUS_REQUIRE(baseLabel.rfind("VisibleFlip_", 0) != 0);
             }
         }
     }
@@ -262,50 +262,50 @@ struct SimUndoSystem {
 
 void TestPureMathEdgeCases() {
     // baseMaxUndo <= 0 -> no override
-    assert(!HistoryMath::PlanPushEviction({true, false}, 0, true).overrideMaxUndo);
-    assert(!HistoryMath::PlanPushEviction({true, false}, -1, false).overrideMaxUndo);
+    CSPPLUS_REQUIRE(!HistoryMath::PlanPushEviction({true, false}, 0, true).overrideMaxUndo);
+    CSPPLUS_REQUIRE(!HistoryMath::PlanPushEviction({true, false}, -1, false).overrideMaxUndo);
 
     // maxUndo = 3, [R1, R2, R3], push hidden F1 -> no eviction, tempMax = 4
     {
         auto p = HistoryMath::PlanPushEviction({false, false, false}, 3, true);
-        assert(p.overrideMaxUndo && p.frontEvictCount == 0 && p.tempMaxUndo == 4);
+        CSPPLUS_REQUIRE(p.overrideMaxUndo && p.frontEvictCount == 0 && p.tempMaxUndo == 4);
     }
     // maxUndo = 3, [F0, R1, F1, R2, R3], push real R4 -> evict F0 + R1 (2 nodes), tempMax = 4
     {
         auto p = HistoryMath::PlanPushEviction({true, false, true, false, false}, 3, false);
-        assert(p.overrideMaxUndo && p.frontEvictCount == 2 && p.tempMaxUndo == 4);
+        CSPPLUS_REQUIRE(p.overrideMaxUndo && p.frontEvictCount == 2 && p.tempMaxUndo == 4);
     }
     // maxUndo = 1, [F0, R1], push real R2 -> evict F0 + R1 (2 nodes), tempMax = 1
     {
         auto p = HistoryMath::PlanPushEviction({true, false}, 1, false);
-        assert(p.overrideMaxUndo && p.frontEvictCount == 2 && p.tempMaxUndo == 1);
+        CSPPLUS_REQUIRE(p.overrideMaxUndo && p.frontEvictCount == 2 && p.tempMaxUndo == 1);
     }
     // Safety cap: maxHiddenCap = 2, [R1, F1, F2], push F3 -> evict R1 + F1 (2 nodes) so cap holds
     {
         auto p = HistoryMath::PlanPushEviction({false, true, true}, 5, true, 2);
-        assert(p.overrideMaxUndo && p.frontEvictCount == 2 && p.tempMaxUndo == 2);
+        CSPPLUS_REQUIRE(p.overrideMaxUndo && p.frontEvictCount == 2 && p.tempMaxUndo == 2);
     }
     // Resolve indices & Undo/Redo plans
     {
         std::vector<bool> active{true, false, true, true, false, true}; // F, R1, F, F, R2, F
-        assert(HistoryMath::HasVisibleEntry(active));
-        assert(HistoryMath::CountVisibleEntries(active) == 2);
-        assert(HistoryMath::ResolveVisibleUndoIndex(active, 1) == 4); // R2
-        assert(HistoryMath::ResolveVisibleUndoIndex(active, 2) == 1); // R1
-        assert(HistoryMath::ResolveVisibleUndoIndex(active, 3) == -1);
-        assert(HistoryMath::PlanUndoRawSteps(active, 1) == 2); // F + R2
-        assert(HistoryMath::PlanUndoRawSteps(active, 2) == 5); // F + R2 + F + F + R1 (stops before leading F!)
-        assert(HistoryMath::PlanUndoRawSteps(active, 99) == 5);
-        assert(HistoryMath::PlanUndoRawSteps({true, true}, 1) == 0); // Only hidden flips -> 0!
+        CSPPLUS_REQUIRE(HistoryMath::HasVisibleEntry(active));
+        CSPPLUS_REQUIRE(HistoryMath::CountVisibleEntries(active) == 2);
+        CSPPLUS_REQUIRE(HistoryMath::ResolveVisibleUndoIndex(active, 1) == 4); // R2
+        CSPPLUS_REQUIRE(HistoryMath::ResolveVisibleUndoIndex(active, 2) == 1); // R1
+        CSPPLUS_REQUIRE(HistoryMath::ResolveVisibleUndoIndex(active, 3) == -1);
+        CSPPLUS_REQUIRE(HistoryMath::PlanUndoRawSteps(active, 1) == 2); // F + R2
+        CSPPLUS_REQUIRE(HistoryMath::PlanUndoRawSteps(active, 2) == 5); // F + R2 + F + F + R1 (stops before leading F!)
+        CSPPLUS_REQUIRE(HistoryMath::PlanUndoRawSteps(active, 99) == 5);
+        CSPPLUS_REQUIRE(HistoryMath::PlanUndoRawSteps({true, true}, 1) == 0); // Only hidden flips -> 0!
     }
     {
         std::vector<bool> redo{true, false, true, false, true}; // F, R1, F, R2, F
-        assert(HistoryMath::ResolveVisibleRedoIndex(redo, 1) == 1); // R1
-        assert(HistoryMath::ResolveVisibleRedoIndex(redo, 2) == 3); // R2
-        assert(HistoryMath::ResolveVisibleRedoIndex(redo, 3) == -1);
-        assert(HistoryMath::PlanRedoRawSteps(redo, 1) == 2); // F + R1
-        assert(HistoryMath::PlanRedoRawSteps(redo, 2) == 4); // F + R1 + F + R2 (stops before trailing F!)
-        assert(HistoryMath::PlanRedoRawSteps({true, true}, 1) == 0);
+        CSPPLUS_REQUIRE(HistoryMath::ResolveVisibleRedoIndex(redo, 1) == 1); // R1
+        CSPPLUS_REQUIRE(HistoryMath::ResolveVisibleRedoIndex(redo, 2) == 3); // R2
+        CSPPLUS_REQUIRE(HistoryMath::ResolveVisibleRedoIndex(redo, 3) == -1);
+        CSPPLUS_REQUIRE(HistoryMath::PlanRedoRawSteps(redo, 1) == 2); // F + R1
+        CSPPLUS_REQUIRE(HistoryMath::PlanRedoRawSteps(redo, 2) == 4); // F + R1 + F + R2 (stops before trailing F!)
+        CSPPLUS_REQUIRE(HistoryMath::PlanRedoRawSteps({true, true}, 1) == 0);
     }
     puts("PASS HistoryMath pure edge cases: eviction math, baseLabel protection, safety cap, undo/redo index resolution");
 }
@@ -317,22 +317,22 @@ void TestTargetedScenarios() {
         sim.maxUndoCount = 5;
         sim.EditRotateFlip(3); // FlipH
         sim.AssertInvariants();
-        assert(!sim.CanUndo() && !sim.CanRedo());
+        CSPPLUS_REQUIRE(!sim.CanUndo() && !sim.CanRedo());
         sim.UndoN(1); // Must be no-op!
-        assert(sim.canvasOrient == ApplyMode({}, 3));
+        { const bool _csp_ok = static_cast<bool>(sim.canvasOrient == ApplyMode({}, 3)); CSPPLUS_REQUIRE_MSG(_csp_ok, "sim.canvasOrient == ApplyMode({}, 3)"); }
 
         sim.DrawStroke(); // Stroke 1 on flipped canvas
         sim.AssertInvariants();
-        assert(sim.CanUndo());
+        CSPPLUS_REQUIRE(sim.CanUndo());
         sim.UndoN(1); // Undoes ONLY Stroke 1; canvas STAYS flipped!
         sim.AssertInvariants();
-        assert(sim.canvasOrient == ApplyMode({}, 3));
-        assert(sim.appliedStrokes.empty() && !sim.CanUndo() && sim.CanRedo());
+        { const bool _csp_ok = static_cast<bool>(sim.canvasOrient == ApplyMode({}, 3)); CSPPLUS_REQUIRE_MSG(_csp_ok, "sim.canvasOrient == ApplyMode({}, 3)"); }
+        CSPPLUS_REQUIRE(sim.appliedStrokes.empty() && !sim.CanUndo() && sim.CanRedo());
 
         sim.RedoN(1);
         sim.AssertInvariants();
-        assert(sim.canvasOrient == ApplyMode({}, 3));
-        assert(sim.appliedStrokes.size() == 1 && sim.appliedStrokes[0] == 1);
+        { const bool _csp_ok = static_cast<bool>(sim.canvasOrient == ApplyMode({}, 3)); CSPPLUS_REQUIRE_MSG(_csp_ok, "sim.canvasOrient == ApplyMode({}, 3)"); }
+        CSPPLUS_REQUIRE(sim.appliedStrokes.size() == 1 && sim.appliedStrokes[0] == 1);
     }
 
     // Scenario B: Undo limit preservation — 200 canvas rotate/flips never evict ANY of the 5 real strokes!
@@ -348,29 +348,29 @@ void TestTargetedScenarios() {
         sim.AssertInvariants();
         int activeRow = 0;
         auto rows = sim.VisibleHistoryRows(activeRow);
-        assert(activeRow == 5 && rows.size() == 6);
-        assert(rows[0] == "NEW");
-        assert(rows[1] == "Stroke_1" && rows[5] == "Stroke_5");
+        CSPPLUS_REQUIRE(activeRow == 5 && rows.size() == 6);
+        CSPPLUS_REQUIRE(rows[0] == "NEW");
+        CSPPLUS_REQUIRE(rows[1] == "Stroke_1" && rows[5] == "Stroke_5");
 
         // Click back to row 0 (NEW), then forward to row 5, then every row in between!
         sim.ClickHistoryRow(0);
-        assert(sim.appliedStrokes.empty());
+        CSPPLUS_REQUIRE(sim.appliedStrokes.empty());
         sim.ClickHistoryRow(5);
-        assert(sim.appliedStrokes.size() == 5);
+        CSPPLUS_REQUIRE(sim.appliedStrokes.size() == 5);
         sim.ClickHistoryRow(2);
-        assert(sim.appliedStrokes.size() == 2 && sim.appliedStrokes[1] == 2);
+        CSPPLUS_REQUIRE(sim.appliedStrokes.size() == 2 && sim.appliedStrokes[1] == 2);
         sim.ClickHistoryRow(4);
-        assert(sim.appliedStrokes.size() == 4 && sim.appliedStrokes[3] == 4);
+        CSPPLUS_REQUIRE(sim.appliedStrokes.size() == 4 && sim.appliedStrokes[3] == 4);
         sim.AssertInvariants();
 
         // Push Stroke 6 & Stroke 7 -> baseLabel becomes Stroke_1, then Stroke_2 (NEVER RotateFlip_*)!
         sim.ClickHistoryRow(5);
         sim.DrawStroke(); // Stroke 6
         sim.AssertInvariants();
-        assert(sim.baseLabel == "Stroke_1");
+        CSPPLUS_REQUIRE(sim.baseLabel == "Stroke_1");
         sim.DrawStroke(); // Stroke 7
         sim.AssertInvariants();
-        assert(sim.baseLabel == "Stroke_2");
+        CSPPLUS_REQUIRE(sim.baseLabel == "Stroke_2");
     }
 
     // Scenario C: maxUndoCount == 1 extreme boundary
@@ -382,10 +382,10 @@ void TestTargetedScenarios() {
         sim.EditRotateFlip(3);
         sim.DrawStroke(); // Stroke 2 -> evicts F0 + Stroke 1, baseLabel = Stroke_1
         sim.AssertInvariants();
-        assert(sim.baseLabel == "Stroke_1");
+        CSPPLUS_REQUIRE(sim.baseLabel == "Stroke_1");
         sim.DrawStroke(); // Stroke 3 -> evicts F1 + Stroke 2, baseLabel = Stroke_2
         sim.AssertInvariants();
-        assert(sim.baseLabel == "Stroke_2");
+        CSPPLUS_REQUIRE(sim.baseLabel == "Stroke_2");
         sim.UndoN(1);
         sim.AssertInvariants();
         sim.RedoN(1);
@@ -405,8 +405,8 @@ void TestTargetedScenarios() {
         sim.AssertInvariants();
         int activeRow = 0;
         auto rows = sim.VisibleHistoryRows(activeRow);
-        assert(activeRow == 3 && sim.baseLabel == "Stroke_6");
-        assert(rows[1] == "Stroke_7" && rows[2] == "Stroke_8" && rows[3] == "Stroke_9");
+        CSPPLUS_REQUIRE(activeRow == 3 && sim.baseLabel == "Stroke_6");
+        CSPPLUS_REQUIRE(rows[1] == "Stroke_7" && rows[2] == "Stroke_8" && rows[3] == "Stroke_9");
         sim.ClickHistoryRow(0);
         sim.ClickHistoryRow(3);
         sim.AssertInvariants();

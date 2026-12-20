@@ -8,7 +8,7 @@
 #include <vector>
 
 // Pure logic, math, layout, configuration, and state-machine header for the
-// SAI2-inspired Brush-Size Modifier HUD (channelB.brushSizeHud).
+// Quick-Access Brush-Size Modifier HUD (channelB.brushSizeHud).
 // Zero Win32 HWND or host-memory dependencies so every algorithm can be
 // exhaustively verified in standalone unit tests.
 namespace BrushSizeHudMath {
@@ -36,7 +36,7 @@ inline constexpr uint32_t ItemBit(ItemId id) noexcept {
 
 inline constexpr uint32_t kAllItemsMask = (1u << kItemCount) - 1u;
 
-// Default high-frequency 5-item set (SAI2 / CSP core drawing trio + hardness + stabilization).
+// Default high-frequency 5-item set (core drawing trio + hardness + stabilization).
 inline constexpr uint32_t kDefaultItemMask =
     ItemBit(ItemId::BrushSize) |
     ItemBit(ItemId::Opacity) |

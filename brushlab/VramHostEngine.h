@@ -177,14 +177,14 @@ struct Status {
     // Phase 16B (Opt-In Default-OFF Natural Media: bit0=OKLab optical mix, bit1=wet-edge+granulation)
     uint32_t naturalMediaMode = 0;
 
-    // SAI2 Vivid / Deep WetMix telemetry
-    uint32_t sai2PaintMode = 0;
-    uint64_t sai2WetDabs = 0;
-    uint32_t sai2BlendingPct = 0;
-    uint32_t sai2PersistPct = 0;
-    bool     sai2LinkSliders = false;
-    uint32_t sai2LastFgRgb = 0;
-    uint32_t sai2LastPaintRgb = 0;
+    // ColorMix Vivid / Deep WetMix telemetry
+    uint32_t colorMixPaintMode = 0;
+    uint64_t colorMixWetDabs = 0;
+    uint32_t colorMixingPct = 0;
+    uint32_t colorMixPersistPct = 0;
+    bool     colorMixLinkSliders = false;
+    uint32_t colorMixLastFgRgb = 0;
+    uint32_t colorMixLastPaintRgb = 0;
     uint64_t precompiledShaderHits = 0;
     uint64_t runtimeShaderCompiles = 0;
     uint64_t wetSamplerCadenceSkips = 0;
@@ -232,7 +232,7 @@ void OnRegionExit() noexcept;
 
 // Manual synchronous flush & evict (e.g., on panel close / disable all / stroke boundary).
 void FlushAllAndEvict() noexcept;
-// Flush dirty VRAM tiles to RAM WITHOUT evicting resident stroke tiles or resetting SAI2 tip state
+// Flush dirty VRAM tiles to RAM WITHOUT evicting resident stroke tiles or resetting ColorMix tip state
 // (used on input-bridge soft-abort/boundary callbacks where CSP's stroke may still be open).
 void FlushAllKeepResident() noexcept;
 
@@ -384,7 +384,7 @@ struct CircleRasterizerResolvedInfo {
 };
 CircleRasterizerResolvedInfo ResolveCircleRasterizerInfoForTests(
     uintptr_t base, uintptr_t renderDabRva, uintptr_t textBegin, uintptr_t textEnd) noexcept;
-void SetSai2TestOverrideForTests(
+void SetColorMixTestOverrideForTests(
     bool enable, const void* stV2 = nullptr, const void* extV3 = nullptr,
     float mixSoftness = -1.0f, bool applyMicroGlaze = false, double initSpacingD = 0.0) noexcept;
 bool TryCircleWetM2ForTests(

@@ -1,4 +1,5 @@
 #include "NativeFilterPassModule.h"
+#include "NativeFilterPassLifecycle.h"
 #include "CspPlus.h"
 #include "NativeBridge.h"
 #include "NativeFilterPassApi.h"
@@ -313,20 +314,15 @@ static HookedPassSlot g_slots[kSlotCount] = {
     { NATIVE_PASS_INFLATE,                ".?AVPWInflateFilterPass@Planeswalker@@",              "Inflate",          true  },
 };
 
-struct PassInstanceState {
-    bool deferredPrepare = false;
-    bool gpuDone = false;
-};
+static NativeFilterPassLifecycle::PassLifecycleRegistry g_lifecycle;
 
-static SRWLOCK                                      g_stateLock = SRWLOCK_INIT;
-static std::unordered_map<void*, PassInstanceState> g_instanceStates;
-
-static SRWLOCK                      g_dllLock = SRWLOCK_INIT;
-static std::wstring                 g_gpuDllPath;
-static HMODULE                      g_gpuDll = nullptr;
-static PFN_NativePasses_Execute     g_pfnExecute = nullptr;
-static PFN_NativePasses_Shutdown    g_pfnShutdown = nullptr;
-static bool                         g_dllLoadAttempted = false;
+static SRWLOCK                          g_dllLock = SRWLOCK_INIT;
+static std::wstring                     g_gpuDllPath;
+static HMODULE                          g_gpuDll = nullptr;
+static PFN_NativePasses_Execute         g_pfnExecute = nullptr;
+static PFN_NativePasses_Shutdown        g_pfnShutdown = nullptr;
+static PFN_NativePasses_NotifyPassReset g_pfnNotifyReset = nullptr;
+static bool                             g_dllLoadAttempted = false;
 
 static NativeOffscreenHostApi       g_hostApi{};
 static NativeColorFilterVtables     g_colorFilterVts{};
@@ -334,36 +330,45 @@ static std::atomic<bool>            g_active{ false };
 static std::atomic<bool>            g_enabled{ true };
 static int                          g_installedCount = 0;
 
-static bool EnsureGpuDllLoaded() {
-    if (g_pfnExecute) return true;
-    AcquireSRWLockExclusive(&g_dllLock);
-    if (!g_pfnExecute && !g_dllLoadAttempted) {
-        g_dllLoadAttempted = true;
-        if (!g_gpuDllPath.empty()) {
-            HMODULE mod = LoadLibraryW(g_gpuDllPath.c_str());
-            if (mod) {
-                auto fnExec = reinterpret_cast<PFN_NativePasses_Execute>(GetProcAddress(mod, "NativePasses_Execute"));
-                auto fnShut = reinterpret_cast<PFN_NativePasses_Shutdown>(GetProcAddress(mod, "NativePasses_Shutdown"));
-                if (fnExec) {
-                    g_gpuDll = mod;
-                    g_pfnExecute = fnExec;
-                    g_pfnShutdown = fnShut;
-                    CspIdleLog("NativeFilterPassModule: loaded SmoothFilter_NativePasses.dll on demand.");
-                } else {
-                    FreeLibrary(mod);
-                    CspIdleLog("NativeFilterPassModule: SmoothFilter_NativePasses.dll missing NativePasses_Execute export.");
-                }
-            } else {
-                CspIdleLog("NativeFilterPassModule: SmoothFilter_NativePasses.dll not found; falling back to native CPU.");
-            }
-        }
-    }
-    const bool ok = (g_pfnExecute != nullptr);
-    ReleaseSRWLockExclusive(&g_dllLock);
-    return ok;
+static int HostIsEpochCurrentCallback(void* userCtx, void* passObj, uint64_t prepareEpoch) noexcept {
+    auto* reg = static_cast<NativeFilterPassLifecycle::PassLifecycleRegistry*>(userCtx);
+    return (reg && reg->IsEpochCurrent(passObj, prepareEpoch)) ? 1 : 0;
 }
 
-static bool ShouldUseGpuForSlot(size_t idx) {
+static bool EnsureGpuDllLoaded() noexcept {
+    if (g_pfnExecute) return true;
+    try {
+        NativeFilterPassLifecycle::ScopedSrwExclusive lk(g_dllLock);
+        if (!g_pfnExecute && !g_dllLoadAttempted) {
+            g_dllLoadAttempted = true;
+            if (!g_gpuDllPath.empty()) {
+                HMODULE mod = LoadLibraryW(g_gpuDllPath.c_str());
+                if (mod) {
+                    auto fnExec = reinterpret_cast<PFN_NativePasses_Execute>(GetProcAddress(mod, "NativePasses_Execute"));
+                    auto fnShut = reinterpret_cast<PFN_NativePasses_Shutdown>(GetProcAddress(mod, "NativePasses_Shutdown"));
+                    auto fnReset = reinterpret_cast<PFN_NativePasses_NotifyPassReset>(GetProcAddress(mod, "NativePasses_NotifyPassReset"));
+                    if (fnExec) {
+                        g_gpuDll = mod;
+                        g_pfnExecute = fnExec;
+                        g_pfnShutdown = fnShut;
+                        g_pfnNotifyReset = fnReset;
+                        CspIdleLog("NativeFilterPassModule: loaded SmoothFilter_NativePasses.dll on demand.");
+                    } else {
+                        FreeLibrary(mod);
+                        CspIdleLog("NativeFilterPassModule: SmoothFilter_NativePasses.dll missing NativePasses_Execute export.");
+                    }
+                } else {
+                    CspIdleLog("NativeFilterPassModule: SmoothFilter_NativePasses.dll not found; falling back to native CPU.");
+                }
+            }
+        }
+        return (g_pfnExecute != nullptr);
+    } catch (...) {
+        return false;
+    }
+}
+
+static bool ShouldUseGpuForSlot(size_t idx) noexcept {
     if (!g_active.load(std::memory_order_acquire) || !g_enabled.load(std::memory_order_acquire)) return false;
     if (!nativeCallbacksActive.load(std::memory_order_acquire)) return false;
     if (!g_slots[idx].gpuImplemented) return false;
@@ -372,87 +377,61 @@ static bool ShouldUseGpuForSlot(size_t idx) {
 
 template <size_t Idx>
 static void* HookDtor(void* self, unsigned int flags) {
-    {
-        AcquireSRWLockExclusive(&g_stateLock);
-        g_instanceStates.erase(self);
-        ReleaseSRWLockExclusive(&g_stateLock);
+    uint64_t prevGen = 0;
+    g_lifecycle.OnResetOrDestroy(self, &prevGen);
+    if (auto fnReset = g_pfnNotifyReset) {
+        try { fnReset(self, prevGen); } catch (...) {}
     }
     return g_slots[Idx].origDtor(self, flags);
 }
 
 template <size_t Idx>
 static void HookPrepare(void* self, void* ctx) {
-    if (ShouldUseGpuForSlot(Idx)) {
-        AcquireSRWLockExclusive(&g_stateLock);
-        g_instanceStates[self] = PassInstanceState{ true, false };
-        ReleaseSRWLockExclusive(&g_stateLock);
+    if (g_lifecycle.OnPrepare(self, ShouldUseGpuForSlot(Idx), reinterpret_cast<uintptr_t>(ctx))) {
         return;
-    }
-    {
-        AcquireSRWLockExclusive(&g_stateLock);
-        g_instanceStates.erase(self);
-        ReleaseSRWLockExclusive(&g_stateLock);
     }
     g_slots[Idx].origPrepare(self, ctx);
 }
 
 template <size_t Idx>
 static void HookReset(void* self) {
-    {
-        AcquireSRWLockExclusive(&g_stateLock);
-        g_instanceStates.erase(self);
-        ReleaseSRWLockExclusive(&g_stateLock);
+    uint64_t prevGen = 0;
+    g_lifecycle.OnResetOrDestroy(self, &prevGen);
+    if (auto fnReset = g_pfnNotifyReset) {
+        try { fnReset(self, prevGen); } catch (...) {}
     }
     g_slots[Idx].origReset(self);
 }
 
 template <size_t Idx>
 static int HookExecuteStep(void* self, void* prog, void* ctx) {
-    PassInstanceState st{};
-    {
-        AcquireSRWLockShared(&g_stateLock);
-        auto it = g_instanceStates.find(self);
-        if (it != g_instanceStates.end()) st = it->second;
-        ReleaseSRWLockShared(&g_stateLock);
-    }
-
-    if (st.gpuDone) {
-        if (prog) {
-            auto* p = static_cast<int32_t*>(prog);
-            p[0] = 1; p[1] = 1;
-            p[2] = 0; p[3] = 0; p[4] = 0; p[5] = 0;
-        }
-        return 0;
-    }
-
-    if (ShouldUseGpuForSlot(Idx) && EnsureGpuDllLoaded()) {
-        NativePassRequest req{};
-        req.structSize     = sizeof(req);
-        req.passKind       = static_cast<uint32_t>(g_slots[Idx].kind);
-        req.passObj        = self;
-        req.progress       = prog;
-        req.ctx            = ctx;
-        req.hostApi        = &g_hostApi;
-        req.colorFilterVts = &g_colorFilterVts;
-
-        if (g_pfnExecute(&req) != 0) {
-            AcquireSRWLockExclusive(&g_stateLock);
-            g_instanceStates[self] = PassInstanceState{ false, true };
-            ReleaseSRWLockExclusive(&g_stateLock);
-            return 0;
-        }
-    }
-
-    // Clean CPU fallback: if Prepare was deferred, run original Prepare once before original ExecuteStep!
-    if (st.deferredPrepare) {
-        {
-            AcquireSRWLockExclusive(&g_stateLock);
-            g_instanceStates[self] = PassInstanceState{ false, false };
-            ReleaseSRWLockExclusive(&g_stateLock);
-        }
-        g_slots[Idx].origPrepare(self, ctx);
-    }
-    return g_slots[Idx].origExecute(self, prog, ctx);
+    return g_lifecycle.DispatchExecuteStepEx(
+        self,
+        reinterpret_cast<uintptr_t>(ctx),
+        []() noexcept { return ShouldUseGpuForSlot(Idx) && EnsureGpuDllLoaded(); },
+        [&](uint64_t prepareEpoch) noexcept -> int {
+            NativePassRequest req{};
+            req.structSize     = sizeof(req);
+            req.passKind       = static_cast<uint32_t>(g_slots[Idx].kind);
+            req.passObj        = self;
+            req.progress       = prog;
+            req.ctx            = ctx;
+            req.hostApi        = &g_hostApi;
+            req.colorFilterVts = &g_colorFilterVts;
+            req.prepareEpoch   = prepareEpoch;
+            req.isEpochCurrent = &HostIsEpochCurrentCallback;
+            req.epochUserCtx   = &g_lifecycle;
+            return g_pfnExecute(&req);
+        },
+        [&]() { g_slots[Idx].origPrepare(self, ctx); },
+        [&]() { return g_slots[Idx].origExecute(self, prog, ctx); },
+        [&]() noexcept {
+            if (prog) {
+                auto* p = static_cast<int32_t*>(prog);
+                p[0] = 1; p[1] = 1;
+                p[2] = 0; p[3] = 0; p[4] = 0; p[5] = 0;
+            }
+        });
 }
 
 struct HookFnQuad {
@@ -584,18 +563,18 @@ void Shutdown() noexcept {
         }
     }
     g_installedCount = 0;
-    AcquireSRWLockExclusive(&g_stateLock);
-    g_instanceStates.clear();
-    ReleaseSRWLockExclusive(&g_stateLock);
+    g_lifecycle.ClearAll();
 
-    AcquireSRWLockExclusive(&g_dllLock);
-    if (g_pfnShutdown) {
-        g_pfnShutdown();
+    try {
+        NativeFilterPassLifecycle::ScopedSrwExclusive lk(g_dllLock);
+        if (g_pfnShutdown) {
+            g_pfnShutdown();
+        }
+        g_pfnExecute = nullptr;
+        g_pfnShutdown = nullptr;
+        g_dllLoadAttempted = false;
+    } catch (...) {
     }
-    g_pfnExecute = nullptr;
-    g_pfnShutdown = nullptr;
-    g_dllLoadAttempted = false;
-    ReleaseSRWLockExclusive(&g_dllLock);
 }
 
 bool IsActive() noexcept {

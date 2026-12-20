@@ -43,12 +43,20 @@ public static class DiagnosticEvidence {
         if (warnings.Count < 50) warnings.Add(path + ": " + error.Message);
     }
 
-    static string Save(Report report, string name, byte[] bytes) { File.WriteAllBytes(Engine.Safe(report.DirectoryPath, name), bytes); return name; }
+    static string Save(Report report, string name, byte[] bytes) {
+        byte[] payload = report.RedactPrivacy ? PrivacyRedactor.RedactUtf8Bytes(bytes) : bytes;
+        File.WriteAllBytes(Engine.Safe(report.DirectoryPath, name), payload);
+        return name;
+    }
 
-    static void Tail(string source, string target) {
+    static void Tail(string source, string target, bool redactPrivacy) {
         using (var input = new FileStream(source, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete)) {
             input.Position = Math.Max(0, input.Length - 1024 * 1024);
-            using (var reader = new BinaryReader(input)) File.WriteAllBytes(target, reader.ReadBytes(1024 * 1024));
+            using (var reader = new BinaryReader(input)) {
+                byte[] data = reader.ReadBytes(1024 * 1024);
+                if (redactPrivacy) data = PrivacyRedactor.RedactUtf8Bytes(data);
+                File.WriteAllBytes(target, data);
+            }
         }
     }
 
@@ -164,6 +172,7 @@ public static class DiagnosticEvidence {
     static void Related(string exe, IEnumerable<string> roots, Report report) {
         var matches = new List<Operation>();
         var visited = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        string expectedTargetId = PrivacyRedactor.ComputeTargetId(exe);
         foreach (string root in roots.Where(p => !String.IsNullOrWhiteSpace(p)).Distinct(StringComparer.OrdinalIgnoreCase)) {
             foreach (string directory in Candidates(root, "setup-*", true, report)) try {
                 if (Same(directory, report.DirectoryPath) || !visited.Add(directory)) continue;
@@ -173,7 +182,11 @@ public static class DiagnosticEvidence {
                 var data = Parse(bytes);
                 string action = Text(data, "action");
                 if (action != "install" && action != "trial-monitor" && action != "uninstall") continue;
-                if (!Same(Text(data, "target"), exe)) continue;
+                string savedTargetId = Text(data, "targetId");
+                bool targetMatched = (!String.IsNullOrEmpty(savedTargetId) && !String.IsNullOrEmpty(expectedTargetId) &&
+                                      String.Equals(savedTargetId, expectedTargetId, StringComparison.OrdinalIgnoreCase)) ||
+                                     Same(Text(data, "target"), exe);
+                if (!targetMatched) continue;
                 string utc = Text(data, "utcTime");
                 matches.Add(new Operation { Directory = directory, Action = action, State = State(data), Utc = utc, Time = Time(utc), Data = data, Bytes = bytes });
                 if (matches.Count > 8) matches = matches.OrderByDescending(p => p.Time).ThenByDescending(p => Time(Text(p.Data, "finishedUtc"))).Take(8).ToList();
@@ -187,7 +200,7 @@ public static class DiagnosticEvidence {
             string eventFile = null;
             try {
                 string source = Engine.Safe(match.Directory, "events.jsonl");
-                if (File.Exists(source)) { eventFile = prefix + "-events.jsonl"; Tail(source, Engine.Safe(report.DirectoryPath, eventFile)); }
+                if (File.Exists(source)) { eventFile = prefix + "-events.jsonl"; Tail(source, Engine.Safe(report.DirectoryPath, eventFile), report.RedactPrivacy); }
             } catch (Exception e) { Warn(report, match.Directory, e); }
             var summary = new Dictionary<string, object> {
                 { "source", match.Directory }, { "file", saved }, { "eventsFile", eventFile },
@@ -215,36 +228,47 @@ public static class DiagnosticEvidence {
     }
 
     public static string Summary(Report report) {
-        var text = new StringBuilder("诊断报告已生成。\r\n兼容性：");
+        var text = new StringBuilder(SetupLang.T("诊断报告已生成。\r\n兼容性：", "Diagnostic report generated.\r\nCompatibility: "));
         text.Append(Object.Equals(Get(report.Fields, "exactHostMatch"), true)
-            ? "支持当前主程序。"
-            : "不支持当前主程序。");
+            ? SetupLang.T("支持当前主程序。", "This host application is supported.")
+            : SetupLang.T("不支持当前主程序。", "This host application is not supported."));
         string state = Text(report.Fields, "componentState");
-        text.Append("\r\n组件状态：");
-        text.Append(state == "absent" ? "未检测到组件；仅凭这一点无法判断是未安装还是已回滚。"
-            : state == "matches_release" ? "组件文件完全匹配此发行版（含笔刷优化与多版本配置）。"
-            : "部分组件缺失或与此发行版不同，详见文件校验。");
+        text.Append(SetupLang.T("\r\n组件状态：", "\r\nComponent status: "));
+        text.Append(state == "absent"
+            ? SetupLang.T("未检测到组件；仅凭这一点无法判断是未安装还是已回滚。", "No components detected; presence alone cannot distinguish uninstalled from rolled back.")
+            : state == "matches_release"
+            ? SetupLang.T("组件文件完全匹配此发行版（含笔刷优化与多版本配置）。", "All component files match this release (including brush optimization and runtime profiles).")
+            : SetupLang.T("部分组件缺失或与此发行版不同，详见文件校验。", "Some component files are missing or differ from this release; see file verification details."));
         if (Text(report.Fields, "pendingTransactionState") != "absent" && Get(report.Fields, "pendingTransactionState") != null)
-            text.Append("\r\n存在待核验的未完成安装事务；请保留备份并退出程序后运行安装或卸载以恢复。");
+            text.Append(SetupLang.T(
+                "\r\n存在待核验的未完成安装事务；请保留备份并退出程序后运行安装或卸载以恢复。",
+                "\r\nAn unfinished installation transaction was found; keep backups, close the host application, and run Install or Uninstall to recover."));
         var latest = Get(report.Fields, "latestRelatedOperation") as Dictionary<string, object>;
-        text.Append("\r\n最近安装/恢复记录：");
+        text.Append(SetupLang.T("\r\n最近安装/恢复记录：", "\r\nLatest install/recovery record: "));
         if (latest == null) {
-            text.Append("未找到。");
+            text.Append(SetupLang.T("未找到。", "None found."));
         } else {
             string outcome = Text(latest, "state");
-            string description = outcome == "rolled_back" ? "试装失败后已回滚"
-                : outcome == "waiting_for_exit" ? "等待程序退出后回滚"
-                : outcome == "transaction_rolled_back" ? "失败事务已回滚"
-                : outcome == "rollback_incomplete" ? "回滚未完成"
-                : outcome == "uninstalled" ? "已卸载并恢复"
-                : outcome == "verified" ? "初始化验证通过"
-                : outcome == "completed" ? "操作完成，需核对后续初始化记录"
-                : "失败或尚未完成";
-            text.Append(description + "（历史报告记载，详见关联记录）。");
+            string description = outcome == "rolled_back" ? SetupLang.T("试装失败后已回滚", "Rolled back after trial startup failure")
+                : outcome == "waiting_for_exit" ? SetupLang.T("等待程序退出后回滚", "Waiting for host application to exit before rollback")
+                : outcome == "transaction_rolled_back" ? SetupLang.T("失败事务已回滚", "Failed transaction rolled back")
+                : outcome == "rollback_incomplete" ? SetupLang.T("回滚未完成", "Rollback incomplete")
+                : outcome == "uninstalled" ? SetupLang.T("已卸载并恢复", "Uninstalled and restored")
+                : outcome == "verified" ? SetupLang.T("初始化验证通过", "Startup verification passed")
+                : outcome == "verified_degraded" ? SetupLang.T("核心初始化通过（部分可选模块降级）", "Core startup passed (optional modules degraded)")
+                : outcome == "exited_early_retry" ? SetupLang.T("已收到就绪回执但提前退出，待下次启动完成验证", "Ready receipt seen before early exit; pending next launch verification")
+                : outcome == "expired_unverified" ? SetupLang.T("2 小时监测到期未收到回执（未验证）", "2-hour monitor expired without receipt (unverified)")
+                : outcome == "completed" ? SetupLang.T("操作完成，需核对后续初始化记录", "Completed; check subsequent startup logs")
+                : SetupLang.T("失败或尚未完成", "Failed or incomplete");
+            text.Append(description + SetupLang.T("（历史报告记载，详见关联记录）。", " (from historical logs; see linked records)."));
         }
+        if (report.RedactPrivacy)
+            text.Append(SetupLang.T("\r\n隐私保护：导出报告已默认脱敏用户名与用户目录路径。", "\r\nPrivacy: Usernames and user-profile paths were redacted by default."));
         var warnings = Get(report.Fields, "evidenceWarnings") as List<string>;
         if ((warnings != null && warnings.Count > 0) || Object.Equals(Get(report.Fields, "evidenceSearchLimited"), true))
-            text.Append("\r\n部分诊断文件无法读取或搜索达到范围限制，详情已记录。");
+            text.Append(SetupLang.T(
+                "\r\n部分诊断文件无法读取或搜索达到范围限制，详情已记录。",
+                "\r\nSome diagnostic files could not be read or the scan limit was reached; details were recorded."));
         report.Fields["diagnosticSummary"] = text.ToString();
         return text.ToString();
     }

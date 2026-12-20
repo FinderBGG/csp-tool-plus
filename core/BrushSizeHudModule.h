@@ -2,7 +2,7 @@
 #include <cstdint>
 #include "BrushSizeHudMath.h"
 
-// Companion-owned feature (SAI2-Inspired Brush-Size Modifier Floating HUD):
+// Companion-owned feature (Quick-Access Brush-Size Modifier Floating HUD):
 // Shows a lightweight non-activating floating parameter HUD at a fixed offset to
 // the upper-right of the cursor whenever CSP enters "更改画笔尺寸"
 // (PWBrushSizeChange, default Ctrl+Alt or any custom Modifier Key setting).

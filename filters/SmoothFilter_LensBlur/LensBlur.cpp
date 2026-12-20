@@ -87,6 +87,7 @@ bool LensBlur::Init(TriglavPlugInServer* server) {
 void LensBlur::ShutDown() {
     lastRenderOK = false;
     cacheValid = false;
+    lastWasPreview = false;
     LensBlurContext::GetIns().ReleaseScratch();
     originTexture.Reset();
     selectAreaTexture.Reset();
@@ -116,7 +117,8 @@ void LensBlur::OnParamChanged(
     double radius,
     double roundness,
     int angle,
-    double brightness)
+    double brightness,
+    bool interactivePreview)
 {
     if (!inited ||
         shape < lens_limits::MinShape || shape > lens_limits::MaxShape ||
@@ -128,7 +130,9 @@ void LensBlur::OnParamChanged(
         return;
     }
 
-    if (cacheValid &&
+    // P01: Never satisfy a full-quality final commit from a downsampled interactive preview cache!
+    const bool cacheSatisfiesQuality = (!lastWasPreview || interactivePreview);
+    if (cacheValid && cacheSatisfiesQuality &&
         lastShape == shape &&
         lastRadius == radius &&
         lastRoundness == roundness &&
@@ -139,9 +143,10 @@ void LensBlur::OnParamChanged(
     }
 
     auto start = std::chrono::steady_clock::now();
-    lastRenderOK = Render(shape, radius, roundness, angle, brightness);
+    lastRenderOK = Render(shape, radius, roundness, angle, brightness, interactivePreview);
     if (lastRenderOK) {
         cacheValid = true;
+        lastWasPreview = interactivePreview;
         lastShape = shape;
         lastRadius = radius;
         lastRoundness = roundness;
@@ -157,7 +162,8 @@ bool LensBlur::Render(
     double radius,
     double roundness,
     int angle,
-    double brightness)
+    double brightness,
+    bool interactivePreview)
 {
     cacheValid = false;
     if (!inited || !runPluginServer || !renderBitmap) return false;
@@ -172,6 +178,10 @@ bool LensBlur::Render(
         return false;
     }
 
+    const LensRenderQuality quality = interactivePreview
+        ? LensRenderQuality::InteractivePreview
+        : LensRenderQuality::Full;
+
     if (!LensBlurContext::GetIns().BindAndDraw(
             &renderTexture,
             &originTexture,
@@ -185,7 +195,8 @@ bool LensBlur::Render(
             inputRect.left,
             inputRect.top,
             selectAreaRect.left,
-            selectAreaRect.top)) {
+            selectAreaRect.top,
+            quality)) {
         return false;
     }
 

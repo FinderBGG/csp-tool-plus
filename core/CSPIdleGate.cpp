@@ -23,7 +23,7 @@
 #include "BrushSizeHudModule.h"
 #include "NavigatorPreviewModule.h"
 #include "SearchBoxPopupModule.h"
-#include "Sai2BlendModule.h"
+#include "ColorMixModule.h"
 #include "ColorPreviewDebounce.h"
 #include "NativeFilterPassModule.h"
 #include "TonalSmoothModule.h"
@@ -101,14 +101,24 @@ static void OnMenuRegisteredHealthy() {
     CspProfileV2::HostProfileSession::Instance().MarkStartupHealthy();
 }
 
-bool InitializeIdleGate(HMODULE self) {
+static void CopyReasonSafe(char (&dst)[64], const char* msg) noexcept {
+    if (!msg || !*msg || dst[0] != '\0') return;
+    strncpy_s(dst, sizeof(dst), msg, _TRUNCATE);
+}
+
+bool InitializeIdleGateWithReport(HMODULE self, CspPlusInternal::CompanionInitReport* outReport) {
     using namespace CspProfileV2;
+    CspPlusInternal::CompanionInitReport rep{};
+    auto finish = [&](bool ok) -> bool {
+        if (outReport) *outReport = rep;
+        return ok;
+    };
     std::vector<wchar_t> iniBuf(32768,L'\0');
     DWORD n=GetModuleFileNameW(self,iniBuf.data(),static_cast<DWORD>(iniBuf.size()));
-    if(!n||n>=iniBuf.size()-32)return false;
+    if(!n||n>=iniBuf.size()-32){CopyReasonSafe(rep.reason,"companion_path_failed");return finish(false);}
     iniBuf[n]=L'\0';
-    wchar_t* slash=wcsrchr(iniBuf.data(),L'\\');if(!slash)return false;slash[1]=0;
-    if(wcscpy_s(idleLog,iniBuf.data())!=0||wcscat_s(idleLog,L"CSPMOD-idle.log")!=0)return false;
+    wchar_t* slash=wcsrchr(iniBuf.data(),L'\\');if(!slash){CopyReasonSafe(rep.reason,"companion_path_failed");return finish(false);}slash[1]=0;
+    if(wcscpy_s(idleLog,iniBuf.data())!=0||wcscat_s(idleLog,L"CSPMOD-idle.log")!=0){CopyReasonSafe(rep.reason,"companion_log_path_failed");return finish(false);}
     std::wstring iniPath(iniBuf.data());
     iniPath+=L"CSPMOD-Idle.ini";
     std::wstring fallbackIni=ResolveFallbackIniPath();
@@ -162,7 +172,8 @@ bool InitializeIdleGate(HMODULE self) {
         LogIdle(sess.FormatModulesSummaryLine().c_str());
         sess.MarkStartupHealthy();
         LogIdle("Unsupported executable; original work-time behavior retained.");
-        return false;
+        CopyReasonSafe(rep.reason,"unsupported_host_profile");
+        return finish(false);
     }
 
     // Preserve built-in compiled preflight checks for legacy compiled profiles.
@@ -173,17 +184,20 @@ bool InitializeIdleGate(HMODULE self) {
             if(!Csp515::Check(reinterpret_cast<uintptr_t>(base),Csp515::Group::Companion,read,true,&failed)){
                 char line[160];sprintf_s(line,"CSP 5.1.5 companion native preflight failed at RVA %llx",static_cast<unsigned long long>(failed));LogIdle(line);
                 sess.MarkStartupHealthy();
-                return false;
+                CopyReasonSafe(rep.reason,"builtin_preflight_failed");
+                return finish(false);
             }
         } else if(CspHost::IsCsp501()){
             uintptr_t failed=0;
             if(!Csp501::Check(reinterpret_cast<uintptr_t>(base),Csp501::Group::Companion,read,true,&failed)){
                 char line[160];sprintf_s(line,"CSP 5.0.1 companion native preflight failed at RVA %llx",static_cast<unsigned long long>(failed));LogIdle(line);
                 sess.MarkStartupHealthy();
-                return false;
+                CopyReasonSafe(rep.reason,"builtin_preflight_failed");
+                return finish(false);
             }
         }
     }
+    rep.foundationOk=true;
 
     // Configure optional NativeSkin & main-window handle binding from Profile v2.
     {
@@ -238,14 +252,17 @@ bool InitializeIdleGate(HMODULE self) {
     bool anyModuleActive=false;
     NativeHookBatchScope preCommitBatch;
 
-    // 1. T1 Module: channelB.menu (independent fault isolation)
+    // 1. T1 Required Module: channelB.menu (independent fault isolation)
     {
+        ++rep.requiredTotal;
         MenuBinding menuB{};
         if(sess.IsStageBlocked("channelB.menu",ModuleTier::T1)){
             sess.SetModuleStatus("menu",ModuleStatus::SafeModeBlocked);
+            CopyReasonSafe(rep.reason,"menu_safemode_blocked");
             LogIdle("CSP+ menu skipped by CrashGuard safe mode.");
         } else if(!ExtractMenuBinding(*profile,menuB)){
             sess.SetModuleStatus("menu",ModuleStatus::ProfileMissing);
+            CopyReasonSafe(rep.reason,"menu_profile_missing");
         } else {
             sess.EnterStage("channelB.menu");
             ConfigureFilterMenuMode(ini);
@@ -255,64 +272,75 @@ bool InitializeIdleGate(HMODULE self) {
                     InitializeCspPlusFilterMenu(base,&fpB);
                 }
                 sess.SetModuleStatus("menu",ModuleStatus::Ready);
+                ++rep.requiredSucceeded;
                 anyModuleActive=true;
             } else {
                 RollbackNativeHooks();
                 sess.SetModuleStatus("menu",ModuleStatus::GuardMismatch);
+                CopyReasonSafe(rep.reason,"menu_guard_mismatch");
             }
         }
     }
 
-    // 2. T1 Module: channelB.workTimeDisplay (independent fault isolation)
+    // 2. T1 Required Module: channelB.workTimeDisplay (independent fault isolation)
     {
+        ++rep.requiredTotal;
         WorkTimeDisplayBinding wtB{};
         if(sess.IsStageBlocked("channelB.workTimeDisplay",ModuleTier::T1)){
             sess.SetModuleStatus("worktime",ModuleStatus::SafeModeBlocked);
+            CopyReasonSafe(rep.reason,"worktime_safemode_blocked");
             LogIdle("WorkTimeDisplay skipped by CrashGuard safe mode.");
         } else if(!ExtractWorkTimeDisplayBinding(*profile,wtB)){
             sess.SetModuleStatus("worktime",ModuleStatus::ProfileMissing);
+            CopyReasonSafe(rep.reason,"worktime_profile_missing");
         } else {
             sess.EnterStage("channelB.workTimeDisplay");
             if(InitializeWorkTimeDisplay(base,&wtB)){
                 sess.SetModuleStatus("worktime",ModuleStatus::Ready);
+                ++rep.requiredSucceeded;
                 anyModuleActive=true;
             } else {
                 sess.SetModuleStatus("worktime",ModuleStatus::GuardMismatch);
+                CopyReasonSafe(rep.reason,"worktime_guard_mismatch");
             }
         }
     }
 
-    // 3. T1 Module: channelB.idleGate (independent fault isolation)
+    // 3. Optional User-Enabled T1 Module: channelB.idleGate (independent fault isolation)
     if(!idleEnabled){
         sess.SetModuleStatus("idle",ModuleStatus::DisabledByUser);
         LogIdle("Idle gate disabled; seconds display configured independently.");
-    } else if(sess.IsStageBlocked("channelB.idleGate",ModuleTier::T1)){
-        sess.SetModuleStatus("idle",ModuleStatus::SafeModeBlocked);
-        LogIdle("Idle gate skipped by CrashGuard safe mode.");
     } else {
-        IdleGateBinding igB{};
-        if(!ExtractIdleGateBinding(*profile,igB)){
-            sess.SetModuleStatus("idle",ModuleStatus::ProfileMissing);
+        ++rep.optionalTotal;
+        if(sess.IsStageBlocked("channelB.idleGate",ModuleTier::T1)){
+            sess.SetModuleStatus("idle",ModuleStatus::SafeModeBlocked);
+            LogIdle("Idle gate skipped by CrashGuard safe mode.");
         } else {
-            sess.EnterStage("channelB.idleGate");
-            const auto baseAddr=reinterpret_cast<uintptr_t>(base);
-            uint8_t actualReset[32]{};
-            const bool guardsOk=
-                VerifyGuardAndRead(baseAddr,igB.guardReset,DefaultProcessMemReader,actualReset)==ModuleStatus::Ready&&
-                VerifyGuardAndRead(baseAddr,igB.guardCompare,DefaultProcessMemReader,nullptr)==ModuleStatus::Ready&&
-                VerifyGuards(baseAddr,igB.extraGuards,DefaultProcessMemReader)==ModuleStatus::Ready;
-            if(!guardsOk){
-                sess.SetModuleStatus("idle",ModuleStatus::GuardMismatch);
-                LogIdle("Idle reset or threshold signature mismatch; idle gate skipped.");
+            IdleGateBinding igB{};
+            if(!ExtractIdleGateBinding(*profile,igB)){
+                sess.SetModuleStatus("idle",ModuleStatus::ProfileMissing);
             } else {
-                auto target=base+igB.rvaResetTimer;
-                if(InstallNativeHook(target,reinterpret_cast<void*>(HookReset),actualReset,igB.guardReset.len,&originalReset)!=nullptr){
-                    sess.SetModuleStatus("idle",ModuleStatus::Ready);
-                    anyModuleActive=true;
-                    LogIdle("Installed PC-input gate; original 120-second idle threshold retained.");
+                sess.EnterStage("channelB.idleGate");
+                const auto baseAddr=reinterpret_cast<uintptr_t>(base);
+                uint8_t actualReset[32]{};
+                const bool guardsOk=
+                    VerifyGuardAndRead(baseAddr,igB.guardReset,DefaultProcessMemReader,actualReset)==ModuleStatus::Ready&&
+                    VerifyGuardAndRead(baseAddr,igB.guardCompare,DefaultProcessMemReader,nullptr)==ModuleStatus::Ready&&
+                    VerifyGuards(baseAddr,igB.extraGuards,DefaultProcessMemReader)==ModuleStatus::Ready;
+                if(!guardsOk){
+                    sess.SetModuleStatus("idle",ModuleStatus::GuardMismatch);
+                    LogIdle("Idle reset or threshold signature mismatch; idle gate skipped.");
                 } else {
-                    sess.SetModuleStatus("idle",ModuleStatus::InitFailed);
-                    LogIdle("Cannot install PC-input gate.");
+                    auto target=base+igB.rvaResetTimer;
+                    if(InstallNativeHook(target,reinterpret_cast<void*>(HookReset),actualReset,igB.guardReset.len,&originalReset)!=nullptr){
+                        sess.SetModuleStatus("idle",ModuleStatus::Ready);
+                        ++rep.optionalSucceeded;
+                        anyModuleActive=true;
+                        LogIdle("Installed PC-input gate; original 120-second idle threshold retained.");
+                    } else {
+                        sess.SetModuleStatus("idle",ModuleStatus::InitFailed);
+                        LogIdle("Cannot install PC-input gate.");
+                    }
                 }
             }
         }
@@ -353,8 +381,8 @@ bool InitializeIdleGate(HMODULE self) {
         SearchBoxPopupModule::Prepare(ini,sbm&&sbm->verified);
     }
     {
-        const auto* s2m=profile->Module("channelB.sai2Blend");
-        Sai2BlendModule::Prepare(ini,s2m&&s2m->verified);
+        const auto* s2m=profile->Module("channelB.colorMix");
+        ColorMixModule::Prepare(ini,s2m&&s2m->verified);
     }
     if(sess.IsStageBlocked("channelA.brushLab",ModuleTier::T3)){
         SetBrushOptimizeSupported(ini,false);
@@ -402,6 +430,8 @@ bool InitializeIdleGate(HMODULE self) {
     // 4. Pre-commit T2 Modules (Profile v2 driven where decoupled; CrashGuard isolated)
     {
         LayerLabelBinding llB{};
+        const bool configured=(profile->Module("channelB.layerLabel")!=nullptr);
+        if(configured)++rep.optionalTotal;
         if(sess.IsStageBlocked("channelB.layerLabel",ModuleTier::T2)){
             sess.SetModuleStatus("layerlabel",ModuleStatus::SafeModeBlocked);
         } else if(!ExtractLayerLabelBinding(*profile,llB)){
@@ -411,49 +441,80 @@ bool InitializeIdleGate(HMODULE self) {
             InitializeLayerLabelSettings(self,base,ini);
             const bool llOk=InitializeLayerLabelDisplay(base,&llB);
             sess.SetModuleStatus("layerlabel",llOk?ModuleStatus::Ready:ModuleStatus::GuardMismatch);
-            if(llOk)anyModuleActive=true;
+            if(llOk){
+                if(configured)++rep.optionalSucceeded;
+                anyModuleActive=true;
+            }
         }
     }
     {
         CanvasFlipBinding cfB{};
+        const bool configured=(profile->Module("channelB.canvasFlip")!=nullptr)||builtin515;
+        if(configured)++rep.optionalTotal;
         if(sess.IsStageBlocked("channelB.canvasFlip",ModuleTier::T2)){
             sess.SetModuleStatus("flip",ModuleStatus::SafeModeBlocked);
         } else if(ExtractCanvasFlipBinding(*profile,cfB)){
             sess.EnterStage("channelB.canvasFlip");
             const bool cfOk=CanvasFlipModule::InitializeHooks(base,&cfB);
             sess.SetModuleStatus("flip",cfOk?ModuleStatus::Ready:ModuleStatus::GuardMismatch);
-            if(cfOk)anyModuleActive=true;
+            if(cfOk){
+                if(configured)++rep.optionalSucceeded;
+                anyModuleActive=true;
+            }
         } else if(profile->source==ProfileSource::Builtin&&CspHost::IsCsp515()){
             sess.EnterStage("channelB.canvasFlip");
             const bool cfOk=CanvasFlipModule::InitializeHooks(base);
             sess.SetModuleStatus("flip",cfOk?ModuleStatus::Ready:ModuleStatus::InitFailed);
-            if(cfOk)anyModuleActive=true;
+            if(cfOk){
+                if(configured)++rep.optionalSucceeded;
+                anyModuleActive=true;
+            }
         } else {
             sess.SetModuleStatus("flip",ModuleStatus::ProfileMissing);
         }
     }
 
+    rep.anyModuleActive=anyModuleActive;
     if(!anyModuleActive){
         LogIdle(sess.FormatModulesSummaryLine().c_str());
         sess.MarkStartupHealthy();
+        CopyReasonSafe(rep.reason,"no_companion_modules_active");
         LogIdle("No companion modules activated for this host.");
-        return false;
+        return finish(false);
+    }
+    if(rep.requiredSucceeded<rep.requiredTotal){
+        LogIdle(sess.FormatModulesSummaryLine().c_str());
+        CopyReasonSafe(rep.reason,"required_companion_failed");
+        LogIdle("ERROR: required companion module failed; aborting pre-commit batch.");
+        return finish(false);
     }
     if(!preCommitBatch.Commit()){
+        CopyReasonSafe(rep.reason,"pre_commit_batch_failed");
         LogIdle("ERROR: companion pre-commit hook batch commit failed.");
-        return false;
+        return finish(false);
     }
+    rep.preCommitBatchOk=true;
     {
         char line[160];
         sprintf_s(line,"Companion native menu, work-time and profile prepared (hooks=%zu, freezes=%llu); waiting for core commit.",
                   nativeHookCount,static_cast<unsigned long long>(nativeThreadFreezeCount.load(std::memory_order_relaxed)));
         LogIdle(line);
     }
-    return true;
+    return finish(true);
 }
 
-void CommitIdleGateInitialization(){
+bool InitializeIdleGate(HMODULE self) {
+    return InitializeIdleGateWithReport(self, nullptr);
+}
+
+bool CommitIdleGateInitializationWithReport(CspPlusInternal::CompanionCommitReport* outReport){
     using namespace CspProfileV2;
+    CspPlusInternal::CompanionCommitReport rep{};
+    auto finish = [&](bool ok) -> bool {
+        rep.commitOk = ok;
+        if (outReport) *outReport = rep;
+        return ok;
+    };
     auto& sess=HostProfileSession::Instance();
     // Verify no pre-commit companion hook was overwritten by core Detours during CommitHooks(),
     // and install post-commit companion hooks only after core Detours have written their bytes
@@ -461,14 +522,20 @@ void CommitIdleGateInitialization(){
     uintptr_t conflictRva=0;
     if(companionHostBase&&!VerifyNativeHooksIntact(reinterpret_cast<uintptr_t>(companionHostBase),&conflictRva)){
         char line[192];
-        sprintf_s(line,"WARNING: companion hook at RVA 0x%llx was modified during core hook commit!",static_cast<unsigned long long>(conflictRva));
+        sprintf_s(line,"ERROR: companion hook at RVA 0x%llx was modified during core hook commit!",static_cast<unsigned long long>(conflictRva));
         LogIdle(line);
+        rep.hookConflict=true;
+        CopyReasonSafe(rep.reason,"companion_hook_conflict");
+        return finish(false);
     }
     const HostProfileV2* profile=sess.Profile();
     NativeHookBatchScope postCommitBatch;
-    // Profile v2 decoupled post-commit modules: history & colorPreviewDebounce
+    // Profile v2 decoupled post-commit modules
     if(companionHostBase&&profile&&sess.IsStageBValid()){
+        const bool builtin515=(profile->source==ProfileSource::Builtin&&CspHost::IsCsp515());
         {
+            const bool configured=(profile->Module("channelB.history")!=nullptr);
+            if(configured)++rep.optionalTotal;
             HistoryBinding histB{};
             if(sess.IsStageBlocked("channelB.history",ModuleTier::T2)){
                 sess.SetModuleStatus("history",ModuleStatus::SafeModeBlocked);
@@ -478,9 +545,12 @@ void CommitIdleGateInitialization(){
                 sess.EnterStage("channelB.history");
                 const bool ok=HistoryModule::InitializeHooks(companionHostBase,&histB);
                 sess.SetModuleStatus("history",ok?ModuleStatus::Ready:ModuleStatus::GuardMismatch);
+                if(ok&&configured)++rep.optionalSucceeded;
             }
         }
         {
+            const bool configured=(profile->Module("channelB.colorPreviewDebounce")!=nullptr);
+            if(configured)++rep.optionalTotal;
             ColorPreviewDebounceBinding cpB{};
             if(sess.IsStageBlocked("channelB.colorPreviewDebounce",ModuleTier::T1)){
                 sess.SetModuleStatus("colorDebounce",ModuleStatus::SafeModeBlocked);
@@ -490,9 +560,12 @@ void CommitIdleGateInitialization(){
                 sess.EnterStage("channelB.colorPreviewDebounce");
                 const bool ok=ColorPreviewDebounceModule::InitializeHooks(companionHostBase,&cpB);
                 sess.SetModuleStatus("colorDebounce",ok?ModuleStatus::Ready:ModuleStatus::GuardMismatch);
+                if(ok&&configured)++rep.optionalSucceeded;
             }
         }
         {
+            const bool configured=(profile->Module("channelB.scrollbarHide")!=nullptr)||builtin515;
+            if(configured)++rep.optionalTotal;
             ScrollbarHideBinding sbB{};
             if(sess.IsStageBlocked("channelB.scrollbarHide",ModuleTier::T2)){
                 sess.SetModuleStatus("scrollhide",ModuleStatus::SafeModeBlocked);
@@ -500,15 +573,19 @@ void CommitIdleGateInitialization(){
                 sess.EnterStage("channelB.scrollbarHide");
                 const bool ok=ScrollbarHideModule::InitializeHooks(companionHostBase,&sbB);
                 sess.SetModuleStatus("scrollhide",ok?ModuleStatus::Ready:ModuleStatus::GuardMismatch);
-            } else if(profile->source==ProfileSource::Builtin&&CspHost::IsCsp515()){
+                if(ok&&configured)++rep.optionalSucceeded;
+            } else if(builtin515){
                 sess.EnterStage("channelB.scrollbarHide");
                 const bool ok=ScrollbarHideModule::InitializeHooks(companionHostBase);
                 sess.SetModuleStatus("scrollhide",ok?ModuleStatus::Ready:ModuleStatus::InitFailed);
+                if(ok&&configured)++rep.optionalSucceeded;
             } else {
                 sess.SetModuleStatus("scrollhide",ModuleStatus::ProfileMissing);
             }
         }
         {
+            const bool configured=(profile->Module("channelB.mixPalette")!=nullptr)||builtin515;
+            if(configured)++rep.optionalTotal;
             MixPaletteBinding mpB{};
             if(sess.IsStageBlocked("channelB.mixPalette",ModuleTier::T2)){
                 sess.SetModuleStatus("mix",ModuleStatus::SafeModeBlocked);
@@ -516,15 +593,18 @@ void CommitIdleGateInitialization(){
                 sess.EnterStage("channelB.mixPalette");
                 const bool ok=MixPaletteModule::InitializeHooks(companionHostBase,&mpB);
                 sess.SetModuleStatus("mix",ok?ModuleStatus::Ready:ModuleStatus::GuardMismatch);
-            } else if(profile->source==ProfileSource::Builtin&&CspHost::IsCsp515()){
+                if(ok&&configured)++rep.optionalSucceeded;
+            } else if(builtin515){
                 sess.EnterStage("channelB.mixPalette");
                 const bool ok=MixPaletteModule::InitializeHooks(companionHostBase);
                 sess.SetModuleStatus("mix",ok?ModuleStatus::Ready:ModuleStatus::InitFailed);
+                if(ok&&configured)++rep.optionalSucceeded;
             } else {
                 sess.SetModuleStatus("mix",ModuleStatus::ProfileMissing);
             }
         }
         if(profile->Module("channelB.blendModeHoverPreview")!=nullptr){
+            ++rep.optionalTotal;
             BlendModePreviewBinding bmB{};
             if(sess.IsStageBlocked("channelB.blendModeHoverPreview",ModuleTier::T2)){
                 sess.SetModuleStatus("blendpreview",ModuleStatus::SafeModeBlocked);
@@ -532,11 +612,14 @@ void CommitIdleGateInitialization(){
                 sess.EnterStage("channelB.blendModeHoverPreview");
                 const bool ok=BlendModePreviewModule::InitializeHooks(companionHostBase,&bmB);
                 sess.SetModuleStatus("blendpreview",ok?ModuleStatus::Ready:ModuleStatus::GuardMismatch);
+                if(ok)++rep.optionalSucceeded;
             } else {
                 sess.SetModuleStatus("blendpreview",ModuleStatus::ProfileMissing);
             }
         }
         {
+            const bool configured=(profile->Module("channelB.brushSizeHud")!=nullptr);
+            if(configured)++rep.optionalTotal;
             BrushSizeHudBinding hudB{};
             if(sess.IsStageBlocked("channelB.brushSizeHud",ModuleTier::T2)){
                 sess.SetModuleStatus("brushsizehud",ModuleStatus::SafeModeBlocked);
@@ -544,11 +627,14 @@ void CommitIdleGateInitialization(){
                 sess.EnterStage("channelB.brushSizeHud");
                 const bool ok=BrushSizeHudModule::InitializeHooks(companionHostBase,&hudB);
                 sess.SetModuleStatus("brushsizehud",ok?ModuleStatus::Ready:ModuleStatus::GuardMismatch);
+                if(ok&&configured)++rep.optionalSucceeded;
             } else {
                 sess.SetModuleStatus("brushsizehud",ModuleStatus::ProfileMissing);
             }
         }
         {
+            const bool configured=(profile->Module("channelB.navigatorPreview")!=nullptr);
+            if(configured)++rep.optionalTotal;
             NavigatorPreviewBinding navB{};
             if(sess.IsStageBlocked("channelB.navigatorPreview",ModuleTier::T2)){
                 sess.SetModuleStatus("navpreview",ModuleStatus::SafeModeBlocked);
@@ -556,11 +642,14 @@ void CommitIdleGateInitialization(){
                 sess.EnterStage("channelB.navigatorPreview");
                 const bool ok=NavigatorPreviewModule::InitializeHooks(companionHostBase,&navB);
                 sess.SetModuleStatus("navpreview",ok?ModuleStatus::Ready:ModuleStatus::GuardMismatch);
+                if(ok&&configured)++rep.optionalSucceeded;
             } else {
                 sess.SetModuleStatus("navpreview",ModuleStatus::ProfileMissing);
             }
         }
         {
+            const bool configured=(profile->Module("channelB.searchBoxPopup")!=nullptr);
+            if(configured)++rep.optionalTotal;
             SearchBoxPopupBinding sbB{};
             if(sess.IsStageBlocked("channelB.searchBoxPopup",ModuleTier::T2)){
                 sess.SetModuleStatus("searchpopup",ModuleStatus::SafeModeBlocked);
@@ -568,20 +657,24 @@ void CommitIdleGateInitialization(){
                 sess.EnterStage("channelB.searchBoxPopup");
                 const bool ok=SearchBoxPopupModule::InitializeHooks(companionHostBase,&sbB);
                 sess.SetModuleStatus("searchpopup",ok?ModuleStatus::Ready:ModuleStatus::GuardMismatch);
+                if(ok&&configured)++rep.optionalSucceeded;
             } else {
                 sess.SetModuleStatus("searchpopup",ModuleStatus::ProfileMissing);
             }
         }
         {
-            Sai2BlendBinding s2B{};
-            if(sess.IsStageBlocked("channelB.sai2Blend",ModuleTier::T2)){
-                sess.SetModuleStatus("sai2blend",ModuleStatus::SafeModeBlocked);
-            } else if(ExtractSai2BlendBinding(*profile,s2B)){
-                sess.EnterStage("channelB.sai2Blend");
-                const bool ok=Sai2BlendModule::InitializeHooks(companionHostBase,&s2B);
-                sess.SetModuleStatus("sai2blend",ok?ModuleStatus::Ready:ModuleStatus::GuardMismatch);
+            const bool configured=(profile->Module("channelB.colorMix")!=nullptr);
+            if(configured)++rep.optionalTotal;
+            ColorMixBinding s2B{};
+            if(sess.IsStageBlocked("channelB.colorMix",ModuleTier::T2)){
+                sess.SetModuleStatus("colormix",ModuleStatus::SafeModeBlocked);
+            } else if(ExtractColorMixBinding(*profile,s2B)){
+                sess.EnterStage("channelB.colorMix");
+                const bool ok=ColorMixModule::InitializeHooks(companionHostBase,&s2B);
+                sess.SetModuleStatus("colormix",ok?ModuleStatus::Ready:ModuleStatus::GuardMismatch);
+                if(ok&&configured)++rep.optionalSucceeded;
             } else {
-                sess.SetModuleStatus("sai2blend",ModuleStatus::ProfileMissing);
+                sess.SetModuleStatus("colormix",ModuleStatus::ProfileMissing);
             }
         }
     } else {
@@ -592,9 +685,10 @@ void CommitIdleGateInitialization(){
         sess.SetModuleStatus("brushsizehud",ModuleStatus::ProfileMissing);
         sess.SetModuleStatus("navpreview",ModuleStatus::ProfileMissing);
         sess.SetModuleStatus("searchpopup",ModuleStatus::ProfileMissing);
-        sess.SetModuleStatus("sai2blend",ModuleStatus::ProfileMissing);
+        sess.SetModuleStatus("colormix",ModuleStatus::ProfileMissing);
     }
     if(companionSelfModule&&companionHostBase){
+        ++rep.optionalTotal;
         if(sess.IsStageBlocked("channelB.nativeFilterPass",ModuleTier::T2)){
             sess.SetModuleStatus("nativefilterpass",ModuleStatus::SafeModeBlocked);
         } else {
@@ -603,7 +697,9 @@ void CommitIdleGateInitialization(){
                 companionSelfModule,companionHostBase,
                 companionIniPath.empty()?nullptr:companionIniPath.c_str());
             sess.SetModuleStatus("nativefilterpass",nfpOk?ModuleStatus::Ready:ModuleStatus::InitFailed);
+            if(nfpOk)++rep.optionalSucceeded;
         }
+        ++rep.optionalTotal;
         if(sess.IsStageBlocked("channelB.tonalSmooth",ModuleTier::T2)){
             sess.SetModuleStatus("tonalsmooth",ModuleStatus::SafeModeBlocked);
         } else {
@@ -612,25 +708,40 @@ void CommitIdleGateInitialization(){
                 companionHostBase,
                 companionIniPath.empty()?nullptr:companionIniPath.c_str());
             sess.SetModuleStatus("tonalsmooth",tsOk?ModuleStatus::Ready:ModuleStatus::InitFailed);
+            if(tsOk)++rep.optionalSucceeded;
         }
     }
     const bool postCommitOk=postCommitBatch.Commit();
-    if(postCommitOk){
-        nativeCallbacksActive.store(true);
+    rep.postBatchOk=postCommitOk;
+    if(!postCommitOk){
+        CopyReasonSafe(rep.reason,"post_batch_commit_failed");
+        LogIdle("ERROR: companion post-commit hook batch commit failed; native callbacks remain inactive.");
+        return finish(false);
+    }
+    nativeCallbacksActive.store(true);
+    {
         char line[160];
         sprintf_s(line,"Companion native callbacks committed (hooks=%zu, freezes=%llu).",
                   nativeHookCount,static_cast<unsigned long long>(nativeThreadFreezeCount.load(std::memory_order_relaxed)));
         LogIdle(line);
-    } else {
-        LogIdle("ERROR: companion post-commit hook batch commit failed; native callbacks remain inactive.");
     }
     // Schedule on the host UI thread after core commit.
-    if(sess.IsStageBlocked("channelB.vhsv",ModuleTier::T2)){
+    if(profile&&(profile->Module("channelB.vhsv")!=nullptr||(profile->source==ProfileSource::Builtin&&CspHost::IsCsp515()))){
+        ++rep.optionalTotal;
+        if(sess.IsStageBlocked("channelB.vhsv",ModuleTier::T2)){
+            sess.SetModuleStatus("vhsv",ModuleStatus::SafeModeBlocked);
+        } else if(VhsvModule::Available()){
+            sess.EnterStage("channelB.vhsv");
+            VhsvModule::OnNativeMenu();
+            sess.SetModuleStatus("vhsv",ModuleStatus::Ready);
+            ++rep.optionalSucceeded;
+        } else if(vhsvGuardFailed){
+            sess.SetModuleStatus("vhsv",ModuleStatus::GuardMismatch);
+        } else {
+            sess.SetModuleStatus("vhsv",ModuleStatus::ProfileMissing);
+        }
+    } else if(sess.IsStageBlocked("channelB.vhsv",ModuleTier::T2)){
         sess.SetModuleStatus("vhsv",ModuleStatus::SafeModeBlocked);
-    } else if(VhsvModule::Available()){
-        sess.EnterStage("channelB.vhsv");
-        VhsvModule::OnNativeMenu();
-        sess.SetModuleStatus("vhsv",ModuleStatus::Ready);
     } else if(vhsvGuardFailed){
         sess.SetModuleStatus("vhsv",ModuleStatus::GuardMismatch);
     } else {
@@ -644,6 +755,11 @@ void CommitIdleGateInitialization(){
     if(sess.GetModuleStatus("menu")!=ModuleStatus::Ready){
         sess.MarkStartupHealthy();
     }
+    return finish(true);
+}
+
+void CommitIdleGateInitialization(){
+    (void)CommitIdleGateInitializationWithReport(nullptr);
 }
 
 bool AbortIdleGateInitialization(){
@@ -658,7 +774,7 @@ bool AbortIdleGateInitialization(){
     BrushSizeHudModule::Shutdown();
     NavigatorPreviewModule::Shutdown();
     SearchBoxPopupModule::Shutdown();
-    Sai2BlendModule::Shutdown();
+    ColorMixModule::Shutdown();
     ColorPreviewDebounceModule::Shutdown();
     ShutdownLayerLabelDisplay();
     ShutdownWorkTimeDisplay();
@@ -673,6 +789,12 @@ bool AbortIdleGateInitialization(){
 }
 
 namespace CspPlusInternal {
+bool InitializeCompanionCoreWithReport(HMODULE selfModule, CompanionInitReport* outReport) {
+    return InitializeIdleGateWithReport(selfModule, outReport);
+}
+bool CommitCompanionCoreWithReport(CompanionCommitReport* outReport) {
+    return CommitIdleGateInitializationWithReport(outReport);
+}
 bool InitializeCompanionCore(HMODULE selfModule) { return InitializeIdleGate(selfModule); }
 bool AbortCompanionCore() { return AbortIdleGateInitialization(); }
 void CommitCompanionCore() { CommitIdleGateInitialization(); }

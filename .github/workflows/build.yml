@@ -9,39 +9,267 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (YYwWWa format, e.g. 26w51c)'
+        description: 'Release version tag (ASCII YYwWWa format, e.g. 26w51c; leave empty to read VERSION)'
         required: false
-        default: '26w51c'
+        default: ''
+
+permissions:
+  contents: read
 
 jobs:
   build-and-audit:
     runs-on: windows-latest
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
-          python-version: '3.12'
+          python-version: '3.12.8'
 
-      - name: Install Python build dependencies
-        run: python -m pip install --upgrade pip -r requirements.txt
+      - name: Install hash-pinned Python build dependencies
+        run: python -m pip install --require-hashes -r requirements-release.txt
 
-      - name: Run full clean build, 5-gate audit & installer tests
+      - name: Resolve and validate release version (B08 / S04)
+        id: ver
+        shell: pwsh
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $resolved = python -c @"
+          import os, sys, pathlib
+          sys.path.insert(0, str(pathlib.Path('build').resolve()))
+          import common_build_config as cfg
+          repo_ver = cfg.read_repo_version()
+          inp = os.environ.get('INPUT_VERSION', '').strip()
+          ref_type = os.environ.get('REF_TYPE', '').strip()
+          ref_name = os.environ.get('REF_NAME', '').strip()
+          if inp:
+              cfg.validate_version_tag(inp)
+              ver = inp
+          elif ref_type == 'tag':
+              if not ref_name.startswith('v'):
+                  raise SystemExit(f'Invalid release tag: {ref_name!r}')
+              ver = ref_name[1:]
+              cfg.validate_version_tag(ver)
+              if ver != repo_ver:
+                  raise SystemExit(f'Tag version {ver} does not match VERSION file ({repo_ver})')
+          else:
+              ver = repo_ver
+          print(ver)
+          "@
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          $resolved = ($resolved | Select-Object -Last 1).Trim()
+          "version=$resolved" | Out-File -FilePath $env:GITHUB_OUTPUT -Encoding utf8 -Append
+          Write-Host "Resolved validated version: $resolved"
+
+      - name: Record toolchain versions (S05)
         shell: pwsh
         run: |
-          $ver = "${{ github.event.inputs.version }}"
-          if (-not $ver) { $ver = "26w51c" }
-          python build_all.py --version $ver --skip-gpu-tests
+          python -c @"
+          import json, pathlib, platform, sys
+          sys.path.insert(0, str(pathlib.Path('build').resolve()))
+          import common_build_config as cfg
+          info = {
+              'os': platform.platform(),
+              'python': sys.version,
+              'vcvars64': str(cfg.find_vcvars64()),
+              'fxc': str(cfg.find_fxc()),
+              'csc': str(cfg.find_csc()),
+          }
+          out = cfg.OUT_ROOT / 'toolchain_manifest.json'
+          out.parent.mkdir(parents=True, exist_ok=True)
+          out.write_text(json.dumps(info, indent=2) + '\n', encoding='utf-8')
+          print(json.dumps(info, indent=2))
+          "@
 
-      - name: Upload release artifacts
-        uses: actions/upload-artifact@v4
+      - name: Run full clean build, pre-package audit & installer tests
+        shell: pwsh
+        env:
+          BUILD_VERSION: ${{ steps.ver.outputs.version }}
+          CSPPLUS_MIRROR_BASE_URL: ${{ vars.CSPPLUS_MIRROR_BASE_URL }}
+        run: |
+          python -O build_all.py --version $env:BUILD_VERSION --skip-gpu-tests
+
+      - name: Stage release notes for publishing
+        if: success()
+        shell: pwsh
+        run: |
+          if (Test-Path 'RELEASE_NOTES.md') {
+            Copy-Item 'RELEASE_NOTES.md' 'out/RELEASE_NOTES.md' -Force
+          }
+
+      - name: Upload sanitized release artifacts (on success only, S01 / L01 / B05)
+        if: success()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: csp-tool-plus-windows-x64
           path: |
             out/release/CSP Tool PLUS-*-Setup.exe
+            out/release/latest.json
             out/release/SHA256SUMS.txt
             out/release/manifest.json
+            out/release/LICENSE
+            out/release/NOTICE
+            out/release/THIRD_PARTY_NOTICES.md
+            out/RELEASE_NOTES.md
+            out/build_all_report.json
             out/zero_upstream_audit_report.json
+            out/toolchain_manifest.json
           retention-days: 30
+
+      - name: Upload failure diagnostic reports only (on failure, B05)
+        if: failure()
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: csp-tool-plus-failure-diagnostics
+          path: |
+            out/build_all_report.json
+            out/zero_upstream_audit_report.json
+            out/toolchain_manifest.json
+          retention-days: 14
+
+  publish-release:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: build-and-audit
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download verified build artifacts
+        uses: actions/download-artifact@fa0a91b85d4f404e444fe0e9db940a93e84c8d81 # v4.1.8
+        with:
+          name: csp-tool-plus-windows-x64
+          path: dist
+
+      - name: Verify SHA256SUMS.txt and latest.json consistency
+        shell: bash
+        env:
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          REL_DIR="dist/release"
+          [ -d "dist/out/release" ] && REL_DIR="dist/out/release"
+          cd "$REL_DIR"
+          if grep -q $'\r' SHA256SUMS.txt; then
+            echo "SHA256SUMS.txt contains CR bytes; expected canonical LF" >&2
+            exit 1
+          fi
+          sha256sum -c SHA256SUMS.txt
+          python3 -c "import json, os, pathlib; d=json.loads(pathlib.Path('latest.json').read_text('utf-8')); exp=os.environ['TAG_NAME'][1:]; (d.get('schemaVersion')==1 and d.get('version')==exp) or (_ for _ in ()).throw(SystemExit(f'latest.json mismatch: {d.get(\"version\")} != {exp}')); print('Verified latest.json for', d['version'])"
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          REL_DIR="dist/release"
+          NOTES_SRC="dist/RELEASE_NOTES.md"
+          if [ -d "dist/out/release" ]; then
+            REL_DIR="dist/out/release"
+            NOTES_SRC="dist/out/RELEASE_NOTES.md"
+          fi
+
+          TITLE="CSP Tool PLUS ${TAG_NAME#v}"
+          BODY_FILE=""
+          if [ -f "$NOTES_SRC" ]; then
+            FIRST_LINE="$(head -n 1 "$NOTES_SRC" | tr -d '\r')"
+            if [[ "$FIRST_LINE" == "# "* ]]; then
+              TITLE="${FIRST_LINE#\# }"
+              tail -n +2 "$NOTES_SRC" | sed '1{/^$/d;}' > /tmp/release_body.md
+            else
+              cp "$NOTES_SRC" /tmp/release_body.md
+            fi
+            BODY_FILE="/tmp/release_body.md"
+          fi
+
+          cd "$REL_DIR"
+          SETUP_EXE=(CSP\ Tool\ PLUS-*-Setup.exe)
+          if [ "${#SETUP_EXE[@]}" -ne 1 ]; then
+            echo "Expected exactly 1 Setup.exe, found ${#SETUP_EXE[@]}" >&2
+            exit 1
+          fi
+          ASSETS=(
+            "${SETUP_EXE[0]}"
+            "latest.json"
+            "SHA256SUMS.txt"
+            "manifest.json"
+            "LICENSE"
+            "NOTICE"
+            "THIRD_PARTY_NOTICES.md"
+          )
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            if [ -n "$BODY_FILE" ]; then
+              gh release edit "$TAG_NAME" --title "$TITLE" --notes-file "$BODY_FILE"
+            else
+              gh release edit "$TAG_NAME" --title "$TITLE"
+            fi
+            gh release upload "$TAG_NAME" "${ASSETS[@]}" --clobber
+          else
+            if [ -n "$BODY_FILE" ]; then
+              gh release create "$TAG_NAME" "${ASSETS[@]}" --title "$TITLE" --notes-file "$BODY_FILE"
+            else
+              gh release create "$TAG_NAME" "${ASSETS[@]}" --title "$TITLE" --generate-notes
+            fi
+          fi
+
+  publish-pages:
+    if: github.ref_type == 'tag' && startsWith(github.ref_name, 'v')
+    needs: publish-release
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    permissions:
+      contents: read
+      pages: write
+      id-token: write
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Download verified release artifacts
+        uses: actions/download-artifact@fa0a91b85d4f404e444fe0e9db940a93e84c8d81 # v4.1.8
+        with:
+          name: csp-tool-plus-windows-x64
+          path: dist
+
+      - name: Stage static update feed site
+        shell: bash
+        run: |
+          set -euo pipefail
+          REL_DIR="dist/release"
+          [ -d "dist/out/release" ] && REL_DIR="dist/out/release"
+          mkdir -p _site
+          cp "$REL_DIR/latest.json" _site/latest.json
+          cp "$REL_DIR/SHA256SUMS.txt" _site/SHA256SUMS.txt
+          cat > _site/index.html <<'EOF'
+          <!doctype html>
+          <html lang="en">
+          <head>
+            <meta charset="utf-8">
+            <meta http-equiv="refresh" content="0; url=https://github.com/FinderBGG/csp-tool-plus/releases">
+            <title>CSP Tool PLUS Releases</title>
+          </head>
+          <body>
+            <p><a href="https://github.com/FinderBGG/csp-tool-plus/releases">CSP Tool PLUS Releases</a> | <a href="latest.json">latest.json</a></p>
+          </body>
+          </html>
+          EOF
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@564cef3054523e11756557608d2483ac93780d6e # v3.0.1
+        with:
+          path: _site
+
+      - name: Deploy static update feed to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@d6db90c14bc5bce135d90bc3797a6152a4efdc27 # v4.0.5

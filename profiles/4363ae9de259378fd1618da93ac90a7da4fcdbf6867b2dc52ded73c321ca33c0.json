@@ -3680,7 +3680,7 @@
         "offColorTransPrepared": 168
       }
     },
-    "channelB.sai2Blend": {
+    "channelB.colorMix": {
       "tier": "T2",
       "verified": true,
       "rvas": {

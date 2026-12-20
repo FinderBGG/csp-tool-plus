@@ -240,7 +240,7 @@ void WriteStrokeReport(const wchar_t* dir, uint64_t seq, uint64_t durationMs,
     const uint64_t vramWetM3Init16 = Diff(b.vramWetM3Init16Tiles, a.vramWetM3Init16Tiles);
     const uint64_t vramWetM3SampB = Diff(b.vramWetM3SamplerBytesRead, a.vramWetM3SamplerBytesRead);
     const uint64_t vramWetM2Dabs = Diff(b.vramWetM2Dabs, a.vramWetM2Dabs);
-    const uint64_t vramSai2WetDabs = Diff(b.vramSai2WetDabs, a.vramSai2WetDabs);
+    const uint64_t vramColorMixWetDabs = Diff(b.vramColorMixWetDabs, a.vramColorMixWetDabs);
     const uint64_t vramWetM2Percep = Diff(b.vramWetM2PerceptualDabs, a.vramWetM2PerceptualDabs);
     const uint64_t vramWetM2UUp = Diff(b.vramWetM2UnderlayUploads, a.vramWetM2UnderlayUploads);
     const uint64_t vramWetM2UHit = Diff(b.vramWetM2UnderlayHits, a.vramWetM2UnderlayHits);
@@ -383,7 +383,7 @@ void WriteStrokeReport(const wchar_t* dir, uint64_t seq, uint64_t durationMs,
             "    \"parallel_split_hooked\": %s, \"parallel_splits_suppressed\": %llu,\n"
             "    \"gpu_composite_hooked\": %s, \"gpu_composite_ready\": %s, \"gpu_composites\": %llu, \"gpu_composite_tiles\": %llu, \"gpu_composite_fallbacks\": %llu, \"gpu_composite_base_hits\": %llu, \"gpu_composite_base_uploads\": %llu, \"gpu_composite_dest_deferred\": %llu, \"gpu_composite_dest_flushes\": %llu, \"gpu_composite_color_strokes\": %llu, \"gpu_dual_brush_composites\": %llu, \"gpu_composite_reject_mask\": %u, \"comp_diag_flags\": %u,\n"
             "    \"gpu_blurgen_hooked\": %s, \"gpu_blurgen_ready\": %s, \"gpu_blurgen_carries\": %llu, \"gpu_blurgen_spatial\": %llu, \"gpu_blurgen_fallbacks\": %llu, \"gpu_blurgen_host_syncs\": %llu, \"gpu_blurgen_reject_mask\": %u, \"gpu_blurgen_last_dim\": %u, \"gpu_blurgen_last_w\": %u, \"gpu_blurgen_last_h\": %u, \"gpu_blurgen_last_radius\": %u, \"gpu_blurgen_last_mode\": %u, \"gpu_blurgen_last_stretch\": %u, \"ribbon_brush_hooked\": %s, \"ribbon_dabs_serialized\": %llu, \"natural_media_mode\": %u,\n"
-            "    \"sai2_paint_mode\": %u, \"sai2_wet_dabs\": %llu, \"sai2_blending_pct\": %u, \"sai2_persist_pct\": %u, \"sai2_link_sliders\": %s, \"sai2_last_fg_rgb\": \"#%06X\", \"sai2_last_paint_rgb\": \"#%06X\",\n"
+            "    \"color_mix_paint_mode\": %u, \"color_mix_wet_dabs\": %llu, \"color_mixing_pct\": %u, \"color_mix_persist_pct\": %u, \"color_mix_link_sliders\": %s, \"color_mix_last_fg_rgb\": \"#%06X\", \"color_mix_last_paint_rgb\": \"#%06X\",\n"
             "    \"b1_callers\": [",
             static_cast<unsigned long long>(vramDabs), static_cast<unsigned long long>(vramRowsAcc),
             static_cast<unsigned long long>(vramRowsRef), static_cast<unsigned long long>(vramPx),
@@ -473,13 +473,13 @@ void WriteStrokeReport(const wchar_t* dir, uint64_t seq, uint64_t durationMs,
             b.vramRibbonBrushHooked ? "true" : "false",
             static_cast<unsigned long long>(vramRibbonSer),
             b.vramNaturalMediaMode,
-            b.vramSai2PaintMode,
-            static_cast<unsigned long long>(vramSai2WetDabs),
-            b.vramSai2BlendingPct,
-            b.vramSai2PersistPct,
-            b.vramSai2LinkSliders ? "true" : "false",
-            b.vramSai2LastFgRgb & 0xFFFFFFu,
-            b.vramSai2LastPaintRgb & 0xFFFFFFu);
+            b.vramColorMixPaintMode,
+            static_cast<unsigned long long>(vramColorMixWetDabs),
+            b.vramColorMixingPct,
+            b.vramColorMixPersistPct,
+            b.vramColorMixLinkSliders ? "true" : "false",
+            b.vramColorMixLastFgRgb & 0xFFFFFFu,
+            b.vramColorMixLastPaintRgb & 0xFFFFFFu);
         {
             uint32_t emitted = 0;
             for (uint32_t i = 0; i < b.vramB1CallerCount && i < CounterSnapshot::kMaxB1Callers; ++i) {

@@ -4,7 +4,7 @@
 
 namespace vhsv {
 namespace {
-// SAI's <= 0 branch canonicalizes negative zero; std::clamp does not.
+// The <= 0 branch canonicalizes negative zero; std::clamp does not.
 double clamp_to(double x,double high) { return x<=0.0?0.0:(x>=high?high:x); }
 double clamp(double x) { return clamp_to(x,1.0); }
 constexpr int table[]={0,0,0,0,-1,1,-1,0,-1,0,0,-1,0,0,0,0,-1,1,-1,0,-1,0,0,-1};
