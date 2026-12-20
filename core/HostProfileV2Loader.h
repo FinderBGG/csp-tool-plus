@@ -107,7 +107,12 @@ struct JsonValue {
 
 class JsonParser {
 public:
-    explicit JsonParser(const std::string& input) : s_(input), pos_(0) {}
+    explicit JsonParser(std::string_view input) noexcept : s_(input), pos_(0) {}
+    explicit JsonParser(const char* input) noexcept : s_(input ? input : ""), pos_(0) {}
+    explicit JsonParser(const std::string& input) noexcept : s_(input), pos_(0) {}
+    explicit JsonParser(std::string&& input) noexcept : owned_(std::move(input)), s_(owned_), pos_(0) {}
+    JsonParser(const JsonParser&) = delete;
+    JsonParser& operator=(const JsonParser&) = delete;
 
     bool Parse(JsonValue& out, std::string* err = nullptr) {
         SkipWs();
@@ -121,7 +126,8 @@ public:
     }
 
 private:
-    const std::string& s_;
+    std::string owned_;
+    std::string_view s_;
     size_t pos_;
 
     static void SetErr(std::string* err, const char* msg) {

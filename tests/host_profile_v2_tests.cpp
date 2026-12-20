@@ -1014,6 +1014,7 @@ static void TestR06LocaleIndependentJsonNumbers() {
 
 static void TestR07Utf16SurrogatesAndUtf8() {
     // 1. Valid supplementary plane surrogate pair -> valid 4-byte UTF-8 U+1F600
+    // Also exercises const char*, std::string&& temporary, and std::string_view parser lifetimes (no dangling ref UB).
     {
         JsonValue v;
         std::string err;
@@ -1025,6 +1026,15 @@ static void TestR07Utf16SurrogatesAndUtf8() {
         const int wlen = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, v.strVal.data(),
                                              static_cast<int>(v.strVal.size()), nullptr, 0);
         CSPPLUS_REQUIRE(wlen == 2);
+
+        JsonValue vTmp;
+        JsonParser pTmp(std::string(R"("\uD83D\uDE00")"));
+        CSPPLUS_REQUIRE(pTmp.Parse(vTmp, &err) && vTmp.IsString() && vTmp.strVal == v.strVal);
+
+        JsonValue vSv;
+        constexpr std::string_view svLit = R"("\uD83D\uDE00")";
+        JsonParser pSv(svLit);
+        CSPPLUS_REQUIRE(pSv.Parse(vSv, &err) && vSv.IsString() && vSv.strVal == v.strVal);
     }
 
     // 2. Valid raw UTF-8 string

@@ -590,6 +590,34 @@ def main() -> None:
     csc = cfg.find_csc()
     require(csc.is_file(), f"Missing csc.exe: {csc}")
 
+    # L04: Generate build-time multi-resolution .ico directly from original programmatic vector code
+    # (SetupProgrammaticIcon.cs -> out/installer-work/setup-programmatic.ico; zero external .ico in repo).
+    gen_ico_cs = out / "GenProgrammaticIco.cs"
+    gen_ico_cs.write_text(
+        "public static class GenProgrammaticIco {\n"
+        "    public static int Main(string[] args) {\n"
+        "        SetupProgrammaticIcon.WriteMultiSizeIco(args[0]);\n"
+        "        return 0;\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    gen_ico_exe = out / "GenProgrammaticIco.exe"
+    generated_ico = out / "setup-programmatic.ico"
+    ico_build = subprocess.run(
+        [
+            str(csc), "/nologo", "/optimize+", "/platform:x64", "/utf8output",
+            "/target:exe", "/r:System.Drawing.dll", f"/out:{gen_ico_exe}",
+            str(SRC / "SetupProgrammaticIcon.cs"), str(gen_ico_cs),
+        ],
+        capture_output=True,
+    )
+    if ico_build.returncode != 0:
+        raise RuntimeError(f"csc failed (gen_ico):\n{(ico_build.stdout + ico_build.stderr).decode('utf-8', errors='replace')}")
+    ico_run = subprocess.run([str(gen_ico_exe), str(generated_ico)], capture_output=True, text=True, timeout=30)
+    require(ico_run.returncode == 0 and generated_ico.is_file() and generated_ico.stat().st_size > 200,
+            f"Programmatic .ico generation failed: {ico_run.stdout}\n{ico_run.stderr}")
+
     common = [
         str(csc), "/nologo", "/optimize+", "/platform:x64", "/utf8output",
         f"/resource:{payload_zip},payload.zip",
@@ -608,7 +636,7 @@ def main() -> None:
 
     source_names = [
         "SetupLang.cs", "Engine.cs", "UpdateChecker.cs", "Diagnostics.cs", "DiagnosticEvidence.cs", "UI.cs",
-        "SetupForm.cs", "SetupTheme.cs", "SetupGraphics.cs", "SetupBrand.cs", "SetupHostTheme.cs",
+        "SetupForm.cs", "SetupTheme.cs", "SetupGraphics.cs", "SetupProgrammaticIcon.cs", "SetupBrand.cs", "SetupHostTheme.cs",
         "Trial.cs", "Discovery.cs", "TargetProcesses.cs",
     ]
     sources = [SRC / n for n in source_names] + [identity_cs, asm_info_cs]
@@ -616,7 +644,7 @@ def main() -> None:
     tests_exe = out / "Tests.exe"
 
     cmds = [
-        ("setup", common + ["/target:winexe", f"/win32manifest:{app_manifest}", f"/out:{setup_exe}"] + [str(s) for s in sources]),
+        ("setup", common + ["/target:winexe", f"/win32icon:{generated_ico}", f"/win32manifest:{app_manifest}", f"/out:{setup_exe}"] + [str(s) for s in sources]),
         ("tests", common + ["/target:exe", "/define:TEST", "/main:Tests", f"/out:{tests_exe}"] + [str(s) for s in sources + [SRC / "Tests.cs"]]),
     ]
     for label, cmd in cmds:
