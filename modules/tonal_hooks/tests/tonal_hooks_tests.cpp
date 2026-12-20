@@ -196,6 +196,13 @@ int64_t MockCbOnParamChange(uintptr_t, uintptr_t, uintptr_t, uintptr_t)
     return 1;
 }
 
+void WaitForTickElapsed(ULONGLONG minDeltaMs)
+{
+    const ULONGLONG t0 = ::GetTickCount64();
+    while ((::GetTickCount64() - t0) < minDeltaMs)
+        ::Sleep(1);
+}
+
 int64_t MockCbDialog(uintptr_t workPtr, uintptr_t, uintptr_t, uintptr_t, uintptr_t, uintptr_t)
 {
     auto beforeDraw = reinterpret_cast<EventWorkFn>(
@@ -207,7 +214,7 @@ int64_t MockCbDialog(uintptr_t workPtr, uintptr_t, uintptr_t, uintptr_t, uintptr
     void* work = reinterpret_cast<void*>(workPtr);
     // 1. Real timer tick teaches timer event type & binds work
     beforeDraw(work, &timerEv);
-    ::Sleep(22);
+    WaitForTickElapsed(20ULL);
     // 2. Slider param change triggers immediate live preview when enabled
     paramChange(0, 0, 0, 0);
     return 42;
@@ -273,7 +280,7 @@ int64_t MockTcDialog(uintptr_t workPtr, uintptr_t, uintptr_t, uintptr_t, uintptr
     beforeDraw(work, &timerEv); // learns timerEv & clears initial dirty
     work->dirty = 1;
     work->lastTick = 987654;
-    ::Sleep(22);
+    WaitForTickElapsed(20ULL);
     paramChange(0, 0, 0, 0);
     return 77;
 }
@@ -287,7 +294,7 @@ int64_t MockTcLayerDialog(uintptr_t workPtr, uintptr_t, uintptr_t, uintptr_t, ui
     void* work = reinterpret_cast<void*>(workPtr);
     TonalHooks::SyntheticTimerEvent timerEv{0, gExpectedTimerEv};
     updat(work, &timerEv);
-    ::Sleep(22);
+    WaitForTickElapsed(20ULL);
     paramChange(0, 0, 0, 0);
     return 88;
 }
