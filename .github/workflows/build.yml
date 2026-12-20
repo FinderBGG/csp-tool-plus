@@ -217,9 +217,9 @@ jobs:
           )
           if gh release view "$TAG_NAME" --repo "$GH_REPO" >/dev/null 2>&1; then
             if [ -n "$BODY_FILE" ]; then
-              gh release edit "$TAG_NAME" --repo "$GH_REPO" --title "$TITLE" --notes-file "$BODY_FILE"
+              gh release edit "$TAG_NAME" --repo "$GH_REPO" --draft=false --latest --title "$TITLE" --notes-file "$BODY_FILE"
             else
-              gh release edit "$TAG_NAME" --repo "$GH_REPO" --title "$TITLE"
+              gh release edit "$TAG_NAME" --repo "$GH_REPO" --draft=false --latest --title "$TITLE"
             fi
             gh release upload "$TAG_NAME" "${ASSETS[@]}" --repo "$GH_REPO" --clobber
           else
