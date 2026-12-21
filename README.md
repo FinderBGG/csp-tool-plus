@@ -1,10 +1,10 @@
 # CSP Tool PLUS
 
+**English** | [简体中文](README.zh-CN.md)
+
 [Compatibility & Safety](#compatibility-safety--recovery) · [Requirements](#system-requirements) · [Architecture](#architecture) · [Verification Scope](#verification-scope--known-limitations) · [Build from Source](#building-from-source-windows-x64) · [Support & Security](#reporting-issues--security) · [License](#license--third-party-notices)
 
 **CSP Tool PLUS** is an independent, unofficial Windows x64 enhancement plug-in suite and transactional installer for compatible illustration host applications. It modifies supported host processes at runtime using SHA-256-verified compatibility profiles and runtime byte guards.
-
-> **简体中文简要指引**：CSP Tool PLUS 是面向兼容 Windows x64 绘图宿主的独立非官方扩展套件，会在运行期调整宿主行为。**安装或升级前请先保存作品、退出主程序，并先在副本工程上试画验证。** 本项目按策略不公开具体宿主版本号列表，请先通过安装器「检查兼容性」按钮或命令行 `Setup.exe --check --json "C:\Path\To\Host.exe"` 按主程序 SHA-256 精确核验。遇到问题请优先导出默认脱敏诊断报告（默认掩码常见用户名、UNC 共享名与作品文件名，但外发前仍请自行复核自定义目录名），切勿上传原始工程或宿主程序。
 
 > **Disclaimer**: CSP Tool PLUS is an unofficial project and is not affiliated with, endorsed by, or sponsored by any host software vendor. This repository contains no host executables and no external UI frameworks.
 
@@ -16,7 +16,7 @@
 
 1. **Save all open artwork and close the target host application completely.**
 2. **Run a read-only compatibility check first**:
-   - GUI: launch `CSP Tool PLUS-<version>-Setup.exe`, select your host `.exe`, and click **Check Compatibility** (`检查兼容性`).
+   - GUI: launch `CSP Tool PLUS-<version>-Setup.exe`, select your host `.exe`, and click **Check Compatibility**.
    - CLI: `Setup.exe --check --json "<path-to-host.exe>"`
 3. **Test on a copy of a project** (including save, close, and reopen) before relying on any new build in production.
 
@@ -42,14 +42,17 @@
 - **Single-Transaction Atomic Upgrades**: Installing over an existing version runs in a single journaled transaction (`CSPPlus-pending.json`), retiring outdated files from earlier releases while validating the new receipt with the same parser before commit. If a swap or pre-commit step fails, Setup rolls back to the prior working DLLs and receipt (`CSPPlus-install.json`). If a post-commit cleanup step fails after the new receipt is already committed, Setup explicitly reports `committed_post_error` instead of claiming a rollback.
 - **Original Baseline Preservation**: Pre-install files are preserved in `<HostDir>\CSPPlus-backups\` using short slot names (`b-<id>/fNNN.bak`) to avoid Windows `MAX_PATH` exhaustion. Upgrading over locally modified files preserves the original pre-install baseline for uninstall while archiving local edits separately. If a required baseline backup is corrupted or missing, upgrade aborts without deleting files.
 - **User Settings Preserved**: Personal configuration (`CSPMOD-Idle.ini`), backups, and diagnostic logs are preserved across upgrades and uninstalls.
-- **Four Distinct Flows**:
+- **Global Bilingual UI (`System (Auto)` / `简体中文` / `English`)**:
+  - Both the Setup installer and the in-host plug-in UI support Simplified Chinese and English out of the box, following the OS/host language automatically.
+  - Inside the host, open **CSP Tool PLUS → Tool Settings → Global Switches** to switch **Language** (`界面语言`) live between `System (Auto)`, `简体中文`, and `English` (saved to `[UI] Language` in `CSPMOD-Idle.ini`, applying across Tool Settings, About, Check for Updates, HUD, and menus).
+- **Maintenance & Update Flows**:
   - **Compatibility Check (read-only)**: `Setup.exe --check --json "<path-to-host.exe>"` — checks host SHA-256 (`hostSha256`), write permission, VC++ runtime, and any pending/lost monitor state without modifying files.
   - **Interrupted Transaction Recovery (`CSPPlus-pending.json`)**: If a crash or power loss interrupted an in-progress install/uninstall, close the host and re-run Install or Uninstall to reconcile `CSPPlus-pending.json` automatically.
   - **Normal Uninstall**: Close the host and run GUI **Uninstall** or `Setup.exe --uninstall "<path-to-host.exe>"` to restore pre-install baseline files and remove managed plug-in entries.
   - **Expired / Lost Trial Monitor**: Use `--resume-monitor`, `--confirm-keep`, or `--restore-trial` (or the GUI recovery prompt shown after Check Compatibility).
   - **Manual Update Check (Zero Telemetry)**:
-    - **Installer**: Click **Update** (`更新`) in Setup GUI or run `Setup.exe --check-update [--json] [<optional-host.exe>]` to query the static HTTPS release feed (`latest.json`), check local host-hash support without uploading your host hash, and optionally download & SHA-256-verify the official installer.
-    - **In-Host Menu (`清漆层` -> `检查更新(U)...`)**: Triggered strictly on manual click (never on startup or timer), dynamically loads System32 `winhttp.dll` over TLS 1.2/1.3 with an official-host allowlist, and opens only verified GitHub Releases URLs in your browser (never downloads or executes binaries inside the host painting process).
+    - **Installer**: Click **Update** in Setup GUI or run `Setup.exe --check-update [--json] [<optional-host.exe>]` to query the static HTTPS release feed (`latest.json`), check local host-hash support without uploading your host hash, and optionally download & SHA-256-verify the official installer.
+    - **In-Host Menu (`CSP Tool PLUS → Check for Updates...`)**: Opens a launcher-style rounded update dialog strictly on manual click (never on startup or timer), dynamically loads System32 `winhttp.dll` over TLS 1.2/1.3 with an official-host allowlist, and opens only verified GitHub Releases URLs in your browser (never downloads or executes binaries inside the host painting process).
 - **Privilege Separation**: When installing into a protected directory (such as `Program Files`), Setup prompts before requesting UAC elevation. After an elevated install, Setup attempts to launch the host with standard (medium-integrity) user privileges and refuses to silently spawn an elevated host if de-elevation is unavailable.
 
 ---
@@ -70,7 +73,7 @@
 | Subsystem | Hardware D3D11 GPU | Software (WARP) / No Dedicated GPU |
 | --- | --- | --- |
 | **Loader & Core Hooks (`AA_CSPPlusLoader.dll`, `CSPPlusCore.dll`)** | Not required (CPU / Win32) | Full support |
-| **Native UI (`WorkTimeSettings`, `CspPlusMenu`, OKLab Dialogs)** | Direct2D hardware/software render targets | Falls back to Direct2D software/WARP rendering |
+| **Native UI (`WorkTimeSettings`, `CspPlusMenu`, `UpdateChecker`, OKLab Dialogs)** | Direct2D hardware/software render targets | Falls back to Direct2D software/WARP or GDI rendering |
 | **Brush Engine (`CSP_BrushLab.dll`)** | D3D11 compute VRAM tile pool + wet-mix compositor | Falls back to owned-CPU / host native CPU path on missing D3D11 or device fault |
 | **31 Smooth Filters (`SmoothFilter_*.dll`, `SmoothFilter_NativePasses.dll`)** | D3D11 HLSL compute shaders | Software/WARP D3D11 device or CPU fallback depending on filter pass; significantly slower than hardware GPU |
 | **Free Transform GPU Preview** | D3D11 preview path | Falls back to host native path if D3D11 device initialization fails |
@@ -95,7 +98,7 @@ If Python dependencies are missing on a clean machine, `build_all.py` fails imme
 ## Architecture
 
 - **`AA_CSPPlusLoader.dll`** (`loader/`, pure C11): Minimal alphabetical plug-in bootstrapper (`moduleKind = 0`, zero extra filter menu entries) that validates canonical `<HostDir>\CSPPlusCore.dll` before loading, executes the two-phase `CSPPlus_Initialize` -> `CSPPlus_CommitInitializationV2` / `CSPPlus_GetInitStatusV1` / `CSPPlus_AbortInitialization` handshake, and writes flushed atomic startup receipts (`ready` / `degraded` / `failed`) with process creation timestamps.
-- **`CSPPlusCore.dll`** (`core/`, `ui/`, `modules/`): Unified native core implementing Profile v2 verification, runtime byte guards, `VirtualProtectEx` fallback for packed hosts, transactional hook/patch engine with CrashGuard SafeMode, native Win32 + Direct2D UI dialogs, V-HSV precision color model, `ColorMix` enhanced blending modes, smooth tonal live-preview hooks, Free Transform preview, Canvas Flip, History Optimize, Scrollbar Hide, Brush Size HUD, Navigator Preview, Search Box Popup, Layer Label styling, TimeLapse export, and batch Apply Effects.
+- **`CSPPlusCore.dll`** (`core/`, `ui/`, `modules/`): Unified native core implementing Profile v2 verification, runtime byte guards, `VirtualProtectEx` fallback for packed hosts, transactional hook/patch engine with CrashGuard SafeMode, global bilingual UI language engine (`UiLanguage`), launcher-style manual Update Checker, native Win32 + Direct2D UI dialogs, V-HSV precision color model, `ColorMix` enhanced blending modes, smooth tonal live-preview hooks, Free Transform preview, Canvas Flip, History Optimize, Scrollbar Hide, Brush Size HUD, Navigator Preview, Search Box Popup, Layer Label styling, TimeLapse export, and batch Apply Effects.
 - **`CSP_BrushLab.dll`** (`brushlab/`): Isolated D3D11 compute + owned-CPU brush pipeline, VRAM tile pool, wet-mix GPU compositor, cursor outline, and stylus/mouse bridge (zero static import of `CSPPlusCore.dll`).
 - **31 Smooth Filters + `SmoothFilter_NativePasses.dll`** (`filters/`): HLSL compute-shader filters compiled against `include/TriglavAbi.h`.
 - **Unified Installer** (`installer/`): Single-file `.NET Framework 4.x` WinForms/CLI installer with bilingual (Chinese/English) UI, Per-Monitor V2 DPI layout, single-transaction upgrades, privacy-redacted diagnostics (`--report`), machine-readable `--json` CLI output, and `TrialMonitor` startup auto-recovery.
@@ -105,7 +108,7 @@ If Python dependencies are missing on a clean machine, `build_all.py` fails imme
 ```text
 include/          Shared C/C++ contracts (CspPlusCoreApi.h, CspPlusExports.h, CspPlusVersion.h, TriglavAbi.h, HostProfileV2.h)
 loader/           AA_CSPPlusLoader.dll (pure C11) & loader handshake/path tests
-core/             Core services, Profile v2 loader, VHSV & companion modules
+core/             Core services, UiLanguage, UpdateChecker, Profile v2 loader, VHSV & companion modules
 ui/               Native Win32/D2D settings, menus & dialogs
 modules/          Modular subsystems (brush_bridge, transform, color_preview, timelapse, effects_batch, custom_adj, tonal_hooks, color_mix)
 filters/          31 SmoothFilter_* plugins + SmoothFilter_NativePasses (HLSL + D3D11)
@@ -114,7 +117,7 @@ installer/        Unified multi-DPI Setup.exe (C# WinForms + CLI)
 profiles/         LF-canonicalized Profile v2 host definitions & index.json
 third_party/      Vendored MinHook + HDE 32/64 (BSD-2-Clause; see LOCAL_MODIFICATIONS.md)
 build/            Toolchain discovery, profile preflight, unified core assembly & 5-gate pre-package audit
-tests/            ABI layout, loader smoke, core/UI/VHSV & filter regression tests
+tests/            ABI layout, loader smoke, core/UI/VHSV/UpdateChecker & filter regression tests
 VERSION           Single source of truth for release version tag
 build_all.py      Single-command end-to-end build, audit & packaging entry point
 ```
@@ -127,7 +130,7 @@ Quality claims in this repository separate **Regular Automated CI / Offline Suit
 
 | Tier | Entry Command & Report | Scope & Exact Covered Parameters |
 | --- | --- | --- |
-| **1. Regular Automated Offline / CI Suites** | `python -O build_all.py --skip-gpu-tests` (`out/build_all_report.json`, `out/zero_upstream_audit_report.json`, `out/installer-work/tests.log`) | • **Profiles** (`build/check_profiles.py`): canonical LF & SHA-256 across `autocrlf=true/false` and `git archive`.<br>• **Loader (`loader/build_loader.py`)**: smoke + `13/13` handshake/path/5-flag/contradictory-status/tmp-cleanup tests.<br>• **Core, UI, OKLab & Module Suites (`/UNDEBUG`)**: manifest-pinned `22` core/UI/VHSV/CrashGuard/Profile/UpdateChecker tests, ABI layout, OKLab layouts across `96–240 DPI` (including `300/320px` narrow bounds), strict decimal JSON + locale/surrogate checks across all 3 parsers, and BrushLab CPU suites.<br>• **Installer Suite (`28/28`)**: atomic upgrade & retired-filter rollback, post-commit error distinction, poll-gap early exit & `1/6/9.9/10/12s` boundaries, lost/expired monitor recovery (`--resume-monitor` / `--confirm-keep` / `--restore-trial`), same-dir EXE isolation & UTF-8 `--check --json` (`hostSha256`), sharing-violation retry, multi-PID order independence, `latest.json` O(1) probe (`500` noise files) & PID-targeted probe (`200` noise files), `32 MiB` end-to-end host hashing (`<= 2` reads across `Inspect` + `InstallFiles` + `Apply`; backup verification bytes tracked separately), `125`-char path budget, structured privacy redaction, canonical legal digest verification, programmatic vector app icon (0 external `.ico` files), S08 token integrity & cross-account runtime-dir guard, update-feed allowlist + loopback SHA-256 download/tamper verification, and WinForms `100%–250%` multi-DPI layout checks. |
+| **1. Regular Automated Offline / CI Suites** | `python -O build_all.py --skip-gpu-tests` (`out/build_all_report.json`, `out/zero_upstream_audit_report.json`, `out/installer-work/tests.log`) | • **Profiles** (`build/check_profiles.py`): canonical LF & SHA-256 across `autocrlf=true/false` and `git archive`.<br>• **Loader (`loader/build_loader.py`)**: smoke + `13/13` handshake/path/5-flag/contradictory-status/tmp-cleanup tests.<br>• **Core, UI, OKLab & Module Suites (`/UNDEBUG`)**: manifest-pinned `22` core/UI/VHSV/CrashGuard/Profile/UpdateChecker tests (covering bilingual ZH/EN UI & `96–240 DPI` zero-clipping checks), ABI layout, OKLab layouts across `96–240 DPI` (including `300/320px` narrow bounds), strict decimal JSON + locale/surrogate checks across all 3 parsers, and BrushLab CPU suites.<br>• **Installer Suite (`28/28`)**: atomic upgrade & retired-filter rollback, post-commit error distinction, poll-gap early exit & `1/6/9.9/10/12s` boundaries, lost/expired monitor recovery (`--resume-monitor` / `--confirm-keep` / `--restore-trial`), same-dir EXE isolation & UTF-8 `--check --json` (`hostSha256`), sharing-violation retry, multi-PID order independence, `latest.json` O(1) probe (`500` noise files) & PID-targeted probe (`200` noise files), `32 MiB` end-to-end host hashing (`<= 2` reads across `Inspect` + `InstallFiles` + `Apply`; backup verification bytes tracked separately), `125`-char path budget, structured privacy redaction, canonical legal digest verification, programmatic vector app icon (0 external `.ico` files), S08 token integrity & cross-account runtime-dir guard, update-feed allowlist + loopback SHA-256 download/tamper verification, and WinForms `100%–250%` multi-DPI layout checks. |
 | **2. Local Hardware GPU & Standalone Benchmarks** | `python -O build_all.py` (with local D3D11 GPU) + standalone stress tests | • **Filter & BrushLab D3D11 GPU Suites**: HLSL compute passes, unified CPU+undo memory budget enforcement, generation-guarded async cancellation, VRAM dirty-tile eviction, and device-fault recovery.<br>• **Standalone Large-Scale Probes (not part of fast CI)**: `128–256 MiB` host hashing and `10,000`-file runtime receipt directory scans.<br>• Performance depends strongly on GPU model, canvas size, brush stamp size, and driver version — **no universal frame-rate guarantee is claimed**. |
 | **3. Manual Real-Host Verification** | Per-target manual check on copied artwork | • Automated tests never launch proprietary host executables. Live host save/close/reopen round-trips, Wintab/TabletPC pen feel, multi-monitor `WM_DPICHANGED`, and live brush P95/P99 latency require manual verification on the target host build.<br>• Project/brush file non-modification (`ColorMix` avoiding `.sut`/`.clip` extensions) is verified by module tests and targeted checks, yet users should always test updates on copied project files first. |
 
@@ -162,7 +165,7 @@ Outputs are written exclusively under `out/` (git-ignored) and summarized in `ou
 
 ### Release Hosting & Automated Tag Publishing
 
-Pushing an annotated or lightweight `v<version>` tag (matching [`VERSION`](VERSION), e.g., `v26w52a`) triggers `.github/workflows/build.yml` to run the full clean build and pre-package gates, verify `SHA256SUMS.txt` + `latest.json`, publish the GitHub Release (attaching `Setup.exe`, `latest.json`, `SHA256SUMS.txt`, `manifest.json`, and legal files), and optionally publish the static `latest.json` mirror to GitHub Pages. Both the installer and the in-host `清漆层 -> 检查更新` menu check `releases/latest/download/latest.json` first and fall back to GitHub Pages with zero GitHub API rate limits.
+Pushing an annotated or lightweight `v<version>` tag (matching [`VERSION`](VERSION), e.g., `v26w52a`) triggers `.github/workflows/build.yml` to run the full clean build and pre-package gates, verify `SHA256SUMS.txt` + `latest.json`, publish the GitHub Release (attaching `Setup.exe`, `latest.json`, `SHA256SUMS.txt`, `manifest.json`, and legal files), and optionally publish the static `latest.json` mirror to GitHub Pages. Both the installer and the in-host `CSP Tool PLUS → Check for Updates...` menu check `releases/latest/download/latest.json` first and fall back to GitHub Pages with zero GitHub API rate limits.
 
 ### Optional Environment Variables
 

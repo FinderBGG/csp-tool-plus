@@ -27,6 +27,7 @@
 #include "ColorPreviewDebounce.h"
 #include "NativeFilterPassModule.h"
 #include "TonalSmoothModule.h"
+#include "UiLanguage.h"
 #pragma comment(lib,"user32.lib")
 extern "C" BOOL WINAPI CspVirtualProtect(LPVOID,SIZE_T,DWORD,PDWORD);
 static wchar_t idleLog[32768];
@@ -124,6 +125,7 @@ bool InitializeIdleGateWithReport(HMODULE self, CspPlusInternal::CompanionInitRe
     std::wstring fallbackIni=ResolveFallbackIniPath();
     if(!fallbackIni.empty())iniPath=std::move(fallbackIni);
     const wchar_t* ini=iniPath.c_str();
+    CspPlus::UiLanguage::LoadFromIni(ini);
     verboseDiagnostics=GetPrivateProfileIntW(L"Diagnostics",L"Verbose",0,ini)!=0;
     const bool idleEnabled=GetPrivateProfileIntW(L"WorkTime",L"Enabled",0,ini)!=0;
 
@@ -156,6 +158,7 @@ bool InitializeIdleGateWithReport(HMODULE self, CspPlusInternal::CompanionInitRe
     const HostProfileV2* profile=sess.Profile();
     const bool hasValidProfile=(profile!=nullptr&&sess.IsStageBValid());
     const bool isUdmHost=CspHost::IsUdm405()||(profile&&(profile->host.family==HostFamily::UdmPro||profile->host.family==HostFamily::UdmEx));
+    CspPlus::UiLanguage::SetHostIsUdm(isUdmHost);
     if(isUdmHost){
         InitializeUdmSmoothFilterZhRedirect(base);
     }

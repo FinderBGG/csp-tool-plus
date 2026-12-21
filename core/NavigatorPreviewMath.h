@@ -57,17 +57,21 @@ constexpr int64_t LiveRefreshIntervalUs(LiveRefreshFps mode) noexcept {
     }
 }
 
-constexpr const wchar_t* LiveRefreshMenuLabel(LiveRefreshFps mode) noexcept {
+constexpr const wchar_t* LiveRefreshMenuLabelForLang(LiveRefreshFps mode, bool english) noexcept {
     switch (mode) {
-    case LiveRefreshFps::Off:      return L"无";
+    case LiveRefreshFps::Off:      return english ? L"Off" : L"无";
     case LiveRefreshFps::Fps15:    return L"15 FPS";
     case LiveRefreshFps::Fps30:    return L"30 FPS";
     case LiveRefreshFps::Fps60:    return L"60 FPS";
     case LiveRefreshFps::Fps90:    return L"90 FPS";
     case LiveRefreshFps::Fps120:   return L"120 FPS";
-    case LiveRefreshFps::Realtime: return L"实时";
-    default:                       return L"无";
+    case LiveRefreshFps::Realtime: return english ? L"Realtime" : L"实时";
+    default:                       return english ? L"Off" : L"无";
     }
+}
+
+constexpr const wchar_t* LiveRefreshMenuLabel(LiveRefreshFps mode) noexcept {
+    return LiveRefreshMenuLabelForLang(mode, false);
 }
 
 inline constexpr LiveRefreshFps kDefaultLiveRefreshFps = LiveRefreshFps::Fps15;

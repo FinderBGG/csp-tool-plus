@@ -1,5 +1,5 @@
 /*
- * UpdateChecker.cpp — Manual Update Check (Dynamic WinHTTP) & Host-Themed Win32 Dialog
+ * UpdateChecker.cpp — Manual Update Check (Dynamic WinHTTP) & Launcher-Style Rounded Dialog
  */
 
 #include "UpdateChecker.h"
@@ -7,15 +7,19 @@
 #include "CspPlusCoreApi.h"
 #include "CspPlusVersion.h"
 #include "HostProfileV2Loader.h"
+#include "UiLanguage.h"
 
+#include <d2d1.h>
 #include <dwmapi.h>
 #include <shellapi.h>
 #include <uxtheme.h>
+#include <windowsx.h>
 #include <winhttp.h>
 
 #include <algorithm>
 #include <atomic>
 #include <cctype>
+#include <cmath>
 #include <cstdio>
 #include <cstring>
 #include <cwctype>
@@ -23,16 +27,16 @@
 #include <string>
 #include <vector>
 
+#pragma comment(lib, "d2d1.lib")
+
 namespace UpdateChecker {
 namespace {
 
 constexpr UINT kWmUpdateCheckComplete = WM_APP + 0x41u;
-constexpr int kCtrlStatus = 1001;
-constexpr int kCtrlMeta = 1002;
+constexpr UINT_PTR kAnimTimerId = 0x55A1u;
+constexpr UINT kAnimTimerMs = 30u;
 constexpr int kCtrlNotes = 1003;
-constexpr int kCtrlOpenBtn = 1004;
-constexpr int kCtrlCloseBtn = 1005;
-constexpr wchar_t kDialogClassName[] = L"CSPToolPLUS.UpdateCheckDialog.1";
+constexpr wchar_t kDialogClassName[] = L"CSPToolPLUS.UpdateCheckDialog.2";
 
 // WinHTTP optional constants for older SDK compatibility
 #ifndef WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY
@@ -46,6 +50,12 @@ constexpr wchar_t kDialogClassName[] = L"CSPToolPLUS.UpdateCheckDialog.1";
 #endif
 #ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
 #define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+#ifndef DWMWA_WINDOW_CORNER_PREFERENCE
+#define DWMWA_WINDOW_CORNER_PREFERENCE 33
+#endif
+#ifndef DWMWCP_ROUND
+#define DWMWCP_ROUND 2
 #endif
 
 std::atomic<bool> gDialogOpen{false};
@@ -509,8 +519,7 @@ bool FetchUrlWithWinHttp(const std::wstring& startUrl, std::string& outBody, std
 }
 
 bool IsChineseUi() noexcept {
-    const LANGID lang = CspPlus::CspPlusHost::GetHostLanguage();
-    return PRIMARYLANGID(lang) == LANG_CHINESE;
+    return !CspPlus::UiLanguage::IsEnglish();
 }
 
 int ScalePx(int px, UINT dpi) noexcept {
@@ -534,33 +543,191 @@ UINT QueryWindowDpi(HWND hwnd) noexcept {
     return static_cast<UINT>(dpi > 0 ? dpi : 96);
 }
 
+D2D1_COLOR_F ToD2DColor(COLORREF c, float a = 1.0f) noexcept {
+    return D2D1::ColorF(
+        static_cast<float>(GetRValue(c)) / 255.0f,
+        static_cast<float>(GetGValue(c)) / 255.0f,
+        static_cast<float>(GetBValue(c)) / 255.0f,
+        a);
+}
+
+D2D1_RECT_F ToD2DRect(const RECT& r) noexcept {
+    return D2D1::RectF(
+        static_cast<float>(r.left),
+        static_cast<float>(r.top),
+        static_cast<float>(r.right),
+        static_cast<float>(r.bottom));
+}
+
+enum class HitButton : int {
+    None = 0,
+    CloseX = 1,
+    Retry = 2,
+    Open = 3,
+    CloseAction = 4,
+};
+
+enum class BadgeKind : int {
+    Checking = 0,
+    UpdateAvailable = 1,
+    UpToDate = 2,
+    LocalNewer = 3,
+    Failed = 4,
+};
+
 struct UpdateDialogState {
     HWND hwnd = nullptr;
     HWND owner = nullptr;
-    HWND statusLabel = nullptr;
-    HWND metaLabel = nullptr;
     HWND notesEdit = nullptr;
-    HWND openBtn = nullptr;
-    HWND closeBtn = nullptr;
-    HFONT titleFont = nullptr;
+    HFONT headerFont = nullptr;
+    HFONT headlineFont = nullptr;
     HFONT bodyFont = nullptr;
-    HBRUSH bgBrush = nullptr;
-    HBRUSH editBrush = nullptr;
-    CspPlus::NativeThemeColors theme{};
+    HFONT smallFont = nullptr;
+    HFONT badgeFont = nullptr;
+    HFONT buttonFont = nullptr;
+    HBRUSH notesBrush = nullptr;
+    ID2D1Factory* d2dFactory = nullptr;
+    ID2D1DCRenderTarget* d2dRt = nullptr;
+
+    LauncherPalette pal{};
+    DialogLayout layout{};
+    UINT dpi = 96u;
     bool zh = true;
-    bool finished = false;
+    bool checking = true;
+    bool showOpenBtn = false;
+    bool showRetryBtn = false;
     bool doneModal = false;
+    bool mouseTracked = false;
+    uint64_t checkSerial = 0;
+    float animPhase = 0.0f;
+
+    BadgeKind badgeKind = BadgeKind::Checking;
+    HitButton hoverBtn = HitButton::None;
+    HitButton pressedBtn = HitButton::None;
+
+    std::wstring windowTitle;
+    std::wstring badgeText;
+    std::wstring headlineText;
+    std::wstring metaText;
+    std::wstring notesHeaderText;
+    std::wstring openBtnText;
+    std::wstring retryBtnText;
+    std::wstring closeBtnText;
     std::wstring targetUrl;
+
     std::shared_ptr<CancelContext> cancelCtx;
     HANDLE workerThread = nullptr;
 };
 
 struct WorkerJob {
     HWND dialogHwnd = nullptr;
+    uint64_t serial = 0;
     std::string currentVersion;
     std::string currentHostSha256;
     std::shared_ptr<CancelContext> cancelCtx;
 };
+
+void ReleaseD2DResources(UpdateDialogState* st) noexcept {
+    if (!st) return;
+    if (st->d2dRt) {
+        st->d2dRt->Release();
+        st->d2dRt = nullptr;
+    }
+    if (st->d2dFactory) {
+        st->d2dFactory->Release();
+        st->d2dFactory = nullptr;
+    }
+}
+
+void EnsureD2DResources(UpdateDialogState* st) noexcept {
+    if (!st || st->d2dRt) return;
+    if (!st->d2dFactory) {
+        if (FAILED(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, &st->d2dFactory))) {
+            st->d2dFactory = nullptr;
+            return;
+        }
+    }
+    D2D1_RENDER_TARGET_PROPERTIES props = D2D1::RenderTargetProperties(
+        D2D1_RENDER_TARGET_TYPE_DEFAULT,
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_IGNORE),
+        96.0f, 96.0f,
+        D2D1_RENDER_TARGET_USAGE_NONE,
+        D2D1_FEATURE_LEVEL_DEFAULT);
+    if (FAILED(st->d2dFactory->CreateDCRenderTarget(&props, &st->d2dRt))) {
+        st->d2dRt = nullptr;
+    }
+}
+
+void DestroyDialogFonts(UpdateDialogState* st) noexcept {
+    if (!st) return;
+    auto del = [](HFONT& f) {
+        if (f) {
+            DeleteObject(f);
+            f = nullptr;
+        }
+    };
+    del(st->headerFont);
+    del(st->headlineFont);
+    del(st->bodyFont);
+    del(st->smallFont);
+    del(st->badgeFont);
+    del(st->buttonFont);
+}
+
+void RebuildDialogFonts(UpdateDialogState* st, UINT dpi) noexcept {
+    if (!st) return;
+    DestroyDialogFonts(st);
+    const wchar_t* face = st->zh ? L"Microsoft YaHei UI" : L"Segoe UI";
+    auto mk = [&](int px96, int weight) -> HFONT {
+        return CreateFontW(
+            -ScalePx(px96, dpi), 0, 0, 0, weight, FALSE, FALSE, FALSE,
+            DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
+            CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, face);
+    };
+    st->headerFont = mk(14, FW_SEMIBOLD);
+    st->headlineFont = mk(17, FW_SEMIBOLD);
+    st->bodyFont = mk(13, FW_NORMAL);
+    st->smallFont = mk(12, FW_NORMAL);
+    st->badgeFont = mk(11, FW_SEMIBOLD);
+    st->buttonFont = mk(13, FW_SEMIBOLD);
+    if (st->notesEdit && IsWindow(st->notesEdit)) {
+        SendMessageW(st->notesEdit, WM_SETFONT, reinterpret_cast<WPARAM>(st->bodyFont), TRUE);
+    }
+}
+
+void ApplyRoundedWindowRegion(HWND hwnd, const DialogLayout& lay) noexcept {
+    if (!hwnd || lay.winW <= 0 || lay.winH <= 0) return;
+    const int d = lay.cornerRadius * 2;
+    HRGN rgn = CreateRoundRectRgn(0, 0, lay.winW + 1, lay.winH + 1, d, d);
+    if (rgn) {
+        if (!SetWindowRgn(hwnd, rgn, TRUE)) {
+            DeleteObject(rgn);
+        }
+    }
+}
+
+void SyncChildControlsLayout(UpdateDialogState* st) noexcept {
+    if (!st || !st->hwnd) return;
+    st->layout = ComputeDialogLayout(st->dpi, st->showOpenBtn, st->showRetryBtn, st->checking);
+    if (st->notesEdit && IsWindow(st->notesEdit)) {
+        const RECT& nr = st->layout.notesEditRc;
+        SetWindowPos(
+            st->notesEdit, nullptr,
+            nr.left, nr.top,
+            (std::max)(1, static_cast<int>(nr.right - nr.left)),
+            (std::max)(1, static_cast<int>(nr.bottom - nr.top)),
+            SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
+HitButton HitTestLauncherButton(const UpdateDialogState* st, POINT pt) noexcept {
+    if (!st) return HitButton::None;
+    if (PtInRect(&st->layout.closeBtnRc, pt)) return HitButton::CloseX;
+    if (st->showRetryBtn && PtInRect(&st->layout.retryBtnRc, pt)) return HitButton::Retry;
+    if (st->showOpenBtn && PtInRect(&st->layout.openBtnRc, pt)) return HitButton::Open;
+    if (PtInRect(&st->layout.closeActionBtnRc, pt)) return HitButton::CloseAction;
+    return HitButton::None;
+}
 
 DWORD WINAPI UpdateWorkerProc(LPVOID lpParam) {
     std::unique_ptr<WorkerJob> job(static_cast<WorkerJob*>(lpParam));
@@ -580,7 +747,7 @@ DWORD WINAPI UpdateWorkerProc(LPVOID lpParam) {
     }
 
     if (job->dialogHwnd && IsWindow(job->dialogHwnd)) {
-        if (!PostMessageW(job->dialogHwnd, kWmUpdateCheckComplete, 0, reinterpret_cast<LPARAM>(result))) {
+        if (!PostMessageW(job->dialogHwnd, kWmUpdateCheckComplete, static_cast<WPARAM>(job->serial), reinterpret_cast<LPARAM>(result))) {
             delete result;
         }
     } else {
@@ -589,92 +756,548 @@ DWORD WINAPI UpdateWorkerProc(LPVOID lpParam) {
     return 0;
 }
 
+void JoinPreviousWorker(UpdateDialogState* st) noexcept {
+    if (!st) return;
+    if (st->cancelCtx) st->cancelCtx->Cancel();
+    if (st->workerThread) {
+        WaitForSingleObject(st->workerThread, 3000);
+        CloseHandle(st->workerThread);
+        st->workerThread = nullptr;
+    }
+}
+
+void ApplyCheckResultToDialog(UpdateDialogState* st, const CheckResult& res);
+
+void StartUpdateCheckWorker(UpdateDialogState* st) {
+    if (!st || !st->hwnd) return;
+    JoinPreviousWorker(st);
+
+    ++st->checkSerial;
+    st->checking = true;
+    st->showOpenBtn = false;
+    st->showRetryBtn = false;
+    st->badgeKind = BadgeKind::Checking;
+    st->animPhase = 0.0f;
+    st->targetUrl.clear();
+
+    st->windowTitle = st->zh ? L"CSP Tool PLUS · 检查更新" : L"CSP Tool PLUS · Check for Updates";
+    st->badgeText = st->zh ? L"正在检查" : L"Checking";
+    st->headlineText = st->zh ? L"正在连接更新源…" : L"Checking for updates…";
+    st->metaText = st->zh
+        ? (L"当前版本：" CSPPLUS_PRODUCT_VERSION_W)
+        : (L"Current version: " CSPPLUS_PRODUCT_VERSION_W);
+    st->notesHeaderText = st->zh ? L"检查状态" : L"Status";
+    st->retryBtnText = st->zh ? L"重新检查" : L"Check Again";
+    st->closeBtnText = st->zh ? L"取消" : L"Cancel";
+
+    const std::wstring initNotes = st->zh
+        ? L"正在通过 HTTPS 获取最新发布清单（仅手动触发、不上传任何设备或作品信息）…"
+        : L"Fetching latest release manifest over HTTPS (manual check only; zero telemetry)…";
+    if (st->notesEdit && IsWindow(st->notesEdit)) {
+        SetWindowTextW(st->notesEdit, initNotes.c_str());
+    }
+    SyncChildControlsLayout(st);
+    SetTimer(st->hwnd, kAnimTimerId, kAnimTimerMs, nullptr);
+    InvalidateRect(st->hwnd, nullptr, FALSE);
+
+    st->cancelCtx = std::make_shared<CancelContext>();
+    auto* job = new WorkerJob();
+    job->dialogHwnd = st->hwnd;
+    job->serial = st->checkSerial;
+    job->currentVersion = CSPPLUS_PRODUCT_VERSION_A;
+    if (const auto* prof = CspPlus::CspPlusAddresses::Profile()) {
+        job->currentHostSha256 = prof->host.sha256;
+    }
+    job->cancelCtx = st->cancelCtx;
+
+    st->workerThread = CreateThread(nullptr, 0, &UpdateWorkerProc, job, 0, nullptr);
+    if (!st->workerThread) {
+        delete job;
+        CheckResult errRes{};
+        errRes.status = CheckStatus::Failed;
+        errRes.currentVersion = CSPPLUS_PRODUCT_VERSION_A;
+        errRes.errorDetail = L"Failed to start worker thread";
+        ApplyCheckResultToDialog(st, errRes);
+    }
+}
+
 void ApplyCheckResultToDialog(UpdateDialogState* st, const CheckResult& res) {
     if (!st || !st->hwnd) return;
-    st->finished = true;
+    st->checking = false;
+    KillTimer(st->hwnd, kAnimTimerId);
 
     const std::wstring curVerW = Utf8ToWide(res.currentVersion);
     const std::wstring latVerW = Utf8ToWide(res.latestVersion);
-    const std::wstring pubW = Utf8ToWide(res.publishedAt);
+    std::wstring pubShort = Utf8ToWide(res.publishedAt);
+    if (pubShort.size() > 10u) pubShort.resize(10u);
 
-    std::wstring statusText;
-    std::wstring metaText;
+    std::wstring hostSupportNote;
+    if (res.currentHostKnown && (res.status == CheckStatus::UpdateAvailable || res.status == CheckStatus::UpToDate)) {
+        hostSupportNote = res.currentHostSupportedInLatest
+            ? (st->zh ? L" · 当前宿主已支持" : L" · Host supported")
+            : (st->zh ? L" · 当前宿主暂未列入" : L" · Host not listed");
+    }
+
     std::wstring notesText;
-    std::wstring openText;
-    bool showOpen = false;
     st->targetUrl.clear();
+    st->showOpenBtn = true;
+    st->showRetryBtn = true;
+    st->retryBtnText = st->zh ? L"重新检查" : L"Check Again";
+    st->closeBtnText = st->zh ? L"关闭" : L"Close";
 
     if (res.status == CheckStatus::UpdateAvailable) {
-        statusText = st->zh
-            ? (L"发现新版本：" + latVerW)
-            : (L"Update available: " + latVerW);
-        metaText = st->zh
-            ? (L"当前版本：" + curVerW + L"  ·  发布时间：" + pubW)
-            : (L"Current: " + curVerW + L"  ·  Published: " + pubW);
+        st->badgeKind = BadgeKind::UpdateAvailable;
+        st->badgeText = st->zh ? L"发现新版本" : L"Update Ready";
+        st->headlineText = st->zh
+            ? (L"新版本 " + latVerW + L" 可供下载")
+            : (L"Version " + latVerW + L" is available");
+        st->metaText = st->zh
+            ? (L"当前 " + curVerW + L" → 最新 " + latVerW + (pubShort.empty() ? L"" : L" · " + pubShort) + hostSupportNote)
+            : (L"Current " + curVerW + L" → Latest " + latVerW + (pubShort.empty() ? L"" : L" · " + pubShort) + hostSupportNote);
+        st->notesHeaderText = st->zh ? L"更新说明" : L"Release Notes";
         notesText = st->zh ? res.notesZh : res.notesEn;
-        if (notesText.empty()) {
-            notesText = st->zh ? res.notesEn : res.notesZh;
-        }
+        if (notesText.empty()) notesText = st->zh ? res.notesEn : res.notesZh;
         notesText += st->zh
             ? L"\r\n\r\n提示：下载新版本安装器并升级前，请先保存作品并退出主程序。"
             : L"\r\n\r\nTip: Save your work and close the host application before running the updated installer.";
-        openText = st->zh ? L"前往发布页下载" : L"Open Release Page";
+        st->openBtnText = st->zh ? L"前往发布页下载" : L"Open Release Page";
         st->targetUrl = IsAllowedReleasePageUrl(res.releasePageUrl) ? res.releasePageUrl : CSPPLUS_RELEASES_URL_W;
-        showOpen = true;
     } else if (res.status == CheckStatus::UpToDate) {
-        statusText = st->zh
+        st->badgeKind = BadgeKind::UpToDate;
+        st->badgeText = st->zh ? L"已是最新" : L"Up to Date";
+        st->headlineText = st->zh
             ? (L"当前已是最新版本（" + curVerW + L"）")
             : (L"You are up to date (" + curVerW + L")");
-        metaText = st->zh
-            ? (L"线上最新版本：" + latVerW + L"  ·  发布时间：" + pubW)
-            : (L"Latest release: " + latVerW + L"  ·  Published: " + pubW);
+        st->metaText = st->zh
+            ? (L"最新正式版 " + latVerW + (pubShort.empty() ? L"" : L" · 发布于 " + pubShort) + hostSupportNote)
+            : (L"Latest release " + latVerW + (pubShort.empty() ? L"" : L" · Published " + pubShort) + hostSupportNote);
+        st->notesHeaderText = st->zh ? L"版本说明" : L"Release Notes";
         notesText = st->zh ? res.notesZh : res.notesEn;
-        if (notesText.empty()) {
-            notesText = st->zh ? L"无需更新。" : L"No update needed.";
-        }
-        openText = st->zh ? L"查看发布页" : L"View Release Page";
+        if (notesText.empty()) notesText = st->zh ? res.notesEn : res.notesZh;
+        if (notesText.empty()) notesText = st->zh ? L"当前版本与线上最新发布一致，无需更新。" : L"Your installation matches the latest public release.";
+        st->openBtnText = st->zh ? L"查看发布页" : L"View Release Page";
         st->targetUrl = IsAllowedReleasePageUrl(res.releasePageUrl) ? res.releasePageUrl : CSPPLUS_RELEASES_URL_W;
-        showOpen = true;
     } else if (res.status == CheckStatus::LocalNewer) {
-        statusText = st->zh
-            ? (L"当前版本高于线上最新正式版（" + curVerW + L"）")
-            : (L"Current build is newer than latest release (" + curVerW + L")");
-        metaText = st->zh
+        st->badgeKind = BadgeKind::LocalNewer;
+        st->badgeText = st->zh ? L"预览构建" : L"Preview Build";
+        st->headlineText = st->zh
+            ? (L"本地版本高于最新正式版（" + curVerW + L"）")
+            : (L"Local build is newer (" + curVerW + L")");
+        st->metaText = st->zh
             ? (L"线上最新正式版：" + latVerW)
             : (L"Latest public release: " + latVerW);
+        st->notesHeaderText = st->zh ? L"状态说明" : L"Details";
         notesText = st->zh
-            ? L"您正在运行较新的本地或预览构建，无需降级安装。"
-            : L"You are running a newer local or preview build.";
-        openText = st->zh ? L"打开发布页" : L"Open Releases";
+            ? L"您正在运行较新的本地或开发预览构建，无需降级安装。"
+            : L"You are running a newer local or preview build. No downgrade is needed.";
+        st->openBtnText = st->zh ? L"打开发布页" : L"Open Releases";
         st->targetUrl = CSPPLUS_RELEASES_URL_W;
-        showOpen = true;
     } else {
-        statusText = st->zh ? L"无法连接到更新服务器" : L"Unable to check for updates";
-        metaText = st->zh
+        st->badgeKind = BadgeKind::Failed;
+        st->badgeText = st->zh ? L"检查失败" : L"Check Failed";
+        st->headlineText = st->zh ? L"无法连接到更新服务器" : L"Unable to reach update server";
+        st->metaText = st->zh
             ? (L"当前版本：" + curVerW)
             : (L"Current version: " + curVerW);
+        st->notesHeaderText = st->zh ? L"故障信息" : L"Error Details";
         notesText = st->zh
-            ? (L"检查更新未完成（" + res.errorDetail + L"）。\r\n\r\n您仍可点击下方按钮在浏览器中手动打开发布页查看最新版本。")
-            : (L"Update check did not complete (" + res.errorDetail + L").\r\n\r\nYou can still open the official Releases page in your browser.");
-        openText = st->zh ? L"手动打开发布页" : L"Open Releases Page";
+            ? (L"检查更新未完成（" + res.errorDetail + L"）。\r\n\r\n您可点击左下角“重新检查”，或点击右下角按钮在浏览器中打开发布页。")
+            : (L"Update check did not complete (" + res.errorDetail + L").\r\n\r\nClick \"Check Again\" to retry, or open the official Releases page in your browser.");
+        st->openBtnText = st->zh ? L"手动打开发布页" : L"Open Releases Page";
         st->targetUrl = CSPPLUS_RELEASES_URL_W;
-        showOpen = true;
     }
 
-    SetWindowTextW(st->statusLabel, statusText.c_str());
-    SetWindowTextW(st->metaLabel, metaText.c_str());
-    const std::wstring normNotes = NormalizeCrLf(notesText);
-    SetWindowTextW(st->notesEdit, normNotes.c_str());
-    SetWindowTextW(st->closeBtn, st->zh ? L"关闭" : L"Close");
-    if (showOpen) {
-        SetWindowTextW(st->openBtn, openText.c_str());
-        EnableWindow(st->openBtn, TRUE);
-        ShowWindow(st->openBtn, SW_SHOW);
-    } else {
-        EnableWindow(st->openBtn, FALSE);
-        ShowWindow(st->openBtn, SW_HIDE);
+    if (st->notesEdit && IsWindow(st->notesEdit)) {
+        const std::wstring normNotes = NormalizeCrLf(notesText);
+        SetWindowTextW(st->notesEdit, normNotes.c_str());
     }
-    InvalidateRect(st->hwnd, nullptr, TRUE);
+    SyncChildControlsLayout(st);
+    InvalidateRect(st->hwnd, nullptr, FALSE);
+}
+
+// Draw the programmatic C+ squircle emblem matching installer/SetupProgrammaticIcon.cs
+void DrawProgrammaticCPlusBadgeD2D(ID2D1DCRenderTarget* rt, ID2D1Factory* factory, const RECT& rc) noexcept {
+    if (!rt || !factory) return;
+    const float x = static_cast<float>(rc.left);
+    const float y = static_cast<float>(rc.top);
+    const float side = static_cast<float>((std::min)(rc.right - rc.left, rc.bottom - rc.top));
+    if (side < 8.0f) return;
+
+    const float rad = side * 0.24f;
+    const D2D1_ROUNDED_RECT sq = D2D1::RoundedRect(D2D1::RectF(x, y, x + side, y + side), rad, rad);
+
+    // Subtle dark gradient squircle (#2E343E -> #1C2027)
+    D2D1_GRADIENT_STOP stops[2] = {
+        { 0.0f, D2D1::ColorF(46.0f / 255.0f, 52.0f / 255.0f, 62.0f / 255.0f, 1.0f) },
+        { 1.0f, D2D1::ColorF(28.0f / 255.0f, 32.0f / 255.0f, 39.0f / 255.0f, 1.0f) },
+    };
+    ID2D1GradientStopCollection* stopCol = nullptr;
+    ID2D1LinearGradientBrush* bgGrad = nullptr;
+    if (SUCCEEDED(rt->CreateGradientStopCollection(stops, 2, &stopCol))) {
+        rt->CreateLinearGradientBrush(
+            D2D1::LinearGradientBrushProperties(D2D1::Point2F(x, y), D2D1::Point2F(x + side, y + side)),
+            stopCol,
+            &bgGrad);
+        stopCol->Release();
+    }
+    if (bgGrad) {
+        rt->FillRoundedRectangle(sq, bgGrad);
+        bgGrad->Release();
+    }
+
+    ID2D1SolidColorBrush* borderBr = nullptr;
+    if (SUCCEEDED(rt->CreateSolidColorBrush(D2D1::ColorF(145.0f / 255.0f, 220.0f / 255.0f, 1.0f, 0.35f), &borderBr))) {
+        rt->DrawRoundedRectangle(sq, borderBr, (std::max)(1.0f, side * 0.04f));
+        borderBr->Release();
+    }
+
+    ID2D1StrokeStyle* roundCap = nullptr;
+    D2D1_STROKE_STYLE_PROPERTIES capProps = D2D1::StrokeStyleProperties(
+        D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_CAP_STYLE_ROUND, D2D1_LINE_JOIN_ROUND);
+    factory->CreateStrokeStyle(capProps, nullptr, 0, &roundCap);
+
+    // Blue open C arc (42 deg .. 318 deg, clockwise from +X)
+    const float cCx = x + side * 0.44f;
+    const float cCy = y + side * 0.50f;
+    const float cR = side * 0.25f;
+    constexpr float kDegToRad = 3.14159265f / 180.0f;
+    const D2D1_POINT_2F startPt = D2D1::Point2F(
+        cCx + cR * std::cos(42.0f * kDegToRad),
+        cCy + cR * std::sin(42.0f * kDegToRad));
+    const D2D1_POINT_2F endPt = D2D1::Point2F(
+        cCx + cR * std::cos(318.0f * kDegToRad),
+        cCy + cR * std::sin(318.0f * kDegToRad));
+
+    ID2D1PathGeometry* arcGeo = nullptr;
+    if (SUCCEEDED(factory->CreatePathGeometry(&arcGeo))) {
+        ID2D1GeometrySink* sink = nullptr;
+        if (SUCCEEDED(arcGeo->Open(&sink))) {
+            sink->BeginFigure(startPt, D2D1_FIGURE_BEGIN_HOLLOW);
+            sink->AddArc(D2D1::ArcSegment(
+                endPt, D2D1::SizeF(cR, cR), 0.0f,
+                D2D1_SWEEP_DIRECTION_CLOCKWISE, D2D1_ARC_SIZE_LARGE));
+            sink->EndFigure(D2D1_FIGURE_END_OPEN);
+            sink->Close();
+            sink->Release();
+        }
+        ID2D1SolidColorBrush* blueBr = nullptr;
+        if (SUCCEEDED(rt->CreateSolidColorBrush(D2D1::ColorF(46.0f / 255.0f, 154.0f / 255.0f, 1.0f, 1.0f), &blueBr))) {
+            rt->DrawGeometry(arcGeo, blueBr, (std::max)(2.0f, side * 0.125f), roundCap);
+            blueBr->Release();
+        }
+        arcGeo->Release();
+    }
+
+    // Crisp white '+' on right
+    const float pCx = x + side * 0.66f;
+    const float pCy = y + side * 0.50f;
+    const float arm = side * 0.13f;
+    const float pW = (std::max)(1.6f, side * 0.095f);
+    ID2D1SolidColorBrush* whiteBr = nullptr;
+    if (SUCCEEDED(rt->CreateSolidColorBrush(D2D1::ColorF(1.0f, 1.0f, 1.0f, 1.0f), &whiteBr))) {
+        rt->DrawLine(D2D1::Point2F(pCx - arm, pCy), D2D1::Point2F(pCx + arm, pCy), whiteBr, pW, roundCap);
+        rt->DrawLine(D2D1::Point2F(pCx, pCy - arm), D2D1::Point2F(pCx, pCy + arm), whiteBr, pW, roundCap);
+        whiteBr->Release();
+    }
+
+    if (roundCap) roundCap->Release();
+}
+
+void PaintLauncherDialog(HWND hwnd, HDC hdc, UpdateDialogState* st) {
+    if (!hwnd || !hdc || !st) return;
+    RECT clientRc{};
+    GetClientRect(hwnd, &clientRc);
+    const int w = clientRc.right - clientRc.left;
+    const int h = clientRc.bottom - clientRc.top;
+    if (w <= 0 || h <= 0) return;
+
+    HDC memDC = CreateCompatibleDC(hdc);
+    BITMAPINFO bmi{};
+    bmi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bmi.bmiHeader.biWidth = w;
+    bmi.bmiHeader.biHeight = -h;
+    bmi.bmiHeader.biPlanes = 1;
+    bmi.bmiHeader.biBitCount = 32;
+    bmi.bmiHeader.biCompression = BI_RGB;
+    void* bits = nullptr;
+    HBITMAP bmp = memDC ? CreateDIBSection(memDC, &bmi, DIB_RGB_COLORS, &bits, nullptr, 0) : nullptr;
+    HDC target = (memDC && bmp) ? memDC : hdc;
+    HGDIOBJ oldBmp = (memDC && bmp) ? SelectObject(memDC, bmp) : nullptr;
+
+    const LauncherPalette& pal = st->pal;
+    const DialogLayout& lay = st->layout;
+
+    // Resolve status badge colors
+    COLORREF badgeFg = pal.accent;
+    COLORREF badgeBg = pal.infoBg;
+    switch (st->badgeKind) {
+    case BadgeKind::UpdateAvailable: badgeFg = pal.accent;  badgeBg = pal.infoBg;    break;
+    case BadgeKind::UpToDate:        badgeFg = pal.success; badgeBg = pal.successBg; break;
+    case BadgeKind::LocalNewer:      badgeFg = pal.warn;    badgeBg = pal.warnBg;    break;
+    case BadgeKind::Failed:          badgeFg = pal.danger;  badgeBg = pal.dangerBg;  break;
+    case BadgeKind::Checking:
+    default:                         badgeFg = pal.accent;  badgeBg = pal.infoBg;    break;
+    }
+
+    auto resolveBtnFill = [&](HitButton btn, COLORREF norm, COLORREF hov, COLORREF press) -> COLORREF {
+        if (st->pressedBtn == btn) return press;
+        if (st->hoverBtn == btn) return hov;
+        return norm;
+    };
+
+    // 1. Paint smooth anti-aliased launcher surfaces & vector icons via Direct2D (with GDI fallback)
+    EnsureD2DResources(st);
+    bool drewD2D = false;
+    if (st->d2dRt && SUCCEEDED(st->d2dRt->BindDC(target, &clientRc))) {
+        auto* rt = st->d2dRt;
+        rt->BeginDraw();
+        rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+
+        auto fillRR = [&](const RECT& r, float rad, COLORREF fill, COLORREF stroke, float strokeW) {
+            ID2D1SolidColorBrush* br = nullptr;
+            const D2D1_ROUNDED_RECT rr = D2D1::RoundedRect(
+                D2D1::RectF(r.left + 0.5f, r.top + 0.5f, r.right - 0.5f, r.bottom - 0.5f), rad, rad);
+            if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(fill), &br))) {
+                rt->FillRoundedRectangle(rr, br);
+                br->Release();
+            }
+            if (strokeW > 0.0f && SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(stroke), &br))) {
+                rt->DrawRoundedRectangle(rr, br, strokeW);
+                br->Release();
+            }
+        };
+
+        // Window background
+        rt->Clear(ToD2DColor(pal.windowBg));
+
+        // Top caption surface & subtle bottom divider
+        ID2D1SolidColorBrush* capBr = nullptr;
+        if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(pal.captionBg), &capBr))) {
+            rt->FillRectangle(ToD2DRect(lay.headerRc), capBr);
+            capBr->Release();
+        }
+        ID2D1SolidColorBrush* divBr = nullptr;
+        if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(pal.divider), &divBr))) {
+            const float hy = static_cast<float>(lay.headerRc.bottom) - 0.5f;
+            rt->DrawLine(D2D1::Point2F(0.0f, hy), D2D1::Point2F(static_cast<float>(w), hy), divBr, 1.0f);
+            const float fy = static_cast<float>(lay.footerDividerRc.top) + 0.5f;
+            rt->DrawLine(D2D1::Point2F(0.0f, fy), D2D1::Point2F(static_cast<float>(w), fy), divBr, 1.0f);
+            divBr->Release();
+        }
+
+        // Programmatic C+ emblem
+        DrawProgrammaticCPlusBadgeD2D(rt, st->d2dFactory, lay.iconRc);
+
+        // Circular Close button (hover/press halo + crisp vector X)
+        {
+            const float cx = 0.5f * static_cast<float>(lay.closeBtnRc.left + lay.closeBtnRc.right);
+            const float cy = 0.5f * static_cast<float>(lay.closeBtnRc.top + lay.closeBtnRc.bottom);
+            const float r = 0.5f * static_cast<float>(lay.closeBtnRc.right - lay.closeBtnRc.left);
+            if (st->hoverBtn == HitButton::CloseX || st->pressedBtn == HitButton::CloseX) {
+                const COLORREF halo = (st->pressedBtn == HitButton::CloseX) ? pal.closePress : pal.closeHover;
+                ID2D1SolidColorBrush* hbr = nullptr;
+                if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(halo), &hbr))) {
+                    rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(cx, cy), r, r), hbr);
+                    hbr->Release();
+                }
+            }
+            const float arm = static_cast<float>(ScalePx(5, st->dpi));
+            const COLORREF xCol = (st->hoverBtn == HitButton::CloseX || st->pressedBtn == HitButton::CloseX)
+                ? pal.textPrimary : pal.textMuted;
+            ID2D1SolidColorBrush* xbr = nullptr;
+            if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(xCol), &xbr))) {
+                const float sw = (std::max)(1.4f, static_cast<float>(ScalePx(15, st->dpi)) / 10.0f);
+                rt->DrawLine(D2D1::Point2F(cx - arm, cy - arm), D2D1::Point2F(cx + arm, cy + arm), xbr, sw);
+                rt->DrawLine(D2D1::Point2F(cx + arm, cy - arm), D2D1::Point2F(cx - arm, cy + arm), xbr, sw);
+                xbr->Release();
+            }
+        }
+
+        // Elevated rounded status card
+        fillRR(lay.cardRc, static_cast<float>(ScalePx(12, st->dpi)), pal.cardBg, pal.cardBorder, 1.0f);
+
+        // Status pill badge + colored dot
+        {
+            const float br = 0.5f * static_cast<float>(lay.badgeRc.bottom - lay.badgeRc.top);
+            fillRR(lay.badgeRc, br, badgeBg, badgeFg, 1.0f);
+            const float dotR = (std::max)(2.5f, static_cast<float>(ScalePx(3, st->dpi)));
+            const float dotCx = static_cast<float>(lay.badgeRc.left + ScalePx(12, st->dpi));
+            const float dotCy = 0.5f * static_cast<float>(lay.badgeRc.top + lay.badgeRc.bottom);
+            ID2D1SolidColorBrush* dbr = nullptr;
+            if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(badgeFg), &dbr))) {
+                rt->FillEllipse(D2D1::Ellipse(D2D1::Point2F(dotCx, dotCy), dotR, dotR), dbr);
+                dbr->Release();
+            }
+        }
+
+        // Animated indeterminate pill progress bar while checking
+        if (st->checking && lay.progressRc.bottom > lay.progressRc.top) {
+            const float pRad = 0.5f * static_cast<float>(lay.progressRc.bottom - lay.progressRc.top);
+            fillRR(lay.progressRc, pRad, pal.notesWellBg, pal.cardBorder, 0.0f);
+
+            const float trackL = static_cast<float>(lay.progressRc.left);
+            const float trackR = static_cast<float>(lay.progressRc.right);
+            const float trackW = trackR - trackL;
+            const float segW = trackW * 0.34f;
+            const float pos = trackL - segW + (trackW + segW) * st->animPhase;
+            const float clL = (std::max)(trackL, pos);
+            const float clR = (std::min)(trackR, pos + segW);
+            if (clR > clL + 1.0f) {
+                ID2D1SolidColorBrush* pbr = nullptr;
+                if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(pal.accent), &pbr))) {
+                    rt->FillRoundedRectangle(
+                        D2D1::RoundedRect(
+                            D2D1::RectF(clL, static_cast<float>(lay.progressRc.top), clR, static_cast<float>(lay.progressRc.bottom)),
+                            pRad, pRad),
+                        pbr);
+                    pbr->Release();
+                }
+            }
+        }
+
+        // Recessed rounded release-notes well
+        fillRR(lay.notesFrameRc, static_cast<float>(ScalePx(9, st->dpi)), pal.notesWellBg, pal.cardBorder, 1.0f);
+
+        // Footer buttons: bottom-left chip ("Check Again"), bottom-right primary blue pill & secondary gray pill
+        if (st->showRetryBtn) {
+            const float rRad = 0.5f * static_cast<float>(lay.retryBtnRc.bottom - lay.retryBtnRc.top);
+            const COLORREF rFill = resolveBtnFill(HitButton::Retry, pal.chipBg, pal.chipHover, pal.chipPress);
+            fillRR(lay.retryBtnRc, rRad, rFill, pal.border, 1.0f);
+        }
+        if (st->showOpenBtn) {
+            const float pRad = 0.5f * static_cast<float>(lay.openBtnRc.bottom - lay.openBtnRc.top);
+            const COLORREF pFill = resolveBtnFill(HitButton::Open, pal.accent, pal.accentHover, pal.accentPress);
+            fillRR(lay.openBtnRc, pRad, pFill, pFill, 0.0f);
+        }
+        {
+            const float cRad = 0.5f * static_cast<float>(lay.closeActionBtnRc.bottom - lay.closeActionBtnRc.top);
+            const COLORREF cFill = resolveBtnFill(HitButton::CloseAction, pal.secondaryBg, pal.secondaryHover, pal.secondaryPress);
+            fillRR(lay.closeActionBtnRc, cRad, cFill, pal.border, 0.0f);
+        }
+
+        // Outer subtle rounded window frame stroke
+        ID2D1SolidColorBrush* frameBr = nullptr;
+        if (SUCCEEDED(rt->CreateSolidColorBrush(ToD2DColor(pal.border), &frameBr))) {
+            const float cr = static_cast<float>(lay.cornerRadius);
+            rt->DrawRoundedRectangle(
+                D2D1::RoundedRect(D2D1::RectF(0.5f, 0.5f, w - 0.5f, h - 0.5f), cr, cr),
+                frameBr, 1.0f);
+            frameBr->Release();
+        }
+
+        const HRESULT endHr = rt->EndDraw();
+        if (SUCCEEDED(endHr)) {
+            drewD2D = true;
+        } else if (endHr == D2DERR_RECREATE_TARGET) {
+            ReleaseD2DResources(st);
+        }
+    }
+
+    // Minimal GDI fallback if Direct2D render target failed
+    if (!drewD2D) {
+        HBRUSH winBr = CreateSolidBrush(pal.windowBg);
+        FillRect(target, &clientRc, winBr);
+        DeleteObject(winBr);
+        HBRUSH capBr = CreateSolidBrush(pal.captionBg);
+        FillRect(target, &lay.headerRc, capBr);
+        DeleteObject(capBr);
+        HBRUSH cardBr = CreateSolidBrush(pal.cardBg);
+        FillRect(target, &lay.cardRc, cardBr);
+        DeleteObject(cardBr);
+        HBRUSH wellBr = CreateSolidBrush(pal.notesWellBg);
+        FillRect(target, &lay.notesFrameRc, wellBr);
+        DeleteObject(wellBr);
+        if (st->showOpenBtn) {
+            HBRUSH accBr = CreateSolidBrush(resolveBtnFill(HitButton::Open, pal.accent, pal.accentHover, pal.accentPress));
+            FillRect(target, &lay.openBtnRc, accBr);
+            DeleteObject(accBr);
+        }
+        HBRUSH secBr = CreateSolidBrush(resolveBtnFill(HitButton::CloseAction, pal.secondaryBg, pal.secondaryHover, pal.secondaryPress));
+        FillRect(target, &lay.closeActionBtnRc, secBr);
+        DeleteObject(secBr);
+        if (st->showRetryBtn) {
+            HBRUSH chBr = CreateSolidBrush(resolveBtnFill(HitButton::Retry, pal.chipBg, pal.chipHover, pal.chipPress));
+            FillRect(target, &lay.retryBtnRc, chBr);
+            DeleteObject(chBr);
+        }
+    }
+
+    // 2. Crisp ClearType GDI typography over the Direct2D surfaces
+    SetBkMode(target, TRANSPARENT);
+    HGDIOBJ oldFont = SelectObject(target, st->headerFont);
+
+    // Header title
+    SetTextColor(target, pal.textPrimary);
+    RECT titleRc = lay.titleRc;
+    DrawTextW(target, st->windowTitle.c_str(), -1, &titleRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+    // Status pill label (shifted right of status dot)
+    SelectObject(target, st->badgeFont);
+    SetTextColor(target, badgeFg);
+    RECT badgeTxtRc = lay.badgeRc;
+    badgeTxtRc.left += ScalePx(18, st->dpi);
+    badgeTxtRc.right -= ScalePx(8, st->dpi);
+    DrawTextW(target, st->badgeText.c_str(), -1, &badgeTxtRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+    // Headline
+    SelectObject(target, st->headlineFont);
+    SetTextColor(target, pal.textPrimary);
+    RECT headRc = lay.headlineRc;
+    DrawTextW(target, st->headlineText.c_str(), -1, &headRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+    // Metadata line
+    SelectObject(target, st->smallFont);
+    SetTextColor(target, pal.textMuted);
+    RECT metaRc = lay.metaRc;
+    DrawTextW(target, st->metaText.c_str(), -1, &metaRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_END_ELLIPSIS | DT_NOPREFIX);
+
+    // Notes header
+    SelectObject(target, st->badgeFont);
+    SetTextColor(target, pal.textMuted);
+    RECT nhRc = lay.notesTitleRc;
+    DrawTextW(target, st->notesHeaderText.c_str(), -1, &nhRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+
+    // Footer button labels
+    SelectObject(target, st->buttonFont);
+    if (st->showRetryBtn) {
+        SetTextColor(target, pal.textPrimary);
+        RECT rc = lay.retryBtnRc;
+        DrawTextW(target, st->retryBtnText.c_str(), -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    if (st->showOpenBtn) {
+        SetTextColor(target, RGB(255, 255, 255));
+        RECT rc = lay.openBtnRc;
+        DrawTextW(target, st->openBtnText.c_str(), -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+    {
+        SetTextColor(target, pal.textPrimary);
+        RECT rc = lay.closeActionBtnRc;
+        DrawTextW(target, st->closeBtnText.c_str(), -1, &rc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    }
+
+    SelectObject(target, oldFont);
+
+    if (memDC && bmp) {
+        BitBlt(hdc, 0, 0, w, h, memDC, 0, 0, SRCCOPY);
+        SelectObject(memDC, oldBmp);
+    }
+    if (bmp) DeleteObject(bmp);
+    if (memDC) DeleteDC(memDC);
+}
+
+void ExecuteButtonAction(HWND hwnd, UpdateDialogState* st, HitButton btn) {
+    if (!hwnd || !st) return;
+    if (btn == HitButton::CloseX || btn == HitButton::CloseAction) {
+        if (st->cancelCtx) st->cancelCtx->Cancel();
+        st->doneModal = true;
+        DestroyWindow(hwnd);
+    } else if (btn == HitButton::Retry && st->showRetryBtn && !st->checking) {
+        StartUpdateCheckWorker(st);
+    } else if (btn == HitButton::Open && st->showOpenBtn && !st->targetUrl.empty() && IsAllowedReleasePageUrl(st->targetUrl)) {
+        ShellExecuteW(hwnd, L"open", st->targetUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        st->doneModal = true;
+        DestroyWindow(hwnd);
+    }
 }
 
 LRESULT CALLBACK UpdateDialogWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
@@ -685,47 +1308,149 @@ LRESULT CALLBACK UpdateDialogWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(cs->lpCreateParams));
         return TRUE;
     }
-    case WM_CTLCOLORSTATIC:
-    case WM_CTLCOLORDLG: {
-        if (!st) break;
-        HDC hdc = reinterpret_cast<HDC>(wParam);
-        HWND ctrl = reinterpret_cast<HWND>(lParam);
-        if (ctrl == st->notesEdit) {
-            SetTextColor(hdc, st->theme.textPrimary);
-            SetBkColor(hdc, st->theme.controlBg);
-            return reinterpret_cast<LRESULT>(st->editBrush);
-        }
-        SetTextColor(hdc, (ctrl == st->metaLabel) ? st->theme.textMuted : st->theme.textPrimary);
-        SetBkColor(hdc, st->theme.panelBg);
-        return reinterpret_cast<LRESULT>(st->bgBrush);
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps{};
+        HDC hdc = BeginPaint(hwnd, &ps);
+        PaintLauncherDialog(hwnd, hdc, st);
+        EndPaint(hwnd, &ps);
+        return 0;
     }
-    case WM_CTLCOLOREDIT: {
-        if (!st) break;
-        HDC hdc = reinterpret_cast<HDC>(wParam);
-        SetTextColor(hdc, st->theme.textPrimary);
-        SetBkColor(hdc, st->theme.controlBg);
-        return reinterpret_cast<LRESULT>(st->editBrush);
+    case WM_PRINTCLIENT: {
+        PaintLauncherDialog(hwnd, reinterpret_cast<HDC>(wParam), st);
+        return 0;
     }
-    case WM_COMMAND: {
-        if (!st) break;
-        const int id = LOWORD(wParam);
-        if (id == kCtrlCloseBtn || id == IDCANCEL) {
-            if (st->cancelCtx) st->cancelCtx->Cancel();
-            st->doneModal = true;
-            DestroyWindow(hwnd);
-            return 0;
-        }
-        if (id == kCtrlOpenBtn && !st->targetUrl.empty() && IsAllowedReleasePageUrl(st->targetUrl)) {
-            ShellExecuteW(hwnd, L"open", st->targetUrl.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-            st->doneModal = true;
-            DestroyWindow(hwnd);
+    case WM_TIMER: {
+        if (st && wParam == kAnimTimerId && st->checking) {
+            st->animPhase += 0.022f;
+            if (st->animPhase >= 1.0f) st->animPhase -= 1.0f;
+            InvalidateRect(hwnd, &st->layout.progressRc, FALSE);
             return 0;
         }
         break;
     }
+    case WM_SETCURSOR: {
+        if (st && LOWORD(lParam) == HTCLIENT) {
+            POINT pt{};
+            if (GetCursorPos(&pt) && ScreenToClient(hwnd, &pt)) {
+                const HitButton hit = HitTestLauncherButton(st, pt);
+                SetCursor(LoadCursorW(nullptr, hit != HitButton::None ? IDC_HAND : IDC_ARROW));
+                return TRUE;
+            }
+        }
+        break;
+    }
+    case WM_MOUSEMOVE: {
+        if (!st) break;
+        if (!st->mouseTracked) {
+            st->mouseTracked = true;
+            TRACKMOUSEEVENT tme{sizeof(tme), TME_LEAVE, hwnd, 0};
+            TrackMouseEvent(&tme);
+        }
+        const POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        const HitButton hit = HitTestLauncherButton(st, pt);
+        if (hit != st->hoverBtn) {
+            st->hoverBtn = hit;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
+    case WM_MOUSELEAVE: {
+        if (!st) break;
+        st->mouseTracked = false;
+        if (st->hoverBtn != HitButton::None) {
+            st->hoverBtn = HitButton::None;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
+    case WM_LBUTTONDOWN: {
+        if (!st) break;
+        const POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+        const HitButton hit = HitTestLauncherButton(st, pt);
+        if (hit != HitButton::None) {
+            st->pressedBtn = hit;
+            SetCapture(hwnd);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            return 0;
+        }
+        if (PtInRect(&st->layout.headerRc, pt)) {
+            ReleaseCapture();
+            SendMessageW(hwnd, WM_NCLBUTTONDOWN, HTCAPTION, 0);
+            return 0;
+        }
+        return 0;
+    }
+    case WM_LBUTTONUP: {
+        if (!st) break;
+        if (st->pressedBtn != HitButton::None) {
+            const HitButton targetBtn = st->pressedBtn;
+            st->pressedBtn = HitButton::None;
+            if (GetCapture() == hwnd) ReleaseCapture();
+            const POINT pt{GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam)};
+            const HitButton hit = HitTestLauncherButton(st, pt);
+            InvalidateRect(hwnd, nullptr, FALSE);
+            if (hit == targetBtn) {
+                ExecuteButtonAction(hwnd, st, targetBtn);
+            }
+            return 0;
+        }
+        return 0;
+    }
+    case WM_CAPTURECHANGED: {
+        if (st && st->pressedBtn != HitButton::None) {
+            st->pressedBtn = HitButton::None;
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
+    case WM_KEYDOWN: {
+        if (!st) break;
+        if (wParam == VK_ESCAPE) {
+            ExecuteButtonAction(hwnd, st, HitButton::CloseAction);
+            return 0;
+        }
+        if (wParam == VK_RETURN) {
+            if (st->showOpenBtn && !st->targetUrl.empty()) {
+                ExecuteButtonAction(hwnd, st, HitButton::Open);
+            } else {
+                ExecuteButtonAction(hwnd, st, HitButton::CloseAction);
+            }
+            return 0;
+        }
+        break;
+    }
+    case WM_DPICHANGED: {
+        if (!st) break;
+        const UINT nextDpi = HIWORD(wParam) ? HIWORD(wParam) : LOWORD(wParam);
+        if (nextDpi >= 72u && nextDpi <= 480u) {
+            st->dpi = nextDpi;
+            RebuildDialogFonts(st, st->dpi);
+            st->layout = ComputeDialogLayout(st->dpi, st->showOpenBtn, st->showRetryBtn, st->checking);
+            const auto* suggested = reinterpret_cast<const RECT*>(lParam);
+            const int x = suggested ? suggested->left : 0;
+            const int y = suggested ? suggested->top : 0;
+            SetWindowPos(hwnd, nullptr, x, y, st->layout.winW, st->layout.winH,
+                         SWP_NOZORDER | SWP_NOACTIVATE | (suggested ? 0u : SWP_NOMOVE));
+            ApplyRoundedWindowRegion(hwnd, st->layout);
+            SyncChildControlsLayout(st);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
+        return 0;
+    }
+    case WM_CTLCOLORSTATIC:
+    case WM_CTLCOLOREDIT: {
+        if (!st) break;
+        HDC hdc = reinterpret_cast<HDC>(wParam);
+        SetTextColor(hdc, st->pal.textBody);
+        SetBkColor(hdc, st->pal.notesWellBg);
+        return reinterpret_cast<LRESULT>(st->notesBrush);
+    }
     case kWmUpdateCheckComplete: {
         std::unique_ptr<CheckResult> res(reinterpret_cast<CheckResult*>(lParam));
-        if (st && res && res->status != CheckStatus::Canceled) {
+        const uint64_t serial = static_cast<uint64_t>(wParam);
+        if (st && res && serial == st->checkSerial && res->status != CheckStatus::Canceled) {
             ApplyCheckResultToDialog(st, *res);
         }
         return 0;
@@ -739,6 +1464,7 @@ LRESULT CALLBACK UpdateDialogWndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM 
         return 0;
     }
     case WM_DESTROY: {
+        KillTimer(hwnd, kAnimTimerId);
         if (st) st->doneModal = true;
         return 0;
     }
@@ -752,6 +1478,7 @@ void RegisterDialogClassOnce(HINSTANCE hInst) noexcept {
     WNDCLASSEXW wc{};
     if (GetClassInfoExW(hInst, kDialogClassName, &wc)) return;
     wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
     wc.lpfnWndProc = UpdateDialogWndProc;
     wc.hInstance = hInst;
     wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
@@ -761,6 +1488,147 @@ void RegisterDialogClassOnce(HINSTANCE hInst) noexcept {
 }
 
 } // namespace
+
+LauncherPalette GetLauncherPalette(bool isDark) noexcept {
+    LauncherPalette p{};
+    p.isDark = isDark;
+    if (isDark) {
+        p.windowBg       = RGB(0x21, 0x21, 0x21);
+        p.captionBg      = RGB(0x28, 0x28, 0x28);
+        p.cardBg         = RGB(0x32, 0x32, 0x32);
+        p.notesWellBg    = RGB(0x26, 0x26, 0x26);
+        p.border         = RGB(0x3E, 0x3E, 0x3E);
+        p.cardBorder     = RGB(0x46, 0x46, 0x46);
+        p.divider        = RGB(0x33, 0x33, 0x33);
+        p.textPrimary    = RGB(0xFF, 0xFF, 0xFF);
+        p.textBody       = RGB(0xE0, 0xE0, 0xE0);
+        p.textMuted      = RGB(0x9F, 0x9F, 0x9F);
+        p.accent         = RGB(0x21, 0x96, 0xF3);
+        p.accentHover    = RGB(0x42, 0xA5, 0xF5);
+        p.accentPress    = RGB(0x19, 0x76, 0xD2);
+        p.secondaryBg    = RGB(0x52, 0x52, 0x52);
+        p.secondaryHover = RGB(0x64, 0x64, 0x64);
+        p.secondaryPress = RGB(0x44, 0x44, 0x44);
+        p.chipBg         = RGB(0x38, 0x38, 0x38);
+        p.chipHover      = RGB(0x48, 0x48, 0x48);
+        p.chipPress      = RGB(0x2F, 0x2F, 0x2F);
+        p.closeHover     = RGB(0x3C, 0x3C, 0x3C);
+        p.closePress     = RGB(0x4E, 0x4E, 0x4E);
+        p.success        = RGB(0x4C, 0xAF, 0x50);
+        p.successBg      = RGB(0x22, 0x38, 0x26);
+        p.warn           = RGB(0xFF, 0xA7, 0x26);
+        p.warnBg         = RGB(0x3E, 0x30, 0x1D);
+        p.danger         = RGB(0xEF, 0x53, 0x50);
+        p.dangerBg       = RGB(0x40, 0x23, 0x23);
+        p.infoBg         = RGB(0x1F, 0x33, 0x46);
+    } else {
+        p.windowBg       = RGB(0xF2, 0xF2, 0xF2);
+        p.captionBg      = RGB(0xE9, 0xE9, 0xE9);
+        p.cardBg         = RGB(0xFF, 0xFF, 0xFF);
+        p.notesWellBg    = RGB(0xF6, 0xF6, 0xF6);
+        p.border         = RGB(0xC8, 0xC8, 0xC8);
+        p.cardBorder     = RGB(0xDA, 0xDA, 0xDA);
+        p.divider        = RGB(0xDF, 0xDF, 0xDF);
+        p.textPrimary    = RGB(0x1E, 0x1E, 0x1E);
+        p.textBody       = RGB(0x2E, 0x2E, 0x2E);
+        p.textMuted      = RGB(0x6E, 0x6E, 0x6E);
+        p.accent         = RGB(0x21, 0x96, 0xF3);
+        p.accentHover    = RGB(0x1E, 0x88, 0xE5);
+        p.accentPress    = RGB(0x15, 0x65, 0xC0);
+        p.secondaryBg    = RGB(0xD8, 0xD8, 0xD8);
+        p.secondaryHover = RGB(0xC8, 0xC8, 0xC8);
+        p.secondaryPress = RGB(0xBA, 0xBA, 0xBA);
+        p.chipBg         = RGB(0xE6, 0xE6, 0xE6);
+        p.chipHover      = RGB(0xD8, 0xD8, 0xD8);
+        p.chipPress      = RGB(0xCA, 0xCA, 0xCA);
+        p.closeHover     = RGB(0xD6, 0xD6, 0xD6);
+        p.closePress     = RGB(0xC4, 0xC4, 0xC4);
+        p.success        = RGB(0x2E, 0x7D, 0x32);
+        p.successBg      = RGB(0xE3, 0xF3, 0xE6);
+        p.warn           = RGB(0xE6, 0x51, 0x00);
+        p.warnBg         = RGB(0xFD, 0xEC, 0xDF);
+        p.danger         = RGB(0xD3, 0x2F, 0x2F);
+        p.dangerBg       = RGB(0xFC, 0xE4, 0xE4);
+        p.infoBg         = RGB(0xE1, 0xF1, 0xFE);
+    }
+    return p;
+}
+
+DialogLayout ComputeDialogLayout(UINT dpi, bool showOpenBtn, bool showRetryBtn, bool checking) noexcept {
+    const UINT d = (dpi >= 72u && dpi <= 480u) ? dpi : 96u;
+    auto sc = [&](int px) noexcept { return ScalePx(px, d); };
+
+    DialogLayout l{};
+    l.winW = sc(520);
+    l.winH = sc(366);
+    l.cornerRadius = sc(14);
+
+    const int headerH = sc(48);
+    const int outerPadX = sc(20);
+    l.headerRc = { 0, 0, l.winW, headerH };
+
+    const int iconSide = sc(24);
+    const int headerMid = headerH / 2;
+    l.iconRc = { outerPadX, headerMid - iconSide / 2, outerPadX + iconSide, headerMid - iconSide / 2 + iconSide };
+
+    const int closeSide = sc(28);
+    const int closeRight = l.winW - sc(14);
+    l.closeBtnRc = { closeRight - closeSide, headerMid - closeSide / 2, closeRight, headerMid - closeSide / 2 + closeSide };
+    l.titleRc = { l.iconRc.right + sc(10), 0, l.closeBtnRc.left - sc(8), headerH };
+
+    const int footerH = sc(58);
+    const int footerTop = l.winH - footerH;
+    l.footerDividerRc = { 0, footerTop, l.winW, footerTop + 1 };
+
+    l.cardRc = { outerPadX, headerH + sc(14), l.winW - outerPadX, footerTop - sc(14) };
+
+    const int cardInnerL = l.cardRc.left + sc(16);
+    const int cardInnerR = l.cardRc.right - sc(16);
+    const int badgeW = sc(118);
+    const int badgeH = sc(24);
+    const int topRowY = l.cardRc.top + sc(14);
+    l.badgeRc = { cardInnerR - badgeW, topRowY, cardInnerR, topRowY + badgeH };
+    l.headlineRc = { cardInnerL, topRowY - sc(2), l.badgeRc.left - sc(10), topRowY + sc(26) };
+    l.metaRc = { cardInnerL, l.headlineRc.bottom + sc(4), cardInnerR, l.headlineRc.bottom + sc(24) };
+
+    int nextY = l.metaRc.bottom + sc(8);
+    if (checking) {
+        const int progH = (std::max)(4, sc(6));
+        l.progressRc = { cardInnerL, nextY, cardInnerR, nextY + progH };
+        nextY = l.progressRc.bottom + sc(10);
+    } else {
+        l.progressRc = { cardInnerL, nextY, cardInnerR, nextY };
+    }
+
+    l.notesTitleRc = { cardInnerL, nextY, cardInnerR, nextY + sc(18) };
+    l.notesFrameRc = { cardInnerL, l.notesTitleRc.bottom + sc(6), cardInnerR, l.cardRc.bottom - sc(14) };
+    l.notesEditRc = {
+        l.notesFrameRc.left + sc(10),
+        l.notesFrameRc.top + sc(8),
+        l.notesFrameRc.right - sc(8),
+        l.notesFrameRc.bottom - sc(8)
+    };
+
+    const int btnH = sc(32);
+    const int btnY = footerTop + (footerH - btnH) / 2;
+    const int closeBtnW = sc(96);
+    const int openBtnW = sc(162);
+    const int retryBtnW = sc(116);
+    const int btnGap = sc(10);
+
+    l.closeActionBtnRc = { l.winW - outerPadX - closeBtnW, btnY, l.winW - outerPadX, btnY + btnH };
+    if (showOpenBtn) {
+        l.openBtnRc = { l.closeActionBtnRc.left - btnGap - openBtnW, btnY, l.closeActionBtnRc.left - btnGap, btnY + btnH };
+    } else {
+        l.openBtnRc = { l.closeActionBtnRc.left, btnY, l.closeActionBtnRc.left, btnY + btnH };
+    }
+    if (showRetryBtn) {
+        l.retryBtnRc = { outerPadX, btnY, outerPadX + retryBtnW, btnY + btnH };
+    } else {
+        l.retryBtnRc = { outerPadX, btnY, outerPadX, btnY + btnH };
+    }
+    return l;
+}
 
 bool ParseVersionTag(std::string_view text, VersionTag& out) noexcept {
     out = {};
@@ -1053,131 +1921,65 @@ void ShowUpdateDialog(HWND owner) noexcept {
         UpdateDialogState st{};
         st.owner = owner;
         st.zh = IsChineseUi();
-        st.theme = CspPlus::CspPlusHost::GetNativeThemeColors();
-        st.bgBrush = CreateSolidBrush(st.theme.panelBg);
-        st.editBrush = CreateSolidBrush(st.theme.controlBg);
-        st.cancelCtx = std::make_shared<CancelContext>();
-
-        const UINT dpi = QueryWindowDpi(owner);
-        const int winW = ScalePx(470, dpi);
-        const int winH = ScalePx(286, dpi);
+        st.pal = GetLauncherPalette(CspPlus::CspPlusHost::IsDarkTheme());
+        st.notesBrush = CreateSolidBrush(st.pal.notesWellBg);
+        st.dpi = QueryWindowDpi(owner);
+        st.layout = ComputeDialogLayout(st.dpi, false, false, true);
 
         RECT ownerRc{};
         int posX = CW_USEDEFAULT;
         int posY = CW_USEDEFAULT;
         if (owner && GetWindowRect(owner, &ownerRc)) {
-            posX = ownerRc.left + ((ownerRc.right - ownerRc.left) - winW) / 2;
-            posY = ownerRc.top + ((ownerRc.bottom - ownerRc.top) - winH) / 2;
+            posX = ownerRc.left + ((ownerRc.right - ownerRc.left) - st.layout.winW) / 2;
+            posY = ownerRc.top + ((ownerRc.bottom - ownerRc.top) - st.layout.winH) / 2;
+        }
+        MONITORINFO mi{sizeof(mi)};
+        HMONITOR mon = owner ? MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST)
+                             : MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+        if (GetMonitorInfoW(mon, &mi)) {
+            if (posX == CW_USEDEFAULT) {
+                posX = mi.rcWork.left + ((mi.rcWork.right - mi.rcWork.left) - st.layout.winW) / 2;
+                posY = mi.rcWork.top + ((mi.rcWork.bottom - mi.rcWork.top) - st.layout.winH) / 2;
+            }
+            posX = std::clamp(posX, static_cast<int>(mi.rcWork.left), (std::max)(static_cast<int>(mi.rcWork.left), static_cast<int>(mi.rcWork.right) - st.layout.winW));
+            posY = std::clamp(posY, static_cast<int>(mi.rcWork.top), (std::max)(static_cast<int>(mi.rcWork.top), static_cast<int>(mi.rcWork.bottom) - st.layout.winH));
         }
 
-        const wchar_t* caption = st.zh ? L"清漆层 · 检查更新" : L"CSP Tool PLUS · Check for Updates";
+        const wchar_t* caption = st.zh ? L"CSP Tool PLUS · 检查更新" : L"CSP Tool PLUS · Check for Updates";
         st.hwnd = CreateWindowExW(
-            WS_EX_DLGMODALFRAME,
+            WS_EX_TOOLWINDOW,
             kDialogClassName,
             caption,
-            WS_POPUP | WS_CAPTION | WS_SYSMENU | WS_CLIPCHILDREN,
-            posX, posY, winW, winH,
+            WS_POPUP | WS_CLIPCHILDREN,
+            posX, posY, st.layout.winW, st.layout.winH,
             owner,
             nullptr,
             hInst,
             &st);
 
         if (st.hwnd) {
-            const BOOL dark = st.theme.isDark ? TRUE : FALSE;
+            const BOOL dark = st.pal.isDark ? TRUE : FALSE;
             DwmSetWindowAttribute(st.hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark));
+            const DWORD cornerPref = DWMWCP_ROUND;
+            DwmSetWindowAttribute(st.hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, &cornerPref, sizeof(cornerPref));
+            ApplyRoundedWindowRegion(st.hwnd, st.layout);
 
-            st.titleFont = CreateFontW(
-                -ScalePx(16, dpi), 0, 0, 0, FW_SEMIBOLD, FALSE, FALSE, FALSE,
-                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei UI");
-            st.bodyFont = CreateFontW(
-                -ScalePx(13, dpi), 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE,
-                DEFAULT_CHARSET, OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS,
-                CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, L"Microsoft YaHei UI");
+            RebuildDialogFonts(&st, st.dpi);
 
-            RECT cr{};
-            GetClientRect(st.hwnd, &cr);
-            const int cw = cr.right - cr.left;
-            const int ch = cr.bottom - cr.top;
-            const int pad = ScalePx(16, dpi);
-            const int innerW = cw - pad * 2;
-
-            const int statusY = pad;
-            const int statusH = ScalePx(24, dpi);
-            const int metaY = statusY + statusH + ScalePx(4, dpi);
-            const int metaH = ScalePx(18, dpi);
-            const int btnH = ScalePx(30, dpi);
-            const int btnY = ch - pad - btnH;
-            const int notesY = metaY + metaH + ScalePx(10, dpi);
-            const int notesH = std::max(ScalePx(60, dpi), btnY - notesY - ScalePx(12, dpi));
-
-            const std::wstring initStatus = st.zh ? L"正在检查更新…" : L"Checking for updates…";
-            const std::wstring initMeta = st.zh
-                ? (L"当前版本：" CSPPLUS_PRODUCT_VERSION_W)
-                : (L"Current version: " CSPPLUS_PRODUCT_VERSION_W);
-            const std::wstring initNotes = st.zh
-                ? L"正在通过 HTTPS 获取最新发布清单（仅手动触发、不上传任何设备或作品信息）…"
-                : L"Fetching latest release manifest over HTTPS (manual check only; zero telemetry)…";
-
-            st.statusLabel = CreateWindowExW(
-                0, L"STATIC", initStatus.c_str(),
-                WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
-                pad, statusY, innerW, statusH,
-                st.hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kCtrlStatus)), hInst, nullptr);
-            st.metaLabel = CreateWindowExW(
-                0, L"STATIC", initMeta.c_str(),
-                WS_CHILD | WS_VISIBLE | SS_LEFT | SS_NOPREFIX,
-                pad, metaY, innerW, metaH,
-                st.hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kCtrlMeta)), hInst, nullptr);
+            const RECT& nr = st.layout.notesEditRc;
             st.notesEdit = CreateWindowExW(
-                WS_EX_CLIENTEDGE, L"EDIT", initNotes.c_str(),
+                0, L"EDIT", L"",
                 WS_CHILD | WS_VISIBLE | WS_VSCROLL | ES_LEFT | ES_MULTILINE | ES_READONLY | ES_AUTOVSCROLL,
-                pad, notesY, innerW, notesH,
+                nr.left, nr.top,
+                (std::max)(1, static_cast<int>(nr.right - nr.left)),
+                (std::max)(1, static_cast<int>(nr.bottom - nr.top)),
                 st.hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kCtrlNotes)), hInst, nullptr);
-
-            const int openW = ScalePx(150, dpi);
-            const int closeW = ScalePx(96, dpi);
-            st.openBtn = CreateWindowExW(
-                0, L"BUTTON", st.zh ? L"前往发布页下载" : L"Open Release Page",
-                WS_CHILD | WS_TABSTOP | BS_DEFPUSHBUTTON,
-                pad, btnY, openW, btnH,
-                st.hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kCtrlOpenBtn)), hInst, nullptr);
-            EnableWindow(st.openBtn, FALSE);
-
-            st.closeBtn = CreateWindowExW(
-                0, L"BUTTON", st.zh ? L"取消" : L"Cancel",
-                WS_CHILD | WS_VISIBLE | WS_TABSTOP | BS_PUSHBUTTON,
-                cw - pad - closeW, btnY, closeW, btnH,
-                st.hwnd, reinterpret_cast<HMENU>(static_cast<INT_PTR>(kCtrlCloseBtn)), hInst, nullptr);
-
-            SendMessageW(st.statusLabel, WM_SETFONT, reinterpret_cast<WPARAM>(st.titleFont), TRUE);
-            SendMessageW(st.metaLabel, WM_SETFONT, reinterpret_cast<WPARAM>(st.bodyFont), TRUE);
-            SendMessageW(st.notesEdit, WM_SETFONT, reinterpret_cast<WPARAM>(st.bodyFont), TRUE);
-            SendMessageW(st.openBtn, WM_SETFONT, reinterpret_cast<WPARAM>(st.bodyFont), TRUE);
-            SendMessageW(st.closeBtn, WM_SETFONT, reinterpret_cast<WPARAM>(st.bodyFont), TRUE);
-
-            const wchar_t* themeName = st.theme.isDark ? L"DarkMode_Explorer" : L"Explorer";
-            SetWindowTheme(st.notesEdit, themeName, nullptr);
-            SetWindowTheme(st.openBtn, themeName, nullptr);
-            SetWindowTheme(st.closeBtn, themeName, nullptr);
-
-            // Launch worker thread
-            auto* job = new WorkerJob();
-            job->dialogHwnd = st.hwnd;
-            job->currentVersion = CSPPLUS_PRODUCT_VERSION_A;
-            if (const auto* prof = CspPlus::CspPlusAddresses::Profile()) {
-                job->currentHostSha256 = prof->host.sha256;
+            if (st.notesEdit) {
+                SendMessageW(st.notesEdit, WM_SETFONT, reinterpret_cast<WPARAM>(st.bodyFont), TRUE);
+                SetWindowTheme(st.notesEdit, st.pal.isDark ? L"DarkMode_Explorer" : L"Explorer", nullptr);
             }
-            job->cancelCtx = st.cancelCtx;
-            st.workerThread = CreateThread(nullptr, 0, &UpdateWorkerProc, job, 0, nullptr);
-            if (!st.workerThread) {
-                delete job;
-                CheckResult errRes{};
-                errRes.status = CheckStatus::Failed;
-                errRes.currentVersion = CSPPLUS_PRODUCT_VERSION_A;
-                errRes.errorDetail = L"Failed to start worker thread";
-                ApplyCheckResultToDialog(&st, errRes);
-            }
+
+            StartUpdateCheckWorker(&st);
 
             const bool ownerWasEnabled = (owner && IsWindow(owner) && IsWindowEnabled(owner) != FALSE);
             if (ownerWasEnabled) EnableWindow(owner, FALSE);
@@ -1188,10 +1990,12 @@ void ShowUpdateDialog(HWND owner) noexcept {
             MSG msg{};
             BOOL gm = 0;
             while (!st.doneModal && (gm = GetMessageW(&msg, nullptr, 0, 0)) > 0) {
-                if (!IsDialogMessageW(st.hwnd, &msg)) {
-                    TranslateMessage(&msg);
-                    DispatchMessageW(&msg);
+                if (msg.message == WM_KEYDOWN && (msg.wParam == VK_ESCAPE || msg.wParam == VK_RETURN)) {
+                    SendMessageW(st.hwnd, WM_KEYDOWN, msg.wParam, msg.lParam);
+                    continue;
                 }
+                TranslateMessage(&msg);
+                DispatchMessageW(&msg);
             }
             if (gm == 0) {
                 PostQuitMessage(static_cast<int>(msg.wParam));
@@ -1202,18 +2006,12 @@ void ShowUpdateDialog(HWND owner) noexcept {
                 SetForegroundWindow(owner);
             }
 
-            if (st.cancelCtx) st.cancelCtx->Cancel();
-            if (st.workerThread) {
-                WaitForSingleObject(st.workerThread, 3000);
-                CloseHandle(st.workerThread);
-                st.workerThread = nullptr;
-            }
-            if (st.titleFont) DeleteObject(st.titleFont);
-            if (st.bodyFont) DeleteObject(st.bodyFont);
+            JoinPreviousWorker(&st);
+            DestroyDialogFonts(&st);
+            ReleaseD2DResources(&st);
         }
 
-        if (st.bgBrush) DeleteObject(st.bgBrush);
-        if (st.editBrush) DeleteObject(st.editBrush);
+        if (st.notesBrush) DeleteObject(st.notesBrush);
     } catch (...) {
         CspPlus::CspPlusHost::Log("UpdateChecker", "Unexpected exception in ShowUpdateDialog.");
     }

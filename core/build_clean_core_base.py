@@ -202,7 +202,7 @@ def build_core_dll() -> tuple[list[pathlib.Path], dict[str, pathlib.Path]]:
     all_obj_args = " ".join(f'"{p}"' for p in (mh_objs + list(cpp_objs.values())))
     cmds += [
         f'link /nologo /DLL /INCREMENTAL:NO /OUT:"{DLL_OUT}" {all_obj_args} '
-        "user32.lib gdi32.lib advapi32.lib ole32.lib windowscodecs.lib "
+        "user32.lib gdi32.lib advapi32.lib ole32.lib windowscodecs.lib d2d1.lib "
         "uxtheme.lib dwmapi.lib comctl32.lib shell32.lib",
         "if errorlevel 1 exit /b 1",
     ]
@@ -453,7 +453,7 @@ def build_and_run_all_tests(mh_objs: list[pathlib.Path]) -> None:
     upd_exe = TEST_BIN_DIR / "update_checker_tests.exe"
     cmds += [
         f'cl {test_cpp_flags} "{upd_test}" "{CORE_DIR / "UpdateChecker.cpp"}" {core_link_full} '
-        f'/Fe:"{upd_exe}" /link /INCREMENTAL:NO user32.lib gdi32.lib advapi32.lib dwmapi.lib uxtheme.lib shell32.lib comctl32.lib',
+        f'/Fe:"{upd_exe}" /link /INCREMENTAL:NO user32.lib gdi32.lib advapi32.lib d2d1.lib dwmapi.lib uxtheme.lib shell32.lib comctl32.lib',
         "if errorlevel 1 exit /b 1",
     ]
     built_tests.append((upd_exe, []))

@@ -347,6 +347,7 @@ int main() {
         host = fakeBase;
         separatorReady = true;
         setCheckedReady = true;
+        CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::ZhCN);
 
         // Live menu bar (includeSeparators=true): 10 items with separators at index 2 and 6.
         auto menuWithSep = MakePlusMenu(true);
@@ -389,6 +390,24 @@ int main() {
                 if (mi && mj) CSPPLUS_REQUIRE(mi != mj);
             }
         }
+        // English menu verification (global UI language = EnUS)
+        {
+            CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::EnUS);
+            auto menuEn = MakePlusMenu(true);
+            CSPPLUS_REQUIRE(menuEn.object && Count(menuEn.object) == 10);
+            auto* eItems = Begin(menuEn.object);
+            CSPPLUS_REQUIRE(Title(eItems[0].object) == L"Apply Effects Group");
+            CSPPLUS_REQUIRE(Title(eItems[1].object) == L"Brush Quick HUD");
+            CSPPLUS_REQUIRE(Title(eItems[3].object) == L"Flip Around Canvas Center");
+            CSPPLUS_REQUIRE(Title(eItems[4].object) == L"Flip Around Brush Tip");
+            CSPPLUS_REQUIRE(Title(eItems[5].object) == L"Flip Around Window Center");
+            CSPPLUS_REQUIRE(Title(eItems[7].object) == L"Tool Settings");
+            CSPPLUS_REQUIRE(Title(eItems[8].object) == L"Check for Updates");
+            CSPPLUS_REQUIRE(Title(eItems[9].object) == L"About CSP Tool PLUS");
+            ReleaseObj(menuEn);
+            CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::ZhCN);
+        }
+
         // Clicking Check Update dispatches through UpdateChecker::ShowUpdateDialog() and guards re-entry.
         UpdateChecker::gDialogOpenMock = false;
         UpdateChecker::gShowDialogCalls = 0;

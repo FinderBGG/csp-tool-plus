@@ -276,8 +276,17 @@ static void TestWheelAndFormatting() {
     CSPPLUS_REQUIRE(std::wstring(buf) == L"180\u00B0");
     FormatValueText(ItemId::Stabilization, 15.0, 0, buf, 48);
     CSPPLUS_REQUIRE(std::wstring(buf) == L"15");
+    CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::ZhCN);
     FormatValueText(ItemId::AntiAlias, 2.0, 0, buf, 48);
     CSPPLUS_REQUIRE(std::wstring(buf) == L"中");
+    CSPPLUS_REQUIRE(std::wstring(ItemLabel(ItemId::BrushSize)) == L"画笔尺寸");
+    CSPPLUS_REQUIRE(std::wstring(AnchorShortLabel(AnchorPos::TopRight)) == L"右上");
+    CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::EnUS);
+    FormatValueText(ItemId::AntiAlias, 2.0, 0, buf, 48);
+    CSPPLUS_REQUIRE(std::wstring(buf) == L"Mid");
+    CSPPLUS_REQUIRE(std::wstring(ItemLabel(ItemId::BrushSize)) == L"Brush Size");
+    CSPPLUS_REQUIRE(std::wstring(AnchorShortLabel(AnchorPos::TopRight)) == L"TR");
+    CspPlus::UiLanguage::ResetForTests();
 
     // RoundedRectSdf checks: interior < 0, straight edge == 0, rounded outer corner > 0
     CSPPLUS_REQUIRE(RoundedRectSdf(50.0f, 50.0f, 0.0f, 0.0f, 100.0f, 100.0f, 8.0f) < -40.0f);

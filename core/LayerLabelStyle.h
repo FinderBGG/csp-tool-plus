@@ -1,4 +1,5 @@
 #pragma once
+#include "UiLanguage.h"
 #include <algorithm>
 #include <array>
 #include <cstdint>
@@ -29,10 +30,11 @@ inline constexpr size_t kSeparatorCount = static_cast<size_t>(Separator::Count);
 inline constexpr int kMaxRows = 3;
 
 inline const wchar_t* FieldDisplayName(Field f) noexcept {
+    using CspPlus::UiLanguage::Pick;
     switch (f) {
-    case Field::Name: return L"图层名";
-    case Field::Opacity: return L"不透明度";
-    case Field::BlendMode: return L"混合模式";
+    case Field::Name: return Pick(L"图层名", L"Layer Name");
+    case Field::Opacity: return Pick(L"不透明度", L"Opacity");
+    case Field::BlendMode: return Pick(L"混合模式", L"Blend Mode");
     default: return L"";
     }
 }
@@ -65,13 +67,14 @@ inline const wchar_t* SeparatorText(Separator sep) noexcept {
 }
 
 inline const wchar_t* SeparatorLabel(Separator sep) noexcept {
+    using CspPlus::UiLanguage::Pick;
     switch (sep) {
-    case Separator::Space: return L"空格";
-    case Separator::Dot: return L"中点 (·)";
-    case Separator::Slash: return L"斜杠 (/)";
-    case Separator::Pipe: return L"竖线 (|)";
-    case Separator::Colon: return L"冒号 (:)";
-    default: return L"空格";
+    case Separator::Space: return Pick(L"空格", L"Space");
+    case Separator::Dot: return Pick(L"中点 (·)", L"Dot (·)");
+    case Separator::Slash: return Pick(L"斜杠 (/)", L"Slash (/)");
+    case Separator::Pipe: return Pick(L"竖线 (|)", L"Pipe (|)");
+    case Separator::Colon: return Pick(L"冒号 (:)", L"Colon (:)");
+    default: return Pick(L"空格", L"Space");
     }
 }
 

@@ -80,7 +80,7 @@ struct InputField {
         precisionLimited = false;
         while (!text.empty() && (text.front() == L' ' || text.front() == L'\t')) text.remove_prefix(1);
         while (!text.empty() && (text.back() == L' ' || text.back() == L'\t')) text.remove_suffix(1);
-        if (duration && text == L"全部") { all = true; valid = true; return true; }
+        if (duration && (text == L"全部" || text == L"All" || text == L"all" || text == L"ALL")) { all = true; valid = true; return true; }
         uint64_t n = 0, f = 0;
         const auto dot = text.find(L'.');
         if (duration && dot != text.npos) {
@@ -108,7 +108,7 @@ struct InputField {
         precisionLimited = false;
         while (!text.empty() && (text.front() == L' ' || text.front() == L'\t')) text.remove_prefix(1);
         while (!text.empty() && (text.back() == L' ' || text.back() == L'\t')) text.remove_suffix(1);
-        if (duration && text == L"全部") { all = true; valid = true; return true; }
+        if (duration && (text == L"全部" || text == L"All" || text == L"all" || text == L"ALL")) { all = true; valid = true; return true; }
         const uint64_t ceiling = duration ? kMaxDurationMilliseconds : kMaxPixels;
         if (limit > ceiling) limit = ceiling;
         uint64_t number = 0, part = 0;
@@ -145,8 +145,8 @@ struct InputField {
         return value * 1000000000ULL + static_cast<uint64_t>(fraction) * 1000000ULL;
     }
 
-    std::wstring Text() const {
-        return all ? L"全部"
+    std::wstring Text(bool english = false) const {
+        return all ? (english ? L"All" : L"全部")
                    : (duration ? FormatMillisecondsText(value * 1000ULL + fraction) : std::to_wstring(value));
     }
 };

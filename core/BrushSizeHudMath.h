@@ -1,4 +1,5 @@
 #pragma once
+#include "UiLanguage.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
@@ -78,36 +79,59 @@ struct ItemSpec {
     bool           requireWaterColor;
     const wchar_t* label;
     const wchar_t* desc;
+    const wchar_t* labelEn;
+    const wchar_t* descEn;
 };
 
 inline constexpr ItemSpec kItemSpecs[kItemCount] = {
     { ItemId::BrushSize,     kPropBrushSize,         kPropBrushSizeAlt, ValueKind::SLength, 0.2,  600.0,  1.0,  false,
-      L"画笔尺寸",   L"显示当前画笔尺寸并支持滑块微调；在浮窗外拖动仍走原生调尺寸并实时同步数值。" },
+      L"画笔尺寸",   L"显示当前画笔尺寸并支持滑块微调；在浮窗外拖动仍走原生调尺寸并实时同步数值。",
+      L"Brush Size", L"Shows current brush size with fine slider adjustment; dragging outside still resizes natively in sync." },
     { ItemId::Opacity,       kPropOpacity,           0,                 ValueKind::Int,     1.0,  100.0,  5.0,  false,
-      L"不透明度",   L"实时调整当前子工具的不透明度（1%–100%），不产生历史记录。" },
+      L"不透明度",   L"实时调整当前子工具的不透明度（1%–100%），不产生历史记录。",
+      L"Opacity",    L"Adjusts the active sub tool opacity (1%–100%) in real time without adding undo entries." },
     { ItemId::Flow,          kPropBrushFlow,         0,                 ValueKind::Int,     1.0,  100.0,  5.0,  false,
-      L"画笔浓度",   L"实时调整当前笔刷的画笔浓度 / 流量（1%–100%）。" },
+      L"画笔浓度",   L"实时调整当前笔刷的画笔浓度 / 流量（1%–100%）。",
+      L"Density",    L"Adjusts brush density / flow (1%–100%) in real time." },
     { ItemId::Hardness,      kPropBrushHardness,     0,                 ValueKind::Int,     1.0,  100.0,  5.0,  false,
-      L"硬度",       L"实时调整圆形笔尖的边缘硬度（1%–100%）；不支持硬度的笔刷自动隐藏。" },
+      L"硬度",       L"实时调整圆形笔尖的边缘硬度（1%–100%）；不支持硬度的笔刷自动隐藏。",
+      L"Hardness",   L"Adjusts round tip edge hardness (1%–100%); hidden automatically for brushes without hardness." },
     { ItemId::Stabilization, kPropBrushRevision,     0,                 ValueKind::Int,     0.0,  100.0,  2.0,  false,
-      L"抖动修正",   L"实时调整防抖强度（0–100）；调至大于 0 时自动开启抖动修正。" },
+      L"抖动修正",   L"实时调整防抖强度（0–100）；调至大于 0 时自动开启抖动修正。",
+      L"Stabilize",  L"Adjusts stroke stabilization (0–100); automatically enables stabilization above 0." },
     { ItemId::AntiAlias,     kPropAntiAlias,         0,                 ValueKind::Enum4,   0.0,  3.0,    1.0,  false,
-      L"抗锯齿",     L"四档切换当前工具的抗锯齿级别（无 / 弱 / 中 / 强）。" },
+      L"抗锯齿",     L"四档切换当前工具的抗锯齿级别（无 / 弱 / 中 / 强）。",
+      L"Anti-Alias", L"Switches the tool anti-aliasing level across 4 steps (None / Weak / Mid / Strong)." },
     { ItemId::Thickness,     kPropBrushThickness,    0,                 ValueKind::Int,     1.0,  1000.0, 5.0,  false,
-      L"笔尖厚度",   L"实时调整笔尖扁平厚度（1–1000，滑块中点为标准 100）。" },
+      L"笔尖厚度",   L"实时调整笔尖扁平厚度（1–1000，滑块中点为标准 100）。",
+      L"Thickness",  L"Adjusts brush tip thickness (1–1000; slider center is neutral 100)." },
     { ItemId::Rotation,      kPropBrushRotation,     0,                 ValueKind::Double,  0.0,  360.0,  5.0,  false,
-      L"笔尖角度",   L"实时调整笔尖方向角度（0°–360°）。" },
+      L"笔尖角度",   L"实时调整笔尖方向角度（0°–360°）。",
+      L"Tip Angle",  L"Adjusts brush tip rotation angle (0°–360°)." },
     { ItemId::MixColor,      kPropBrushMixColor,     0,                 ValueKind::Int,     0.0,  100.0,  5.0,  true,
-      L"墨水量",     L"混色笔刷的墨水量（0%–100%）；仅在开启“混色”的子工具下显示。" },
+      L"墨水量",     L"混色笔刷的墨水量（0%–100%）；仅在开启“混色”的子工具下显示。",
+      L"Paint Amt",  L"Amount of paint for color-mixing brushes (0%–100%); shown only when Color Mixing is on." },
     { ItemId::MixAlpha,      kPropBrushMixAlpha,     0,                 ValueKind::Int,     0.0,  100.0,  5.0,  true,
-      L"颜料浓度",   L"混色笔刷的颜料浓度（0%–100%）；仅在开启“混色”的子工具下显示。" },
+      L"颜料浓度",   L"混色笔刷的颜料浓度（0%–100%）；仅在开启“混色”的子工具下显示。",
+      L"Paint Den",  L"Density of paint for color-mixing brushes (0%–100%); shown only when Color Mixing is on." },
     { ItemId::ColorStretch,  kPropBrushColorStretch, 0,                 ValueKind::Int,     0.0,  100.0,  5.0,  true,
-      L"色彩延伸",   L"混色笔刷的色彩延伸（0%–100%）；仅在开启“混色”的子工具下显示。" },
+      L"色彩延伸",   L"混色笔刷的色彩延伸（0%–100%）；仅在开启“混色”的子工具下显示。",
+      L"Stretch",    L"Color stretch for color-mixing brushes (0%–100%); shown only when Color Mixing is on." },
 };
 
 inline constexpr const ItemSpec& SpecOf(ItemId id) noexcept {
     const size_t idx = static_cast<size_t>(id);
     return kItemSpecs[idx < kItemCount ? idx : 0];
+}
+
+inline const wchar_t* ItemLabel(ItemId id) noexcept {
+    const auto& spec = SpecOf(id);
+    return CspPlus::UiLanguage::IsEnglish() ? spec.labelEn : spec.label;
+}
+
+inline const wchar_t* ItemDesc(ItemId id) noexcept {
+    const auto& spec = SpecOf(id);
+    return CspPlus::UiLanguage::IsEnglish() ? spec.descEn : spec.desc;
 }
 
 inline constexpr int kDefaultOffsetX = 28;
@@ -201,30 +225,69 @@ inline constexpr const wchar_t* kAnchorShortLabels[9] = {
     L"左下", L"正下", L"右下",
 };
 
+inline constexpr const wchar_t* kAnchorShortLabelsEn[9] = {
+    L"TL", L"Top", L"TR",
+    L"Left", L"Mid", L"Right",
+    L"BL", L"Bot", L"BR",
+};
+
 inline constexpr const wchar_t* kAnchorDetailLabels[9] = {
     L"光标左上方", L"光标正上方", L"光标右上方",
     L"光标正左侧", L"光标居中",   L"光标正右侧",
     L"光标左下方", L"光标正下方", L"光标右下方",
 };
 
-inline constexpr const wchar_t* AnchorShortLabel(AnchorPos a) noexcept {
+inline constexpr const wchar_t* kAnchorDetailLabelsEn[9] = {
+    L"Top-Left of Cursor",    L"Above Cursor",     L"Top-Right of Cursor",
+    L"Left of Cursor",        L"Centered",         L"Right of Cursor",
+    L"Bottom-Left of Cursor", L"Below Cursor",     L"Bottom-Right of Cursor",
+};
+
+inline constexpr const wchar_t* AnchorShortLabelForLang(AnchorPos a, bool english) noexcept {
     const uint8_t v = static_cast<uint8_t>(a);
-    return v < 9u ? kAnchorShortLabels[v] : kAnchorShortLabels[2];
+    const auto* arr = english ? kAnchorShortLabelsEn : kAnchorShortLabels;
+    return v < 9u ? arr[v] : arr[2];
 }
 
-inline constexpr const wchar_t* AnchorDetailLabel(AnchorPos a) noexcept {
+inline constexpr const wchar_t* AnchorDetailLabelForLang(AnchorPos a, bool english) noexcept {
     const uint8_t v = static_cast<uint8_t>(a);
-    return v < 9u ? kAnchorDetailLabels[v] : kAnchorDetailLabels[2];
+    const auto* arr = english ? kAnchorDetailLabelsEn : kAnchorDetailLabels;
+    return v < 9u ? arr[v] : arr[2];
 }
 
-inline constexpr const wchar_t* AnchorOffsetXLabel(AnchorPos a) noexcept {
+inline constexpr const wchar_t* AnchorOffsetXLabelForLang(AnchorPos a, bool english) noexcept {
     const int c = AnchorCol(a);
+    if (english) return (c == 0) ? L"Left" : ((c == 2) ? L"Right" : L"Horiz");
     return (c == 0) ? L"向左" : ((c == 2) ? L"向右" : L"水平");
 }
 
-inline constexpr const wchar_t* AnchorOffsetYLabel(AnchorPos a) noexcept {
+inline constexpr const wchar_t* AnchorOffsetYLabelForLang(AnchorPos a, bool english) noexcept {
     const int r = AnchorRow(a);
+    if (english) return (r == 0) ? L"Up" : ((r == 2) ? L"Down" : L"Vert");
     return (r == 0) ? L"向上" : ((r == 2) ? L"向下" : L"垂直");
+}
+
+inline const wchar_t* AnchorShortLabel(AnchorPos a) noexcept {
+    return AnchorShortLabelForLang(a, CspPlus::UiLanguage::IsEnglish());
+}
+
+inline const wchar_t* AnchorDetailLabel(AnchorPos a) noexcept {
+    return AnchorDetailLabelForLang(a, CspPlus::UiLanguage::IsEnglish());
+}
+
+inline const wchar_t* AnchorOffsetXLabel(AnchorPos a) noexcept {
+    return AnchorOffsetXLabelForLang(a, CspPlus::UiLanguage::IsEnglish());
+}
+
+inline const wchar_t* AnchorOffsetYLabel(AnchorPos a) noexcept {
+    return AnchorOffsetYLabelForLang(a, CspPlus::UiLanguage::IsEnglish());
+}
+
+inline const wchar_t* AntiAliasLabel(int idx) noexcept {
+    static constexpr const wchar_t* kZh[4] = { L"无", L"弱", L"中", L"强" };
+    static constexpr const wchar_t* kEn[4] = { L"Off", L"Weak", L"Mid", L"High" };
+    const int clamped = std::clamp(idx, 0, 3);
+    return CspPlus::UiLanguage::IsEnglish() ? kEn[clamped] : kZh[clamped];
 }
 
 inline bool ParseOffsetPxText(const wchar_t* text, int& outPx) noexcept {
@@ -577,9 +640,8 @@ inline void FormatValueText(ItemId id, double val, int32_t lengthUnit, wchar_t* 
         swprintf_s(buf, bufCount, L"%.0f", std::round(val));
         break;
     case ItemId::AntiAlias: {
-        static constexpr const wchar_t* kLabels[4] = { L"无", L"弱", L"中", L"强" };
         const int idx = std::clamp(static_cast<int>(std::round(val)), 0, 3);
-        swprintf_s(buf, bufCount, L"%s", kLabels[idx]);
+        swprintf_s(buf, bufCount, L"%s", AntiAliasLabel(idx));
         break;
     }
     default:

@@ -18,6 +18,10 @@ namespace {
 std::atomic<bool> gAvailable{false};
 std::atomic<bool> gEnabled{false};
 
+bool IsEnglishUi() noexcept {
+    return PRIMARYLANGID(CspPlus::CspPlusHost::GetHostLanguage()) != LANG_CHINESE;
+}
+
 template <class T>
 T ResolveNative(uint32_t canonical510Rva) noexcept {
     const uint32_t rva = ChannelAClean::ResolveCanonicalRva(canonical510Rva);
@@ -245,7 +249,7 @@ void WriteEditText(DialogState& s, int index) {
         s.fullMilliseconds = FullMilliseconds(FieldAt<uint64_t>(s.dialog, 0x1f0));
         s.observed[0] = FormatMillisecondsText(s.fullMilliseconds);
     } else {
-        s.observed[index] = s.fields[index].Text();
+        s.observed[index] = s.fields[index].Text(IsEnglishUi());
     }
     NativeWideString str;
     str.Set(s.observed[index]);
@@ -318,7 +322,7 @@ void SyncFieldFromPreset(DialogState& s, int index) {
 void RefreshDerivedDimensions(DialogState& s) {
     ScopedFlag guard(s.busy);
     if (s.fields[0].all && s.fields[0].valid &&
-        (s.observed[0] == L"全部" || s.fullMilliseconds != FullMilliseconds(FieldAt<uint64_t>(s.dialog, 0x1f0)))) {
+        (s.observed[0] == L"全部" || s.observed[0] == L"All" || s.fullMilliseconds != FullMilliseconds(FieldAt<uint64_t>(s.dialog, 0x1f0)))) {
         WriteEditText(s, 0);
     }
     std::wstring label = L"\x2014";
@@ -602,17 +606,20 @@ SharedHandle* HookCreate(void* self, SharedHandle* out) {
         for (size_t i = 3; i < s->sizes.size(); ++i) {
             sizeItems.push_back(std::to_wstring(s->sizes[i]) + L" px");
         }
+        const bool isEn = IsEnglishUi();
         s->originalIndex[0] = static_cast<int>(durationItems.size());
         s->originalIndex[1] = static_cast<int>(sizeItems.size());
-        durationItems.push_back(L"原始");
-        sizeItems.push_back(s->originalPixels > kMaxPixels ? L"原始（最大 8192 px）" : L"原始");
+        durationItems.push_back(isEn ? L"Original" : L"原始");
+        sizeItems.push_back(s->originalPixels > kMaxPixels
+            ? (isEn ? L"Original (max 8192 px)" : L"原始（最大 8192 px）")
+            : (isEn ? L"Original" : L"原始"));
         s->customIndex[0] = static_cast<int>(durationItems.size());
         s->customIndex[1] = static_cast<int>(sizeItems.size());
-        durationItems.push_back(L"自定义");
-        sizeItems.push_back(L"自定义");
+        durationItems.push_back(isEn ? L"Custom" : L"自定义");
+        sizeItems.push_back(isEn ? L"Custom" : L"自定义");
         const auto wideTitle = FormatAspectLabel(aspectItems[0], 16, 10);
         if (wideTitle.empty()) throw std::runtime_error("native aspect label unrecognized");
-        aspectItems[5] = L"原始";
+        aspectItems[5] = isEn ? L"Original" : L"原始";
         aspectItems.insert(aspectItems.begin(), wideTitle);
         s->acceptEnabled = FieldAt<int>(s->accept.handle.object, 0xd0) != 0;
         s->shareEnabled = s->share.handle.object && FieldAt<int>(s->share.handle.object, 0xd0) != 0;

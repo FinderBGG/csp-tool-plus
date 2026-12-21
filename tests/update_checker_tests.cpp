@@ -216,6 +216,84 @@ int main() {
         CSPPLUS_REQUIRE(ctx.calls.size() == 1);
     }
 
+    // 5. Launcher-style palette & multi-DPI zero-overlap / zero-clipping layout verification
+    {
+        const auto dark = GetLauncherPalette(true);
+        const auto light = GetLauncherPalette(false);
+        CSPPLUS_REQUIRE(dark.isDark && !light.isDark);
+        CSPPLUS_REQUIRE(dark.windowBg == RGB(0x21, 0x21, 0x21));
+        CSPPLUS_REQUIRE(light.windowBg == RGB(0xF2, 0xF2, 0xF2));
+        CSPPLUS_REQUIRE(dark.textPrimary != dark.cardBg && light.textPrimary != light.cardBg);
+        CSPPLUS_REQUIRE(dark.accent == RGB(0x21, 0x96, 0xF3));
+        CSPPLUS_REQUIRE(!IsDialogOpen());
+
+        HDC dc = CreateCompatibleDC(nullptr);
+        CSPPLUS_REQUIRE(dc != nullptr);
+        for (UINT dpi : { 96u, 120u, 144u, 192u, 240u }) {
+            for (bool checking : { true, false }) {
+                const auto lay = ComputeDialogLayout(dpi, !checking, !checking, checking);
+                CSPPLUS_REQUIRE(lay.winW > 0 && lay.winH > 0 && lay.cornerRadius >= 10);
+                CSPPLUS_REQUIRE(lay.headerRc.right == lay.winW && lay.headerRc.bottom > 0);
+                CSPPLUS_REQUIRE(lay.iconRc.right < lay.titleRc.left && lay.titleRc.right < lay.closeBtnRc.left);
+                CSPPLUS_REQUIRE(lay.closeBtnRc.right < lay.winW && lay.closeBtnRc.bottom <= lay.headerRc.bottom);
+                CSPPLUS_REQUIRE(lay.cardRc.top > lay.headerRc.bottom && lay.cardRc.bottom < lay.footerDividerRc.top);
+                CSPPLUS_REQUIRE(lay.headlineRc.right < lay.badgeRc.left && lay.badgeRc.right <= lay.cardRc.right);
+                CSPPLUS_REQUIRE(lay.metaRc.top > lay.headlineRc.bottom);
+                if (checking) {
+                    CSPPLUS_REQUIRE(lay.progressRc.bottom > lay.progressRc.top);
+                    CSPPLUS_REQUIRE(lay.notesTitleRc.top > lay.progressRc.bottom);
+                } else {
+                    CSPPLUS_REQUIRE(lay.progressRc.bottom == lay.progressRc.top);
+                    CSPPLUS_REQUIRE(lay.notesTitleRc.top > lay.metaRc.bottom);
+                    CSPPLUS_REQUIRE(lay.retryBtnRc.right < lay.openBtnRc.left);
+                    CSPPLUS_REQUIRE(lay.openBtnRc.right < lay.closeActionBtnRc.left);
+                }
+                CSPPLUS_REQUIRE(lay.notesFrameRc.top > lay.notesTitleRc.bottom && lay.notesFrameRc.bottom < lay.cardRc.bottom);
+                CSPPLUS_REQUIRE(lay.notesEditRc.left > lay.notesFrameRc.left && lay.notesEditRc.right < lay.notesFrameRc.right);
+                CSPPLUS_REQUIRE(lay.notesEditRc.top > lay.notesFrameRc.top && lay.notesEditRc.bottom < lay.notesFrameRc.bottom);
+                CSPPLUS_REQUIRE(lay.closeActionBtnRc.top > lay.footerDividerRc.bottom && lay.closeActionBtnRc.bottom < lay.winH);
+            }
+
+            // Verify both Chinese and English button & badge labels fit cleanly inside their pills
+            const auto doneLay = ComputeDialogLayout(dpi, true, true, false);
+            for (const wchar_t* face : { L"Microsoft YaHei UI", L"Segoe UI" }) {
+                HFONT btnFont = CreateFontW(-MulDiv(13, static_cast<int>(dpi), 96), 0, 0, 0, FW_SEMIBOLD,
+                                            FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                            CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, face);
+                HFONT badgeFont = CreateFontW(-MulDiv(11, static_cast<int>(dpi), 96), 0, 0, 0, FW_SEMIBOLD,
+                                              FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                                              CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, DEFAULT_PITCH | FF_SWISS, face);
+                CSPPLUS_REQUIRE(btnFont && badgeFont);
+                HGDIOBJ oldF = SelectObject(dc, btnFont);
+                for (const wchar_t* s : { L"前往发布页下载", L"Open Release Page", L"手动打开发布页", L"Open Releases Page" }) {
+                    SIZE sz{};
+                    CSPPLUS_REQUIRE(GetTextExtentPoint32W(dc, s, lstrlenW(s), &sz));
+                    CSPPLUS_REQUIRE(sz.cx + MulDiv(16, static_cast<int>(dpi), 96) <= (doneLay.openBtnRc.right - doneLay.openBtnRc.left));
+                }
+                for (const wchar_t* s : { L"重新检查", L"Check Again" }) {
+                    SIZE sz{};
+                    CSPPLUS_REQUIRE(GetTextExtentPoint32W(dc, s, lstrlenW(s), &sz));
+                    CSPPLUS_REQUIRE(sz.cx + MulDiv(16, static_cast<int>(dpi), 96) <= (doneLay.retryBtnRc.right - doneLay.retryBtnRc.left));
+                }
+                for (const wchar_t* s : { L"关闭", L"取消", L"Close", L"Cancel" }) {
+                    SIZE sz{};
+                    CSPPLUS_REQUIRE(GetTextExtentPoint32W(dc, s, lstrlenW(s), &sz));
+                    CSPPLUS_REQUIRE(sz.cx + MulDiv(16, static_cast<int>(dpi), 96) <= (doneLay.closeActionBtnRc.right - doneLay.closeActionBtnRc.left));
+                }
+                SelectObject(dc, badgeFont);
+                for (const wchar_t* s : { L"正在检查", L"发现新版本", L"已是最新", L"Checking", L"Update Ready", L"Up to Date", L"Check Failed" }) {
+                    SIZE sz{};
+                    CSPPLUS_REQUIRE(GetTextExtentPoint32W(dc, s, lstrlenW(s), &sz));
+                    CSPPLUS_REQUIRE(sz.cx + MulDiv(26, static_cast<int>(dpi), 96) <= (doneLay.badgeRc.right - doneLay.badgeRc.left));
+                }
+                SelectObject(dc, oldF);
+                DeleteObject(btnFont);
+                DeleteObject(badgeFont);
+            }
+        }
+        DeleteDC(dc);
+    }
+
     std::printf("update_checker_tests: PASS\n");
     return 0;
 }

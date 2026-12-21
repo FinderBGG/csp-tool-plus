@@ -244,6 +244,7 @@ bool IsActive() noexcept {return nfpActive;}
 int InstalledHookCount() noexcept {return nfpActive?12:0;}
 }
 static void CheckFunctionControls(const char* hostHash){
+    CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::ZhCN);
     { const bool _csp_ok = static_cast<bool>(CspHost::Select(hostHash)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspHost::Select(hostHash)"); }auto layout=GetFunctionLayout();
     CSPPLUS_REQUIRE(layout.count==12&&layout.groupCount==4&&layout.windowHeight<=490);
     uint32_t shown=0;unsigned autoActionCount=0;
@@ -329,12 +330,50 @@ static void CheckFunctionControls(const char* hostHash){
             0,FEATURE_FIRST,FEATURE_FIRST+3,FEATURE_FIRST+4,
             FEATURE_FIRST+6,FEATURE_FIRST+7,FEATURE_FIRST+9,FEATURE_FIRST+10,FEATURE_FIRST+11,
             FEATURE_FIRST+12,FEATURE_FIRST+13,FEATURE_FIRST+14,FEATURE_FIRST+15,
-            STATIC_FLIP_HOLD_LABEL_ID,STATIC_FILTER1_ID,STATIC_FILTER2_ID,STATIC_FILTER3_ID,STATIC_FILTER4_ID,STATIC_FILTER5_ID,STATIC_FILTER6_ID
+            STATIC_FLIP_HOLD_LABEL_ID,ID_UI_LANG_LABEL,ID_UI_LANG_COMBO,STATIC_FILTER1_ID,STATIC_FILTER2_ID,STATIC_FILTER3_ID,STATIC_FILTER4_ID,STATIC_FILTER5_ID,STATIC_FILTER6_ID
         };
         for(int tid:toolsTipIds){
             verifyTipFits(STATIC_TOOLS_TIP_ID,ToolsOptionDescription(tid));
             std::wstring withStatus=std::wstring(ToolsOptionDescription(tid))+L"\r\n当前状态：安全模式已熔断该模块（连续崩溃保护）";
             verifyTipFits(STATIC_TOOLS_TIP_ID,withStatus.c_str());
+        }
+        // Verify ALL English labels & multi-line tooltips also fit cleanly with zero clipping at 96/120/144/192 DPI!
+        {
+            CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::EnUS);
+            for(size_t i=0;i<layout.count;++i){
+                const auto& c=layout.controls[i];
+                const wchar_t* enLbl=FunctionControlLabel(c);
+                SIZE enSz{};
+                { const bool _csp_ok = static_cast<bool>(GetTextExtentPoint32W(dc,enLbl,lstrlenW(enLbl),&enSz)); CSPPLUS_REQUIRE_MSG(_csp_ok, "GetTextExtentPoint32W(dc,enLbl,...)"); }
+                CSPPLUS_REQUIRE(enSz.cx+MulDiv(20,dpi,96)<=MulDiv(c.width,dpi,96)&&enSz.cy<=MulDiv(layout.rowHeight,dpi,96));
+            }
+            for(int tid:toolsTipIds){
+                verifyTipFits(STATIC_TOOLS_TIP_ID,ToolsOptionDescription(tid));
+                std::wstring withStatus=std::wstring(ToolsOptionDescription(tid))+L"\r\nStatus: Disabled by Safe Mode (crash protection)";
+                verifyTipFits(STATIC_TOOLS_TIP_ID,withStatus.c_str());
+            }
+            verifyTipFits(STATIC_WT_HELP_ID,L"H total hours, m minutes, s seconds; double to zero-pad.\r\nh 24h hours, d days. Wrap literal letters in single quotes.");
+            verifyTipFits(ID_HIST_TIP,L"When enabled, Edit → Rotate/Flip Canvas actions are omitted from History while preserving canvas & pixel consistency across undo/redo. Applies on OK.");
+            for(int bid=ID_BRUSH_MASTER;bid<=ID_BRUSH_PREVIEW_QUEUE;++bid)verifyTipFits(ID_BRUSH_TIP,BrushOptionDescription(bid));
+            verifyTipFits(ID_BRUSH_TIP,BrushOptionDescription(ID_BRUSH_VRAM_MIPMAP));
+            verifyTipFits(ID_BRUSH_TIP,BrushOptionDescription(ID_BRUSH_VRAM_MIPMAP_MODE));
+            verifyTipFits(ID_BRUSH_TIP,BrushOptionDescription(ID_BRUSH_PREDICTIVE));
+            verifyTipFits(ID_BRUSH_TIP,BrushOptionDescription(ID_BRUSH_NATURAL_MEDIA));
+            verifyTipFits(ID_BRUSH_TIP,BrushOptionDescription(ID_BRUSH_NATURAL_MEDIA_MODE));
+            verifyTipFits(ID_BRUSH_TIP,BrushOptionDescription(0));
+            verifyTipFits(ID_HUD_TIP,HudOptionDescription(0));
+            verifyTipFits(ID_HUD_TIP,HudOptionDescription(ID_HUD_ENABLE));
+            verifyTipFits(ID_HUD_TIP,HudOptionDescription(ID_BRUSH_TIP_COLOR));
+            verifyTipFits(ID_HUD_TIP,HudOptionDescription(ID_HUD_MOD_LABEL));
+            verifyTipFits(ID_HUD_TIP,HudOptionDescription(ID_HUD_MOD_CTRL));
+            verifyTipFits(ID_HUD_TIP,HudOptionDescription(ID_HUD_MOD_HINT));
+            verifyTipFits(ID_HUD_TIP,HudOptionDescription(ID_HUD_RESET));
+            verifyTipFits(ID_HUD_TIP,HudOptionDescription(ID_HUD_ANCHOR_GRID));
+            verifyTipFits(ID_HUD_TIP,HudOptionDescription(ID_HUD_OFFSET_X_EDIT));
+            for(size_t i=0;i<BrushSizeHudMath::kItemCount;++i){
+                verifyTipFits(ID_HUD_TIP,HudOptionDescription(ID_HUD_ITEM_FIRST+static_cast<int>(i)));
+            }
+            CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::ZhCN);
         }
         // Also verify dynamic consolidated 流畅滤镜 tooltip fits inside narrow 440px tip box!
         {
@@ -452,6 +491,45 @@ static void CheckFunctionControls(const char* hostHash){
                 CSPPLUS_REQUIRE(lblSz.cx<=MulDiv(54,dpi,96)&&lblSz.cy<=MulDiv(20,dpi,96));
                 CSPPLUS_REQUIRE(unitSz.cx<=MulDiv(150,dpi,96)&&unitSz.cy<=MulDiv(20,dpi,96));
             }
+            // Verify English sidebar tabs, BrushOptimize checkboxes/combos, hold labels, and language combo fit cleanly!
+            {
+                CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::EnUS);
+                for(int i=0;i<m.pageCount;++i){
+                    const wchar_t* enTab=SidebarTabLabel(i);
+                    SIZE text{};{ const bool _csp_ok = static_cast<bool>(GetTextExtentPoint32W(sdc,enTab,lstrlenW(enTab),&text)); CSPPLUS_REQUIRE_MSG(_csp_ok, "GetTextExtentPoint32W(sdc,enTab,...)"); }
+                    CSPPLUS_REQUIRE(text.cx+MulDiv(20,dpi,96)<=MulDiv(m.sidebarW,dpi,96)&&text.cy<=MulDiv(28,dpi,96));
+                }
+                for(int cid:{ID_BRUSH_CATCHUP,ID_BRUSH_VRAM_MIPMAP,ID_BRUSH_NATURAL_MEDIA}){
+                    const wchar_t* lbl=TightControlLabelText(nullptr,cid);
+                    SIZE chk{};{ const bool _csp_ok = static_cast<bool>(GetTextExtentPoint32W(sdc,lbl,lstrlenW(lbl),&chk)); CSPPLUS_REQUIRE_MSG(_csp_ok, "GetTextExtentPoint32W(sdc,lbl,...)"); }
+                    CSPPLUS_REQUIRE(chk.cx+MulDiv(20,dpi,96)<=MulDiv(218,dpi,96)&&chk.cy<=MulDiv(24,dpi,96));
+                }
+                for(int cid:{ID_BRUSH_GPU_VRAM,ID_BRUSH_OWNED_CPU,ID_BRUSH_DRAWING_OPT,ID_BRUSH_REGION_TAIL,ID_BRUSH_HOVER_DEDUP,ID_BRUSH_PACING,ID_BRUSH_DRAG_OPT,ID_BRUSH_PREVIEW_QUEUE}){
+                    const wchar_t* lbl=TightControlLabelText(nullptr,cid);
+                    SIZE chk{};{ const bool _csp_ok = static_cast<bool>(GetTextExtentPoint32W(sdc,lbl,lstrlenW(lbl),&chk)); CSPPLUS_REQUIRE_MSG(_csp_ok, "GetTextExtentPoint32W(sdc,lbl,...)"); }
+                    CSPPLUS_REQUIRE(chk.cx+MulDiv(20,dpi,96)<=MulDiv(186,dpi,96)&&chk.cy<=MulDiv(24,dpi,96));
+                }
+                for(int i=0;i<2;++i){
+                    const wchar_t* c1=LocalizedCatchupComboItems()[i];
+                    const wchar_t* c2=LocalizedMipmapComboItems()[i];
+                    SIZE s1{},s2{};
+                    CSPPLUS_REQUIRE(GetTextExtentPoint32W(sdc,c1,lstrlenW(c1),&s1)&&s1.cx+MulDiv(34,dpi,96)<=MulDiv(154,dpi,96));
+                    CSPPLUS_REQUIRE(GetTextExtentPoint32W(sdc,c2,lstrlenW(c2),&s2)&&s2.cx+MulDiv(34,dpi,96)<=MulDiv(154,dpi,96));
+                }
+                for(int i=0;i<3;++i){
+                    const wchar_t* c3=LocalizedNaturalComboItems()[i];
+                    const wchar_t* c4=LocalizedUiLangComboItems()[i];
+                    SIZE s3{},s4{};
+                    CSPPLUS_REQUIRE(GetTextExtentPoint32W(sdc,c3,lstrlenW(c3),&s3)&&s3.cx+MulDiv(34,dpi,96)<=MulDiv(154,dpi,96));
+                    CSPPLUS_REQUIRE(GetTextExtentPoint32W(sdc,c4,lstrlenW(c4),&s4)&&s4.cx+MulDiv(34,dpi,96)<=MulDiv(136,dpi,96));
+                }
+                SIZE enHoldLbl{},enHoldUnit{};
+                const wchar_t* hl=TightControlLabelText(nullptr,STATIC_FLIP_HOLD_LABEL_ID);
+                const wchar_t* hu=TightControlLabelText(nullptr,STATIC_FLIP_HOLD_UNIT_ID);
+                CSPPLUS_REQUIRE(GetTextExtentPoint32W(sdc,hl,lstrlenW(hl),&enHoldLbl)&&enHoldLbl.cx<=MulDiv(54,dpi,96));
+                CSPPLUS_REQUIRE(GetTextExtentPoint32W(sdc,hu,lstrlenW(hu),&enHoldUnit)&&enHoldUnit.cx<=MulDiv(150,dpi,96));
+                CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::ZhCN);
+            }
             SelectObject(sdc,old);DeleteObject(font);
         }
         DeleteDC(sdc);
@@ -469,6 +547,9 @@ static void CheckFunctionControls(const char* hostHash){
             { const bool _csp_ok = static_cast<bool>(ComputePageControlRect(&ds,FORMAT_ID,rFmt)&&ComputePageControlRect(&ds,DEFAULT_ID,rDef)); CSPPLUS_REQUIRE_MSG(_csp_ok, "ComputePageControlRect(&ds,FORMAT_ID,rFmt)&&ComputePageControlRect(&ds,DEFAULT_ID,rDef)"); }
             CSPPLUS_REQUIRE(rFmt.right<rDef.left&&rDef.right<=sz.first);
             { const bool _csp_ok = static_cast<bool>(ComputePageControlRect(&ds,ERROR_ID,rErr)&&rErr.bottom<=sz.second); CSPPLUS_REQUIRE_MSG(_csp_ok, "ComputePageControlRect(&ds,ERROR_ID,rErr)&&rErr.bottom<=sz.second"); }
+            RECT rLangLbl{},rLangCombo{};
+            CSPPLUS_REQUIRE(ComputePageControlRect(&ds,ID_UI_LANG_LABEL,rLangLbl)&&ComputePageControlRect(&ds,ID_UI_LANG_COMBO,rLangCombo));
+            CSPPLUS_REQUIRE(rErr.right<rLangLbl.left&&rLangLbl.right<rLangCombo.left&&rLangCombo.right<=sz.first&&rLangCombo.bottom<=sz.second);
             { const bool _csp_ok = static_cast<bool>(ComputePageControlRect(&ds,ID_HIST_SKIP_ROTATE_FLIP,rHistChk)&&ComputePageControlRect(&ds,ID_HIST_TIP,rHistTip)&&ComputePageControlRect(&ds,ID_HIST_STATUS,rHistStat)); CSPPLUS_REQUIRE_MSG(_csp_ok, "ComputePageControlRect(&ds,ID_HIST_SKIP_ROTATE_FLIP,rHistChk)&&ComputePageControlRect(&ds,ID_HIST_TIP,rHistTip)&&ComputePageControlRect(&ds,ID_HIST_STATUS,rHistStat)"); }
             CSPPLUS_REQUIRE(rHistChk.bottom<rHistTip.top&&rHistTip.bottom<rHistStat.top&&rHistStat.bottom<=sz.second&&rHistChk.right<=sz.first&&rHistTip.right<=sz.first);
             // Verify Page 4 (笔刷优化（实验性） — 方案 A) master switch, dependency-indented sub-options & ComboBoxes never overlap or overflow at any pane size.
@@ -557,7 +638,7 @@ static void CheckFunctionControls(const char* hostHash){
             gTestLoadedFilterCategories.clear();
             ds.filterSlots.clear();
             CSPPLUS_REQUIRE(rToolsTip.top>=ds.functionLayout.tipGroupY+19+ds.pageMetrics.yShift&&rToolsTip.bottom<=ds.functionLayout.tipGroupY+ds.functionLayout.tipGroupH+ds.pageMetrics.yShift);
-            CSPPLUS_REQUIRE(rToolsTip.bottom<rErr.top);
+            CSPPLUS_REQUIRE(rToolsTip.bottom<rErr.top&&rToolsTip.bottom<rLangCombo.top);
             for(size_t i=0;i<ds.functionLayout.count;++i){
                 RECT ri{};{ const bool _csp_ok = static_cast<bool>(ComputePageControlRect(&ds,ds.functionLayout.controls[i].id,ri)); CSPPLUS_REQUIRE_MSG(_csp_ok, "ComputePageControlRect(&ds,ds.functionLayout.controls[i].id,ri)"); }
                 CSPPLUS_REQUIRE(ri.left>=ds.pageMetrics.innerX&&ri.right<=ds.pageMetrics.innerX+ds.pageMetrics.innerW);
@@ -627,6 +708,18 @@ static void CheckFunctionControls(const char* hostHash){
             CSPPLUS_REQUIRE(aboutBody.find(L"默认 0.3 s")!=std::wstring::npos&&aboutBody.find(L"上限 1 s")!=std::wstring::npos);
             CSPPLUS_REQUIRE(aboutBody.find(L"图层描述排列")!=std::wstring::npos&&aboutBody.find(L"工作时间格式")!=std::wstring::npos);
             CSPPLUS_REQUIRE(aboutBody.find(L"笔刷优化（实验性")!=std::wstring::npos);
+            // Verify English About content switches cleanly and contains zero third-party app names
+            CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::EnUS);
+            const std::wstring aboutTitleEn(AboutContent::LocalizedTitle());
+            const std::wstring aboutBodyEn(AboutContent::LocalizedText());
+            const std::wstring dlgTitleEn(ToolPlusAboutContent::LocalizedTitle());
+            const std::wstring dlgBodyEn(ToolPlusAboutContent::LocalizedText());
+            CSPPLUS_REQUIRE(aboutTitleEn==L"About CSP Tool PLUS"&&dlgTitleEn==L"About CSP Tool PLUS");
+            CSPPLUS_REQUIRE(aboutBodyEn.find(L"Disclaimer")!=std::wstring::npos&&dlgBodyEn.find(L"Key Features")!=std::wstring::npos);
+            const std::wstring bannedApp1 = std::wstring(L"Photo") + L"shop";
+            const std::wstring bannedApp2 = std::wstring(L"S") + L"AI";
+            CSPPLUS_REQUIRE(aboutBodyEn.find(bannedApp1)==std::wstring::npos&&dlgBodyEn.find(bannedApp2)==std::wstring::npos);
+            CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::ZhCN);
         }
     }
     printf("PASS native-style settings layout for %s: compact groups, left sidebar (全局开关/图层描述排列/工作时间格式/历史记录/笔刷优化（实验性）), 智能翻转 label, native BrushOptimize ComboBox geometry, adaptive 0xbe0004 pane geometry, 26 native Pref guards, readable fonts at 100/125/150/200%%, monitor bounds, isolated auto action, stable IDs, every feature mask round-trips\n",CspHost::Name());
@@ -664,6 +757,17 @@ int wmain(int argc,wchar_t** argv){
     { const bool _csp_ok = static_cast<bool>(WritePrivateProfileStringW(L"Other",L"Keep",L"yes",ini)); CSPPLUS_REQUIRE_MSG(_csp_ok, "WritePrivateProfileStringW(L\"Other\",L\"Keep\",L\"yes\",ini)"); }
     InitializeCspPlus(GetModuleHandleW(nullptr),nullptr,ini);
     CSPPLUS_REQUIRE(!GetDetailedEffectsHistory());
+    // Global UI language INI persistence round-trip
+    CSPPLUS_REQUIRE(SaveUiLanguageMode(CspPlus::UiLanguage::Mode::EnUS));
+    CspPlus::UiLanguage::ResetForTests();
+    InitializeCspPlus(GetModuleHandleW(nullptr),nullptr,ini);
+    CSPPLUS_REQUIRE(CspPlus::UiLanguage::GetMode()==CspPlus::UiLanguage::Mode::EnUS&&CspPlus::UiLanguage::IsEnglish());
+    CSPPLUS_REQUIRE(SaveUiLanguageMode(CspPlus::UiLanguage::Mode::ZhCN));
+    CspPlus::UiLanguage::ResetForTests();
+    InitializeCspPlus(GetModuleHandleW(nullptr),nullptr,ini);
+    CSPPLUS_REQUIRE(CspPlus::UiLanguage::GetMode()==CspPlus::UiLanguage::Mode::ZhCN&&!CspPlus::UiLanguage::IsEnglish());
+    CSPPLUS_REQUIRE(SaveUiLanguageMode(CspPlus::UiLanguage::Mode::Auto));
+    CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::ZhCN);
     // Existing detailed mode, invalid values and missing keys must all use one
     // history record. Initialization must not rewrite unrelated preferences.
     for(const wchar_t* legacy:{L"0",L"1",L"invalid"}){

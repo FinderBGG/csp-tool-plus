@@ -3,6 +3,7 @@
 #include "CspPlus.h"
 #include "NativeBridge.h"
 #include "ChannelBBindings.h"
+#include "UiLanguage.h"
 #include <atomic>
 #include <cmath>
 #include <cstdio>
@@ -884,7 +885,7 @@ bool InjectHideScrollbarItem(void* menu, uint32_t cmdId) {
         }
     }
     alignas(16) unsigned char strBuf[0x30]{};
-    BuildBoundWideString(strBuf, L"隐藏滚动条");
+    BuildBoundWideString(strBuf, CspPlus::UiLanguage::Pick(L"隐藏滚动条", L"Hide Scrollbar"));
     NativeShared item{};
     RawFn<NativeShared*(*)(NativeShared*, unsigned, void*, unsigned)>(gBinding.rvaMenuMakeItem)(&item, 0, strBuf, cmdId);
     RawFn<void(*)(void*)>(gBinding.rvaPwStringDestroy)(strBuf);

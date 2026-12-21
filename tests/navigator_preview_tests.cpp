@@ -229,11 +229,15 @@ static void TestLiveRefreshFpsOptionsAndSanitize() {
     EXPECT_EQ(LiveRefreshIntervalUs(LiveRefreshFps::Fps120),   8333);
     EXPECT_EQ(LiveRefreshIntervalUs(LiveRefreshFps::Realtime), 0);
 
-    // Every option has a non-empty localized menu label
+    // Every option has a non-empty localized menu label in both Chinese and English
     for (size_t i = 0; i < kLiveRefreshOptionCount; ++i) {
-        const wchar_t* lbl = LiveRefreshMenuLabel(kLiveRefreshOptions[i]);
-        EXPECT_TRUE(lbl != nullptr && lbl[0] != L'\0');
+        const wchar_t* lblZh = LiveRefreshMenuLabel(kLiveRefreshOptions[i]);
+        const wchar_t* lblEn = LiveRefreshMenuLabelForLang(kLiveRefreshOptions[i], true);
+        EXPECT_TRUE(lblZh != nullptr && lblZh[0] != L'\0');
+        EXPECT_TRUE(lblEn != nullptr && lblEn[0] != L'\0');
     }
+    EXPECT_TRUE(std::wcscmp(LiveRefreshMenuLabelForLang(LiveRefreshFps::Off, true), L"Off") == 0);
+    EXPECT_TRUE(std::wcscmp(LiveRefreshMenuLabelForLang(LiveRefreshFps::Realtime, true), L"Realtime") == 0);
 }
 
 static void TestLiveRefreshPacerBehavior() {

@@ -17,6 +17,7 @@
 #include "CspPlusCoreApi.h"
 #include "CspPlusExports.h"
 #include "CspPlusInternal.h"
+#include "UiLanguage.h"
 #include <HostProfileV2.h>
 
 #include "TestAssert.h"
@@ -196,6 +197,31 @@ void TestHost(const wchar_t* tempIni) {
     CSPPLUS_REQUIRE(std::wcscmp(iniOut, tempIni) == 0);
 
     CSPPLUS_REQUIRE(CspPlusHost::GetHostLanguage() != 0);
+
+    // UiLanguage global mode + INI persistence + CspPlusHost::GetHostLanguage() integration
+    DeleteFileW(tempIni);
+    UiLanguage::ResetForTests();
+    CSPPLUS_REQUIRE(UiLanguage::ParseMode(L"auto") == UiLanguage::Mode::Auto);
+    CSPPLUS_REQUIRE(UiLanguage::ParseMode(L" zh-CN ") == UiLanguage::Mode::ZhCN);
+    CSPPLUS_REQUIRE(UiLanguage::ParseMode(L"en-US") == UiLanguage::Mode::EnUS);
+    CSPPLUS_REQUIRE(UiLanguage::ParseMode(L"English") == UiLanguage::Mode::EnUS);
+    CSPPLUS_REQUIRE(UiLanguage::ParseMode(L"invalid") == UiLanguage::Mode::Auto);
+    CSPPLUS_REQUIRE(UiLanguage::SaveToIni(tempIni, UiLanguage::Mode::EnUS));
+    CSPPLUS_REQUIRE(UiLanguage::GetMode() == UiLanguage::Mode::EnUS);
+    CSPPLUS_REQUIRE(UiLanguage::IsEnglish(false));
+    CSPPLUS_REQUIRE(UiLanguage::IsEnglish(true));
+    CSPPLUS_REQUIRE(CspPlusHost::GetHostLanguage() == 0x0409u);
+    UiLanguage::ResetForTests();
+    CSPPLUS_REQUIRE(CspPlusHost::GetHostLanguage() == 0x0409u); // lazy-loaded from tempIni
+    CSPPLUS_REQUIRE(UiLanguage::SaveToIni(tempIni, UiLanguage::Mode::ZhCN));
+    CSPPLUS_REQUIRE(!UiLanguage::IsEnglish(false));
+    CSPPLUS_REQUIRE(CspPlusHost::GetHostLanguage() == 0x0804u);
+    CSPPLUS_REQUIRE(UiLanguage::SaveToIni(tempIni, UiLanguage::Mode::Auto));
+    CSPPLUS_REQUIRE(!UiLanguage::IsEnglish(true));
+    CSPPLUS_REQUIRE(UiLanguage::ResolveLangId(true) == 0x0804u);
+    UiLanguage::ResetForTests();
+    DeleteFileW(tempIni);
+
     const auto theme = CspPlusHost::GetNativeThemeColors();
     CSPPLUS_REQUIRE(theme.panelBg != theme.textPrimary);
 

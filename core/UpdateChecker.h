@@ -1,6 +1,6 @@
 #pragma once
 /*
- * UpdateChecker.h — Zero-Telemetry Manual Update Check & Native Dialog for CSPPlusCore.dll
+ * UpdateChecker.h — Zero-Telemetry Manual Update Check & Launcher-Style Dialog for CSPPlusCore.dll
  *
  * Security & Privacy Guarantees:
  *   - Strictly user-initiated only (never called on startup or timer).
@@ -70,6 +70,60 @@ struct CheckResult {
     bool currentHostSupportedInLatest = false;
 };
 
+struct LauncherPalette {
+    bool isDark = true;
+    COLORREF windowBg = 0;
+    COLORREF captionBg = 0;
+    COLORREF cardBg = 0;
+    COLORREF notesWellBg = 0;
+    COLORREF border = 0;
+    COLORREF cardBorder = 0;
+    COLORREF divider = 0;
+    COLORREF textPrimary = 0;
+    COLORREF textBody = 0;
+    COLORREF textMuted = 0;
+    COLORREF accent = 0;
+    COLORREF accentHover = 0;
+    COLORREF accentPress = 0;
+    COLORREF secondaryBg = 0;
+    COLORREF secondaryHover = 0;
+    COLORREF secondaryPress = 0;
+    COLORREF chipBg = 0;
+    COLORREF chipHover = 0;
+    COLORREF chipPress = 0;
+    COLORREF closeHover = 0;
+    COLORREF closePress = 0;
+    COLORREF success = 0;
+    COLORREF successBg = 0;
+    COLORREF warn = 0;
+    COLORREF warnBg = 0;
+    COLORREF danger = 0;
+    COLORREF dangerBg = 0;
+    COLORREF infoBg = 0;
+};
+
+struct DialogLayout {
+    int winW = 0;
+    int winH = 0;
+    int cornerRadius = 0;
+    RECT headerRc{};
+    RECT iconRc{};
+    RECT titleRc{};
+    RECT closeBtnRc{};
+    RECT cardRc{};
+    RECT badgeRc{};
+    RECT headlineRc{};
+    RECT metaRc{};
+    RECT progressRc{};
+    RECT notesTitleRc{};
+    RECT notesFrameRc{};
+    RECT notesEditRc{};
+    RECT footerDividerRc{};
+    RECT retryBtnRc{};
+    RECT openBtnRc{};
+    RECT closeActionBtnRc{};
+};
+
 using FetchFn = bool (*)(const std::wstring& url, std::string& outBody, std::wstring& outErr, void* userCtx);
 
 bool ParseVersionTag(std::string_view text, VersionTag& out) noexcept;
@@ -90,7 +144,11 @@ CheckResult EvaluateEndpoints(
     void* userCtx,
     bool allowLoopbackForTests = false);
 
-// UI integration for 清漆层 menu (always invoked on host UI thread).
+// Launcher-style dialog theme & deterministic multi-DPI layout helpers (unit-tested).
+LauncherPalette GetLauncherPalette(bool isDark) noexcept;
+DialogLayout ComputeDialogLayout(UINT dpi, bool showOpenBtn, bool showRetryBtn, bool checking) noexcept;
+
+// UI integration for plugin menu (always invoked on host UI thread).
 bool IsDialogOpen() noexcept;
 void ShowUpdateDialog(HWND owner) noexcept;
 void Shutdown() noexcept;

@@ -10,6 +10,7 @@
 #include "HostProfileSession.h"
 #include "HostProfileV2Loader.h"
 #include "NativeSkin.h"
+#include "UiLanguage.h"
 
 #include <commctrl.h>
 
@@ -208,12 +209,18 @@ bool CspPlusHost::GetCurrentProjCanvasSize(uint32_t* outWidth, uint32_t* outHeig
 }
 
 LANGID CspPlusHost::GetHostLanguage() noexcept {
-    const auto fam = CspPlusAddresses::Family();
-    if (fam == CspProfileV2::HostFamily::UdmPro || fam == CspProfileV2::HostFamily::UdmEx || CspHost::IsUdm405()) {
-        return 0x0804u; // zh-CN
+    if (!UiLanguage::IsIniLoaded()) {
+        const std::wstring iniPath = GetConfigIniPathString();
+        if (!iniPath.empty()) {
+            UiLanguage::LoadFromIni(iniPath.c_str());
+        }
     }
-    const LANGID uiLang = GetUserDefaultUILanguage();
-    return uiLang != 0 ? uiLang : 0x0409u;
+    const auto fam = CspPlusAddresses::Family();
+    const bool isUdm = (fam == CspProfileV2::HostFamily::UdmPro ||
+                        fam == CspProfileV2::HostFamily::UdmEx ||
+                        CspHost::IsUdm405());
+    UiLanguage::SetHostIsUdm(isUdm);
+    return UiLanguage::ResolveLangId(isUdm);
 }
 
 NativeThemeColors CspPlusHost::GetNativeThemeColors() noexcept {

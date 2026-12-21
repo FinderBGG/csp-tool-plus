@@ -281,12 +281,21 @@ void PaintSlotEditor(HWND hwnd, HDC dc, const SlotEditorState* st) {
     auto oldFont = SelectObject(target, ui->font);
     SetBkMode(target, TRANSPARENT);
 
-    static constexpr const wchar_t* laneLabels[3] = {L"第 1 行", L"第 2 行", L"第 3 行"};
-    static constexpr const wchar_t* laneHints[3] = {
+    const bool isEn = CspPlus::UiLanguage::IsEnglish();
+    static constexpr const wchar_t* laneLabelsZh[3] = {L"第 1 行", L"第 2 行", L"第 3 行"};
+    static constexpr const wchar_t* laneLabelsEn[3] = {L"Line 1", L"Line 2", L"Line 3"};
+    static constexpr const wchar_t* laneHintsZh[3] = {
         L"（可拖入此处作为第 1 行）",
         L"（留空则忽略此行，可拖入此处）",
         L"（留空则仅显示前两行，可拖入此处）"
     };
+    static constexpr const wchar_t* laneHintsEn[3] = {
+        L"(Drop here for Line 1)",
+        L"(Empty = omit this line; drop here)",
+        L"(Empty = 2 lines only; drop here)"
+    };
+    const auto* laneLabels = isEn ? laneLabelsEn : laneLabelsZh;
+    const auto* laneHints = isEn ? laneHintsEn : laneHintsZh;
     for (int row = 0; row < LayerLabel::kMaxRows; ++row) {
         RECT lr{0, g.lane[row].top, g.track[row].left - ScalePx(4, ui->dpi), g.lane[row].bottom};
         SetTextColor(target, enabled ? ui->text : ui->muted);
@@ -418,9 +427,9 @@ LRESULT CALLBACK SlotEditorProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             *ui->selectedField = hit;
             if (onCheckbox) {
                 if (!ui->draft->ToggleVisible(hit)) {
-                    if (ui->statusText) *ui->statusText = L"至少保留一项显示，不能隐藏最后一个可见项。";
+                    if (ui->statusText) *ui->statusText = CspPlus::UiLanguage::Pick(L"至少保留一项显示，不能隐藏最后一个可见项。", L"At least one field must stay visible.");
                 } else {
-                    if (ui->statusText) *ui->statusText = L"拖拽标签可调整顺序或换行（支持 1~3 行），双击重命名仍编辑原图层名。";
+                    if (ui->statusText) *ui->statusText = CspPlus::UiLanguage::Pick(L"拖拽标签可调整顺序或换行（支持 1~3 行），双击重命名仍编辑原图层名。", L"Drag chips to reorder or move across 1–3 lines; double-click still renames the layer.");
                 }
                 NotifyHostChanged(ui);
             } else {
@@ -483,7 +492,7 @@ LRESULT CALLBACK SlotEditorProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
             if (GetCapture() == hwnd) ReleaseCapture();
             if (wasDragging) {
                 ui->draft->MoveField(field, row, idx);
-                if (ui->statusText) *ui->statusText = L"拖拽标签可调整顺序或换行（支持 1~3 行），双击重命名仍编辑原图层名。";
+                if (ui->statusText) *ui->statusText = CspPlus::UiLanguage::Pick(L"拖拽标签可调整顺序或换行（支持 1~3 行），双击重命名仍编辑原图层名。", L"Drag chips to reorder or move across 1–3 lines; double-click still renames the layer.");
                 NotifyHostChanged(ui);
             } else {
                 InvalidateRect(hwnd, nullptr, FALSE);
@@ -505,7 +514,7 @@ LRESULT CALLBACK SlotEditorProc(HWND hwnd, UINT msg, WPARAM wp, LPARAM lp) {
         if (wp == VK_DOWN && ui->draft->MoveDown(*ui->selectedField)) { NotifyHostChanged(ui); return 0; }
         if (wp == VK_SPACE) {
             if (!ui->draft->ToggleVisible(*ui->selectedField) && ui->statusText)
-                *ui->statusText = L"至少保留一项显示，不能隐藏最后一个可见项。";
+                *ui->statusText = CspPlus::UiLanguage::Pick(L"至少保留一项显示，不能隐藏最后一个可见项。", L"At least one field must stay visible.");
             NotifyHostChanged(ui);
             return 0;
         }
@@ -596,16 +605,17 @@ void DrawLayerLabelPreview(const DRAWITEMSTRUCT* d, const LayerLabelUiBridge* ui
     FillRect(target, &local, bgBr);
     DeleteObject(bgBr);
 
+    const bool isEn = CspPlus::UiLanguage::IsEnglish();
     SetBkMode(target, TRANSPARENT);
     if (!(IsLayerLabelDisplayReady() || CspHost::IsCsp515())) {
         auto oldF = SelectObject(target, ui->font);
         SetTextColor(target, ui->muted);
-        DrawTextW(target, L"当前仅 CSP 5.1.5 支持图层文字自定义排列", -1, &local, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(target, isEn ? L"Custom layer label layout is not supported on this host" : L"当前宿主版本暂不支持图层文字自定义排列", -1, &local, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(target, oldF);
     } else if (!ui->draft->enabled) {
         auto oldF = SelectObject(target, ui->font);
         SetTextColor(target, ui->muted);
-        DrawTextW(target, L"使用 CSP 默认的图层文字排列（未开启自定义）", -1, &local, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
+        DrawTextW(target, isEn ? L"Using default host layer label layout (custom disabled)" : L"使用 CSP 默认的图层文字排列（未开启自定义）", -1, &local, DT_CENTER | DT_VCENTER | DT_SINGLELINE);
         SelectObject(target, oldF);
     } else {
         struct Sample {
@@ -616,11 +626,17 @@ void DrawLayerLabelPreview(const DRAWITEMSTRUCT* d, const LayerLabelUiBridge* ui
             bool selected;
             COLORREF swatch;
         };
-        static constexpr Sample samples[3] = {
+        static constexpr Sample samplesZh[3] = {
             {L"线稿", 100, 0, L"正常", false, RGB(40, 40, 40)},
             {L"二分阴影", 65, 2, L"正片叠底", true, RGB(92, 108, 152)},
             {L"超长名称图层测试_最终版_v2", 40, 12, L"发光减淡", false, RGB(224, 178, 96)}
         };
+        static constexpr Sample samplesEn[3] = {
+            {L"Lineart", 100, 0, L"Normal", false, RGB(40, 40, 40)},
+            {L"Cel Shadow", 65, 2, L"Multiply", true, RGB(92, 108, 152)},
+            {L"LongLayerName_Final_v2", 40, 12, L"Glow Dodge", false, RGB(224, 178, 96)}
+        };
+        const Sample* samples = isEn ? samplesEn : samplesZh;
         const int rowH = (h - 2) / 3;
         HBRUSH divBrush = CreateSolidBrush(BlendColor(ui->panel, ui->border, 1, 2));
         HBRUSH selBrush = CreateSolidBrush(BlendColor(ui->panel, ui->accent, 2, 5));

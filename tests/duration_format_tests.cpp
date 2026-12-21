@@ -16,4 +16,9 @@ CSPPLUS_REQUIRE(!FormatDuration(L"'open",1000,out,err));
 CSPPLUS_REQUIRE(!FormatDuration(L"HH\\",1000,out,err));
 CSPPLUS_REQUIRE(!FormatDuration(L"文字",1000,out,err));
 CSPPLUS_REQUIRE(!FormatDuration(L"",1000,out,err));
-puts("PASS 14 duration format cases: zero, rollovers, >24h, days, literals, invalid input");}
+CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::ZhCN);
+CSPPLUS_REQUIRE(!FormatDuration(L"",1000,out,err)&&err.find(L"格式长度")!=std::wstring::npos);
+CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::EnUS);
+CSPPLUS_REQUIRE(!FormatDuration(L"",1000,out,err)&&err.find(L"Pattern length")!=std::wstring::npos);
+CspPlus::UiLanguage::ResetForTests();
+puts("PASS 16 duration format cases: zero, rollovers, >24h, days, literals, invalid input, bilingual errors");}

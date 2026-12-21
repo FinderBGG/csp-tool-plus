@@ -259,7 +259,7 @@ std::wstring HostDisplayNameWide() {
     }
     if (CspHost::IsCsp515()) return L"CLIP STUDIO PAINT 5.1.5";
     if (CspHost::IsCsp501()) return L"CLIP STUDIO PAINT 5.0.1";
-    if (CspHost::IsUdm405()) return L"优动漫 4.0.5";
+    if (CspHost::IsUdm405()) return CspPlus::UiLanguage::Pick(L"优动漫 PAINT", L"UDM PAINT");
     return L"CLIP STUDIO PAINT";
 }
 
@@ -298,7 +298,7 @@ bool ShowPrepared() {
         gApi.enabled(extraDiagnostics.p.object, 0);
     }
 
-    std::wstring headline = ToolPlusAboutContent::Name;
+    std::wstring headline = ToolPlusAboutContent::LocalizedName();
     headline += L"\r\n";
     headline += ToolPlusAboutContent::Version;
     if (CspProfileV2::HostProfileSession::Instance().DevOverrideActive()) {
@@ -308,22 +308,22 @@ bool ShowPrepared() {
     headline += HostDisplayNameWide();
     SetText(header, headline, gApi.staticText);
 
-    SetText(credit, L"版本说明：", gApi.staticText);
+    SetText(credit, ToolPlusAboutContent::LocalizedVersionNotesLabel(), gApi.staticText);
     gApi.visible(credit.p.object, 1);
 
     SetInt(body, 0, gApi.editable);
-    std::wstring text = ToolPlusAboutContent::Credit;
+    std::wstring text = ToolPlusAboutContent::LocalizedCredit();
     if (ToolPlusAboutContent::ProjectUrl[0] != L'\0') {
         text += L"\r\n";
         text += ToolPlusAboutContent::ProjectUrl;
     }
     text += L"\r\n\r\n";
-    text += ToolPlusAboutContent::Text;
+    text += ToolPlusAboutContent::LocalizedText();
     SetText(body, text, gApi.scrollText);
     SetInt(body, 10, gApi.fontSize);
 
     String title;
-    title.Set(ToolPlusAboutContent::Title);
+    title.Set(ToolPlusAboutContent::LocalizedTitle());
     gApi.title(window.p.object, title.bytes);
 
     gApi.center(window.p.object);

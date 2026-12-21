@@ -16,6 +16,7 @@
 #include "ColorMixModule.h"
 #include "TonalSmoothModule.h"
 #include "NativeFilterPassModule.h"
+#include "UiLanguage.h"
 #include "CspPlusCoreApi.h"
 #include "CspPlusInternal.h"
 #include <FeatureSettings.h>
@@ -452,17 +453,19 @@ void SetModuleStatusQueryCallback(CspProfileV2::ModuleStatus(*cb)(const char* mo
 void SetBrushOptimizeSupported(const wchar_t* ini, bool supported) noexcept {
     BrushOptimizeBridge::Prepare(ini, supported);
 }
+static inline bool UiEn() noexcept { return CspPlus::UiLanguage::IsEnglish(); }
+static inline const wchar_t* UiPick(const wchar_t* zh,const wchar_t* en) noexcept { return UiEn()?en:zh; }
 static const wchar_t* DegradedModuleStatusReason(const char* modKey){
     if(!modKey || !gQueryModuleStatus) return nullptr;
     using CspProfileV2::ModuleStatus;
     switch(gQueryModuleStatus(modKey)){
-    case ModuleStatus::ProfileMissing:  return L"当前宿主版本未适配（缺少 Profile）";
-    case ModuleStatus::GuardMismatch:   return L"字节签名校验未通过，已自动停用";
-    case ModuleStatus::OffsetMismatch:  return L"结构体偏移变化，已自动停用";
-    case ModuleStatus::VtableMismatch:  return L"虚表校验未通过，已自动停用";
-    case ModuleStatus::HookCollision:   return L"检测到 Hook 冲突，已自动停用";
-    case ModuleStatus::SafeModeBlocked: return L"安全模式已熔断该模块（连续崩溃保护）";
-    case ModuleStatus::InitFailed:      return L"模块初始化失败，已自动降级";
+    case ModuleStatus::ProfileMissing:  return UiPick(L"当前宿主版本未适配（缺少 Profile）", L"Not supported on this host build (missing profile)");
+    case ModuleStatus::GuardMismatch:   return UiPick(L"字节签名校验未通过，已自动停用", L"Byte signature guard mismatch; disabled automatically");
+    case ModuleStatus::OffsetMismatch:  return UiPick(L"结构体偏移变化，已自动停用", L"Struct offset mismatch; disabled automatically");
+    case ModuleStatus::VtableMismatch:  return UiPick(L"虚表校验未通过，已自动停用", L"Vtable check mismatch; disabled automatically");
+    case ModuleStatus::HookCollision:   return UiPick(L"检测到 Hook 冲突，已自动停用", L"Hook collision detected; disabled automatically");
+    case ModuleStatus::SafeModeBlocked: return UiPick(L"安全模式已熔断该模块（连续崩溃保护）", L"Disabled by Safe Mode (crash protection)");
+    case ModuleStatus::InitFailed:      return UiPick(L"模块初始化失败，已自动降级", L"Module initialization failed; degraded automatically");
     default: return nullptr;
     }
 }
@@ -506,6 +509,7 @@ enum {
     STATIC_SEP_LABEL_ID=123,STATIC_WT_FORMAT_LABEL_ID=124,STATIC_WT_HELP_ID=125,
     STATIC_FLIP_HOLD_LABEL_ID=126,ID_FLIP_HOLD_INTERVAL=127,STATIC_FLIP_HOLD_UNIT_ID=128,
     STATIC_FILTER3_ID=129,STATIC_FILTER4_ID=130,STATIC_FILTER5_ID=131,STATIC_FILTER6_ID=132,
+    ID_UI_LANG_LABEL=133,ID_UI_LANG_COMBO=134,
     FEATURE_FIRST=200,
     ID_LL_ENABLE=300,ID_LL_SLOT_EDITOR=301,ID_LL_SELECTED_TEXT=302,
     ID_LL_MOVE_LEFT=303,ID_LL_MOVE_RIGHT=304,ID_LL_MOVE_UP=305,ID_LL_MOVE_DOWN=306,
@@ -529,27 +533,36 @@ enum {
 };
 // Control IDs and persisted feature bits are independent of the visual order.
 // Keep the original IDs and native group layout intact on the Global Switches page.
-struct FunctionControl {uint32_t bit;int id;const wchar_t* label;int y;int x=38,width=408;};
-struct FunctionGroup {const wchar_t* title;int y,height;};
+struct FunctionControl {uint32_t bit;int id;const wchar_t* label;int y;int x=38,width=408;const wchar_t* labelEn=nullptr;};
+struct FunctionGroup {const wchar_t* title;int y,height;const wchar_t* titleEn=nullptr;};
 static constexpr uint32_t kTonalSmoothUnifiedMask=
     CspFeatures::HSV|CspFeatures::ColorBalance|CspFeatures::ToneCurve|TonalSmoothModule::Feature;
 static constexpr FunctionControl cspFunctionControls[]={
-    {kTonalSmoothUnifiedMask,FEATURE_FIRST,L"色调调整流畅化",29,38,212},
-    {CspFeatures::SmoothTransform,FEATURE_FIRST+6,L"流畅变形",29,260,186},
-    {ScrollbarHideModule::Feature,FEATURE_FIRST+10,L"隐藏面板滚动条",50,38,212},
-    {BlendModePreviewModule::Feature,FEATURE_FIRST+12,L"混合模式悬停预览",50,260,186},
-    {CspFeatures::ApplyEffects,FEATURE_FIRST+4,L"应用后期组",96},
-    {CspFeatures::TimeLapse,FEATURE_FIRST+3,L"延时摄影导出优化",142,38,212},
-    {VhsvModule::Feature,FEATURE_FIRST+7,L"V-HSV色彩空间",142,260,186},
-    {MixPaletteModule::Feature,FEATURE_FIRST+11,L"混色操作统一",163,38,212},
-    {SearchBoxPopupModule::Feature,FEATURE_FIRST+14,L"窄搜索框浮窗展开",163,260,186},
-    {CanvasFlipModule::Feature,FEATURE_FIRST+9,L"智能翻转",184,38,88},
-    {NavigatorPreviewModule::Feature,FEATURE_FIRST+13,L"导航器增强",205,38,212},
-    {ColorMixModule::Feature,FEATURE_FIRST+15,L"混合模式增强",205,260,186}
+    {kTonalSmoothUnifiedMask,FEATURE_FIRST,L"色调调整流畅化",29,38,212,L"Smooth Tonal Adjust"},
+    {CspFeatures::SmoothTransform,FEATURE_FIRST+6,L"流畅变形",29,260,186,L"Smooth Transform"},
+    {ScrollbarHideModule::Feature,FEATURE_FIRST+10,L"隐藏面板滚动条",50,38,212,L"Hide Panel Scrollbars"},
+    {BlendModePreviewModule::Feature,FEATURE_FIRST+12,L"混合模式悬停预览",50,260,186,L"Blend Hover Preview"},
+    {CspFeatures::ApplyEffects,FEATURE_FIRST+4,L"应用后期组",96,38,408,L"Apply Effects Group"},
+    {CspFeatures::TimeLapse,FEATURE_FIRST+3,L"延时摄影导出优化",142,38,212,L"Timelapse Export+"},
+    {VhsvModule::Feature,FEATURE_FIRST+7,L"V-HSV色彩空间",142,260,186,L"V-HSV Color Space"},
+    {MixPaletteModule::Feature,FEATURE_FIRST+11,L"混色操作统一",163,38,212,L"Unified Mix Palette"},
+    {SearchBoxPopupModule::Feature,FEATURE_FIRST+14,L"窄搜索框浮窗展开",163,260,186,L"Search Box Popup"},
+    {CanvasFlipModule::Feature,FEATURE_FIRST+9,L"智能翻转",184,38,88,L"Smart Flip"},
+    {NavigatorPreviewModule::Feature,FEATURE_FIRST+13,L"导航器增强",205,38,212,L"Navigator Plus"},
+    {ColorMixModule::Feature,FEATURE_FIRST+15,L"混合模式增强",205,260,186,L"Enhanced Blending"}
 };
 static constexpr FunctionGroup cspFunctionGroups[]={
-    {L"视觉优化",10,63},{L"自动动作",77,42},{L"更好的...",123,105},{L"性能优化",232,42}
+    {L"视觉优化",10,63,L"Visual"},
+    {L"自动动作",77,42,L"Auto Actions"},
+    {L"更好的...",123,105,L"Workflow..."},
+    {L"性能优化",232,42,L"Performance"}
 };
+static inline const wchar_t* FunctionControlLabel(const FunctionControl& c) noexcept {
+    return (UiEn()&&c.labelEn)?c.labelEn:c.label;
+}
+static inline const wchar_t* FunctionGroupTitle(const FunctionGroup& g) noexcept {
+    return (UiEn()&&g.titleEn)?g.titleEn:g.title;
+}
 struct FunctionLayout {
     const FunctionControl* controls;size_t count;
     const FunctionGroup* groups;size_t groupCount;
@@ -562,16 +575,21 @@ static FunctionLayout GetFunctionLayout(){
 struct SidebarTabEntry {
     SettingsPage page;
     const wchar_t* label;
+    const wchar_t* labelEn;
 };
 // Temporarily hide the 历史记录 tab in the left sidebar while preserving HistoryModule & Page 3 code intact.
 static constexpr SidebarTabEntry kVisibleSidebarTabs[]={
-    {SettingsPage::Tools,        L"全局开关"},
-    {SettingsPage::LayerLabel,   L"图层描述排列"},
-    {SettingsPage::WorkTime,     L"工作时间格式"},
-    {SettingsPage::BrushOptimize,L"笔刷优化（实验性）"},
-    {SettingsPage::BrushSizeHud, L"画笔浮窗"},
+    {SettingsPage::Tools,        L"全局开关",          L"Global Switches"},
+    {SettingsPage::LayerLabel,   L"图层描述排列",      L"Layer Labels"},
+    {SettingsPage::WorkTime,     L"工作时间格式",      L"Work Time"},
+    {SettingsPage::BrushOptimize,L"笔刷优化（实验性）",L"Brush Opt (Beta)"},
+    {SettingsPage::BrushSizeHud, L"画笔浮窗",          L"Brush Quick HUD"},
 };
 static constexpr int kVisibleSidebarTabCount=static_cast<int>(_countof(kVisibleSidebarTabs));
+static inline const wchar_t* SidebarTabLabel(int idx) noexcept {
+    if(idx<0||idx>=kVisibleSidebarTabCount)return L"";
+    return UiEn()?kVisibleSidebarTabs[idx].labelEn:kVisibleSidebarTabs[idx].label;
+}
 static constexpr int SidebarIndexForPage(SettingsPage page) noexcept {
     for(int i=0;i<kVisibleSidebarTabCount;++i){
         if(kVisibleSidebarTabs[i].page==page)return i;
@@ -1065,7 +1083,8 @@ static bool SaveBrushOptimizeSettings(const BrushOptimizeConfig& next,std::wstri
     const BrushOptimizeConfig effectiveNext=next.Effective();
     HWND owner=Owner();
     if(available&&!BrushOptimizeBridge::Apply(owner,effectiveNext)){
-        if(errorOut)*errorOut=L"笔刷优化未能立即生效（请确认未在进行 45 秒/15 秒诊断记录）。";
+        if(errorOut)*errorOut=UiPick(L"笔刷优化未能立即生效（请确认未在进行 45 秒/15 秒诊断记录）。",
+                                     L"Brush Optimization could not apply immediately (ensure no diagnostic capture is running).");
         return false;
     }
     wchar_t natBuf[4]{static_cast<wchar_t>(L'0'+(next.naturalMediaMode&3u)),0};
@@ -1089,7 +1108,8 @@ static bool SaveBrushOptimizeSettings(const BrushOptimizeConfig& next,std::wstri
         if(available){
             if(!BrushOptimizeBridge::Apply(owner,previousLive))CspIdleLog("ERROR: BrushOptimize rollback failed after INI save failure.");
         }
-        if(errorOut)*errorOut=L"无法保存笔刷优化配置，请检查安装目录的写入权限。";
+        if(errorOut)*errorOut=UiPick(L"无法保存笔刷优化配置，请检查安装目录的写入权限。",
+                                     L"Failed to save Brush Optimization settings. Please check config write permissions.");
         return false;
     }
     // Modern CSP_BrushLab.dll (flags & 0x3000) hot-applies Natural Media & Predictive Cap via ABI
@@ -1188,12 +1208,14 @@ static bool RemoveFileIfPresent(const std::wstring& path){
 static bool Save(const ExperimentalSentinelConfig& next,std::wstring* errorOut=nullptr){
     const std::wstring dir=ResolveDir();
     if(dir.empty()){
-        if(errorOut)*errorOut=L"无法定位 %LOCALAPPDATA%\\CSPPlus 目录，请检查环境变量设置。";
+        if(errorOut)*errorOut=UiPick(L"无法定位 %LOCALAPPDATA%\\CSPPlus 目录，请检查环境变量设置。",
+                                     L"Cannot locate %LOCALAPPDATA%\\CSPPlus. Please check environment variables.");
         return false;
     }
     const uint8_t mode=(next.naturalMediaMode<=3u)?next.naturalMediaMode:3u;
     if((next.predictiveStroke||mode!=0u)&&!EnsureDirExists(dir)){
-        if(errorOut)*errorOut=L"无法创建 %LOCALAPPDATA%\\CSPPlus 目录，请检查写入权限。";
+        if(errorOut)*errorOut=UiPick(L"无法创建 %LOCALAPPDATA%\\CSPPlus 目录，请检查写入权限。",
+                                     L"Cannot create %LOCALAPPDATA%\\CSPPlus. Please check write permissions.");
         return false;
     }
     const std::wstring predPath=dir+L"\\ENABLE_PREDICTIVE_STROKE";
@@ -1201,7 +1223,8 @@ static bool Save(const ExperimentalSentinelConfig& next,std::wstring* errorOut=n
     const bool prevPred=FileExistsNonDir(predPath);
     const bool predOk=next.predictiveStroke?WriteFileBytes(predPath,"",0):RemoveFileIfPresent(predPath);
     if(!predOk){
-        if(errorOut)*errorOut=L"无法写入 ENABLE_PREDICTIVE_STROKE 标记文件，请检查目录权限。";
+        if(errorOut)*errorOut=UiPick(L"无法写入 ENABLE_PREDICTIVE_STROKE 标记文件，请检查目录权限。",
+                                     L"Failed to write ENABLE_PREDICTIVE_STROKE marker file. Check folder permissions.");
         return false;
     }
     bool natOk=false;
@@ -1214,7 +1237,8 @@ static bool Save(const ExperimentalSentinelConfig& next,std::wstring* errorOut=n
     if(!natOk){
         if(prevPred)WriteFileBytes(predPath,"",0);
         else RemoveFileIfPresent(predPath);
-        if(errorOut)*errorOut=L"无法写入 ENABLE_NATURAL_MEDIA 标记文件，请检查目录权限。";
+        if(errorOut)*errorOut=UiPick(L"无法写入 ENABLE_NATURAL_MEDIA 标记文件，请检查目录权限。",
+                                     L"Failed to write ENABLE_NATURAL_MEDIA marker file. Check folder permissions.");
         return false;
     }
     char line[128];
@@ -1289,18 +1313,28 @@ static int FilterSlotIndexForControlId(int id) noexcept {
     }
     return -1;
 }
+static bool SaveUiLanguageMode(CspPlus::UiLanguage::Mode mode){
+    const wchar_t* val=CspPlus::UiLanguage::ModeToIniValue(mode);
+    if(!SaveConfig([&](const wchar_t* path){
+        return WritePrivateProfileStringW(L"UI",L"Language",val,path)!=FALSE;
+    }))return false;
+    CspPlus::UiLanguage::SetMode(mode);
+    return true;
+}
 static std::wstring JoinFilterItemPreview(const std::vector<std::wstring>& items){
     std::wstring joined;
+    const bool isEn=UiEn();
     const size_t showCount=(std::min)(items.size(),static_cast<size_t>(5));
     for(size_t i=0;i<showCount;++i){
-        if(i>0)joined+=L"、";
+        if(i>0)joined+=isEn?L", ":L"、";
         joined+=items[i];
     }
-    if(items.size()>showCount)joined+=L" 等";
+    if(items.size()>showCount)joined+=isEn?L", ...":L" 等";
     return joined;
 }
 static std::vector<FilterCategorySlot> BuildFilterCategorySlots(const CspFeatures::State& features){
     std::vector<FilterCategorySlot> slots;
+    const bool isEn=UiEn();
     const auto liveCats=GetLoadedSmoothFilterCategories();
     const uint64_t fmask=static_cast<uint64_t>(features.filters)|CspPlus::CspPlusModules::GetLoadedSmoothFiltersMask();
     const bool nativePassesActive=NativeFilterPassModule::IsActive();
@@ -1313,37 +1347,55 @@ static std::vector<FilterCategorySlot> BuildFilterCategorySlots(const CspFeature
             totalItems+=cat.itemNames.size();
         }
     }else if(fmask!=0ULL){
-        if(fmask&((1ULL<<0)|(1ULL<<1)|(1ULL<<2)|(1ULL<<3)|(1ULL<<4)|(1ULL<<15)|(1ULL<<16)|(1ULL<<17)))catNames.push_back(L"模糊");
-        if(fmask&((1ULL<<18)|(1ULL<<19)))catNames.push_back(L"修正线条绘制");
-        if(fmask&((1ULL<<5)|(1ULL<<6)|(1ULL<<7)|(1ULL<<8)|(1ULL<<9)|(1ULL<<10)|(1ULL<<11)|(1ULL<<12)|(1ULL<<13)|(1ULL<<14)))catNames.push_back(L"变换");
-        if(fmask&((1ULL<<20)|(1ULL<<21)|(1ULL<<22)))catNames.push_back(L"锐化");
-        if(fmask&((1ULL<<23)|(1ULL<<24)|(1ULL<<25)|(1ULL<<26)|(1ULL<<27)|(1ULL<<28)|(1ULL<<29)))catNames.push_back(L"效果");
-        if(fmask&(1ULL<<30))catNames.push_back(L"描画");
+        if(fmask&((1ULL<<0)|(1ULL<<1)|(1ULL<<2)|(1ULL<<3)|(1ULL<<4)|(1ULL<<15)|(1ULL<<16)|(1ULL<<17)))catNames.push_back(isEn?L"Blur":L"模糊");
+        if(fmask&((1ULL<<18)|(1ULL<<19)))catNames.push_back(isEn?L"Correct line":L"修正线条绘制");
+        if(fmask&((1ULL<<5)|(1ULL<<6)|(1ULL<<7)|(1ULL<<8)|(1ULL<<9)|(1ULL<<10)|(1ULL<<11)|(1ULL<<12)|(1ULL<<13)|(1ULL<<14)))catNames.push_back(isEn?L"Distort":L"变换");
+        if(fmask&((1ULL<<20)|(1ULL<<21)|(1ULL<<22)))catNames.push_back(isEn?L"Sharpen":L"锐化");
+        if(fmask&((1ULL<<23)|(1ULL<<24)|(1ULL<<25)|(1ULL<<26)|(1ULL<<27)|(1ULL<<28)|(1ULL<<29)))catNames.push_back(isEn?L"Effect":L"效果");
+        if(fmask&(1ULL<<30))catNames.push_back(isEn?L"Render":L"描画");
     }
 
     const bool loaded=!liveCats.empty()||(fmask!=0ULL)||nativePassesActive;
     const bool dualMenu=IsDualFilterMenuEnabled();
     FilterCategorySlot slot{};
-    slot.categoryName=L"流畅滤镜";
-    slot.label=loaded?L"流畅滤镜：已加载":L"流畅滤镜：未加载";
+    slot.categoryName=isEn?L"Smooth Filters":L"流畅滤镜";
+    slot.label=loaded?(isEn?L"Smooth Filters: Loaded":L"流畅滤镜：已加载")
+                     :(isEn?L"Smooth Filters: Not Loaded":L"流畅滤镜：未加载");
     slot.loaded=loaded;
     if(loaded){
-        const wchar_t* menuHint=dualMenu
-            ? L"，位于「滤镜++」菜单并支持 GPU 加速实时预览（双菜单对比模式）。"
-            : L"，已无缝接入「滤镜」菜单并支持 GPU 加速实时预览。";
-        if(!catNames.empty()){
-            slot.tip=L"流畅滤镜：已加载（"+JoinFilterItemPreview(catNames)+L"）";
-            if(totalItems>0){
-                slot.tip+=L"，共 "+std::to_wstring(totalItems)+L" 项";
+        if(isEn){
+            const wchar_t* menuHint=dualMenu
+                ? L", mounted in Filter++ with GPU live preview (dual-menu mode)."
+                : L", integrated into Filter menu with GPU live preview.";
+            if(!catNames.empty()){
+                slot.tip=L"Smooth Filters: Loaded ("+JoinFilterItemPreview(catNames)+L")";
+                if(totalItems>0)slot.tip+=L", "+std::to_wstring(totalItems)+L" items";
+                slot.tip+=menuHint;
+            }else{
+                slot.tip=dualMenu
+                    ? L"Smooth Filters: Loaded in Filter++ with GPU live preview (dual-menu mode)."
+                    : L"Smooth Filters: Loaded in Filter menu with GPU live preview.";
             }
-            slot.tip+=menuHint;
         }else{
-            slot.tip=dualMenu
-                ? L"流畅滤镜：组件已加载，位于「滤镜++」菜单并支持 GPU 加速实时预览（双菜单对比模式）。"
-                : L"流畅滤镜：组件已加载，已无缝接入「滤镜」菜单并支持 GPU 加速实时预览。";
+            const wchar_t* menuHint=dualMenu
+                ? L"，位于「滤镜++」菜单并支持 GPU 加速实时预览（双菜单对比模式）。"
+                : L"，已无缝接入「滤镜」菜单并支持 GPU 加速实时预览。";
+            if(!catNames.empty()){
+                slot.tip=L"流畅滤镜：已加载（"+JoinFilterItemPreview(catNames)+L"）";
+                if(totalItems>0){
+                    slot.tip+=L"，共 "+std::to_wstring(totalItems)+L" 项";
+                }
+                slot.tip+=menuHint;
+            }else{
+                slot.tip=dualMenu
+                    ? L"流畅滤镜：组件已加载，位于「滤镜++」菜单并支持 GPU 加速实时预览（双菜单对比模式）。"
+                    : L"流畅滤镜：组件已加载，已无缝接入「滤镜」菜单并支持 GPU 加速实时预览。";
+            }
         }
     }else{
-        slot.tip=L"流畅滤镜：组件加载状态只读显示；安装流畅滤镜组件后，将自动接入「滤镜」菜单并支持 GPU 加速实时预览。";
+        slot.tip=isEn
+            ? L"Smooth Filters: Read-only status. Once installed, smooth filters integrate into the Filter menu with GPU live preview."
+            : L"流畅滤镜：组件加载状态只读显示；安装流畅滤镜组件后，将自动接入「滤镜」菜单并支持 GPU 加速实时预览。";
     }
     slots.push_back(std::move(slot));
     return slots;
@@ -1363,8 +1415,11 @@ struct DialogState {
     std::function<void()> onSyncNativeBrushCombo;
     std::function<void()> onSyncNativeEdits;
     std::function<void(int,const std::wstring&)> onSetNativeEditText;
+    std::function<void()> onLanguageChanged;
     std::wstring lastCommitError;
 
+    CspPlus::UiLanguage::Mode uiLangDraft=CspPlus::UiLanguage::Mode::Auto;
+    CspPlus::UiLanguage::Mode initialUiLang=CspPlus::UiLanguage::Mode::Auto;
     bool featuresLoaded=false;
     bool coreFeaturesLoaded=false;
     CspFeatures::State features{};
@@ -1378,7 +1433,8 @@ struct DialogState {
     LayerLabel::Style layerDraft=LayerLabel::DefaultStyle(false);
     LayerLabel::Style initialLayerStyle=LayerLabel::DefaultStyle(false);
     LayerLabel::Field selectedField=LayerLabel::Field::Name;
-    std::wstring layerStatus=L"拖拽标签可调整顺序或换行（支持 1~3 行），双击重命名仍编辑原图层名。";
+    std::wstring layerStatus=UiPick(L"拖拽标签可调整顺序或换行（支持 1~3 行），双击重命名仍编辑原图层名。",
+                                    L"Drag chips to reorder or move across 1–3 lines; double-click still renames the layer.");
     LayerLabelUiBridge llBridge{};
     HWND slotEditor=nullptr;
     HWND sidebar=nullptr;
@@ -1529,7 +1585,7 @@ static void RefreshFilterCategorySlots(DialogState* s){
 static const wchar_t* TightControlLabelText(const DialogState* s,int id){
     if(s){
         for(size_t i=0;i<s->functionLayout.count;++i){
-            if(s->functionLayout.controls[i].id==id)return s->functionLayout.controls[i].label;
+            if(s->functionLayout.controls[i].id==id)return FunctionControlLabel(s->functionLayout.controls[i]);
         }
     }
     const int filterSlotIdx=FilterSlotIndexForControlId(id);
@@ -1540,47 +1596,50 @@ static const wchar_t* TightControlLabelText(const DialogState* s,int id){
                 :L"";
         }
         if(filterSlotIdx==0){
-            return (s&&(s->features.filters||NativeFilterPassModule::IsActive()))?L"流畅滤镜：已加载":L"流畅滤镜：未加载";
+            return (s&&(s->features.filters||NativeFilterPassModule::IsActive()))
+                ?UiPick(L"流畅滤镜：已加载",L"Smooth Filters: Loaded")
+                :UiPick(L"流畅滤镜：未加载",L"Smooth Filters: Not Loaded");
         }
         return L"";
     }
     switch(id){
-    case STATIC_FLIP_HOLD_LABEL_ID:return L"长按间隔";
-    case STATIC_FLIP_HOLD_UNIT_ID:return L"s（上限 1s，0 不限频）";
-    case ID_LL_ENABLE:return L"开启自定义图层文字排列";
-    case ID_LL_HIDE_OPACITY100:return L"不透明度为 100% 时省略";
-    case ID_LL_HIDE_NORMAL_BLEND:return L"混合模式为“正常”时省略";
-    case ENABLE_ID:return L"开启自定义格式";
-    case ID_HIST_SKIP_ROTATE_FLIP:return L"不记录“旋转/翻转画布”";
-    case ID_BRUSH_MASTER:return L"开启笔刷优化（实验性）";
-    case ID_BRUSH_CATCHUP:return L"路径补画（鼠标/数位笔）";
-    case ID_BRUSH_TIP_CURSOR:return L"笔尖跟随（保留原生轮廓）";
-    case ID_BRUSH_OWNED_CPU:return L"CPU 并行加速";
-    case ID_BRUSH_GPU_VRAM:return L"GPU 显存加速";
-    case ID_BRUSH_VRAM_MIPMAP:return L"大素材滤波采样（近似）";
-    case ID_BRUSH_DRAWING_OPT:return L"高品质绘制加速";
-    case ID_BRUSH_REGION_TAIL:return L"行尾批次优化";
-    case ID_BRUSH_HOVER_DEDUP:return L"合并悬停重绘";
-    case ID_BRUSH_PACING:return L"8 ms 展示节拍";
-    case ID_BRUSH_DRAG_OPT:return L"调整笔刷大小去重";
-    case ID_BRUSH_PREVIEW_QUEUE:return L"合并预览刷新";
-    case ID_BRUSH_TIP_COLOR:return L"笔尖着色（修饰键预览）";
-    case ID_BRUSH_PREDICTIVE:return L"1 帧预测笔帽与起笔防尖刺";
-    case ID_BRUSH_NATURAL_MEDIA:return L"湿混色风格增强（自然媒介）";
-    case ID_HUD_ENABLE:return L"按住修饰键时自动显示快捷浮窗";
-    case ID_HUD_MOD_LABEL:return L"触发修饰键：";
+    case ID_UI_LANG_LABEL:return UiPick(L"界面语言",L"Language");
+    case STATIC_FLIP_HOLD_LABEL_ID:return UiPick(L"长按间隔",L"Hold:");
+    case STATIC_FLIP_HOLD_UNIT_ID:return UiPick(L"s（上限 1s，0 不限频）",L"s (max 1s, 0=off)");
+    case ID_LL_ENABLE:return UiPick(L"开启自定义图层文字排列",L"Enable custom layer label layout");
+    case ID_LL_HIDE_OPACITY100:return UiPick(L"不透明度为 100% 时省略",L"Omit 100% opacity");
+    case ID_LL_HIDE_NORMAL_BLEND:return UiPick(L"混合模式为“正常”时省略",L"Omit Normal blend");
+    case ENABLE_ID:return UiPick(L"开启自定义格式",L"Enable custom format");
+    case ID_HIST_SKIP_ROTATE_FLIP:return UiPick(L"不记录“旋转/翻转画布”",L"Skip \"Rotate/Flip Canvas\" in History");
+    case ID_BRUSH_MASTER:return UiPick(L"开启笔刷优化（实验性）",L"Enable Brush Optimization (Beta)");
+    case ID_BRUSH_CATCHUP:return UiPick(L"路径补画（鼠标/数位笔）",L"Path Catch-up (Mouse / Pen)");
+    case ID_BRUSH_TIP_CURSOR:return UiPick(L"笔尖跟随（保留原生轮廓）",L"Brush Tip Cursor Follow (Native Outline)");
+    case ID_BRUSH_OWNED_CPU:return UiPick(L"CPU 并行加速",L"CPU Parallel Pool");
+    case ID_BRUSH_GPU_VRAM:return UiPick(L"GPU 显存加速",L"GPU VRAM Acceleration");
+    case ID_BRUSH_VRAM_MIPMAP:return UiPick(L"大素材滤波采样（近似）",L"Large Tip Filter (Approx)");
+    case ID_BRUSH_DRAWING_OPT:return UiPick(L"高品质绘制加速",L"High-Quality Draw Opt");
+    case ID_BRUSH_REGION_TAIL:return UiPick(L"行尾批次优化",L"Region Tail Batching");
+    case ID_BRUSH_HOVER_DEDUP:return UiPick(L"合并悬停重绘",L"Dedup Hover Repaints");
+    case ID_BRUSH_PACING:return UiPick(L"8 ms 展示节拍",L"8 ms Display Pacing");
+    case ID_BRUSH_DRAG_OPT:return UiPick(L"调整笔刷大小去重",L"Dedup Size-Drag Repaint");
+    case ID_BRUSH_PREVIEW_QUEUE:return UiPick(L"合并预览刷新",L"Coalesce Preview Queue");
+    case ID_BRUSH_TIP_COLOR:return UiPick(L"笔尖着色（修饰键预览）",L"Live Tip Color Preview (Modifier HUD)");
+    case ID_BRUSH_PREDICTIVE:return UiPick(L"1 帧预测笔帽与起笔防尖刺",L"1-Frame Predictive Cap & Spike Filter");
+    case ID_BRUSH_NATURAL_MEDIA:return UiPick(L"湿混色风格增强（自然媒介）",L"Natural Media Wet Mix");
+    case ID_HUD_ENABLE:return UiPick(L"按住修饰键时自动显示快捷浮窗",L"Show Quick HUD while holding modifiers");
+    case ID_HUD_MOD_LABEL:return UiPick(L"触发修饰键：",L"Modifiers:");
     case ID_HUD_MOD_CTRL:return L"Ctrl";
     case ID_HUD_MOD_ALT:return L"Alt";
     case ID_HUD_MOD_SHIFT:return L"Shift";
-    case ID_HUD_MOD_HINT:return L"快捷键见「清漆层 → 画笔浮窗」";
+    case ID_HUD_MOD_HINT:return UiPick(L"快捷键见「清漆层 → 画笔浮窗」",L"Shortcut: Tool PLUS → HUD");
     default:
         if(id>=ID_HUD_ITEM_FIRST&&id<ID_HUD_ITEM_FIRST+static_cast<int>(BrushSizeHudMath::kItemCount)){
-            const auto idx=static_cast<size_t>(id-ID_HUD_ITEM_FIRST);
-            switch(static_cast<BrushSizeHudMath::ItemId>(idx)){
-            case BrushSizeHudMath::ItemId::MixColor:     return L"墨水量（混色）";
-            case BrushSizeHudMath::ItemId::MixAlpha:     return L"颜料浓度（混色）";
-            case BrushSizeHudMath::ItemId::ColorStretch: return L"色彩延伸（混色）";
-            default: return BrushSizeHudMath::kItemSpecs[idx].label;
+            const auto itemId=static_cast<BrushSizeHudMath::ItemId>(id-ID_HUD_ITEM_FIRST);
+            switch(itemId){
+            case BrushSizeHudMath::ItemId::MixColor:     return UiPick(L"墨水量（混色）",L"Paint Amt (Mix)");
+            case BrushSizeHudMath::ItemId::MixAlpha:     return UiPick(L"颜料浓度（混色）",L"Paint Den (Mix)");
+            case BrushSizeHudMath::ItemId::ColorStretch: return UiPick(L"色彩延伸（混色）",L"Color Stretch (Mix)");
+            default: return BrushSizeHudMath::ItemLabel(itemId);
             }
         }
         return nullptr;
@@ -1695,10 +1754,16 @@ static bool ComputePageControlRect(const DialogState* s,int id,RECT& out){
         return set(lx,rowY,clampedW,20);
     }
     if(id==STATIC_TOOLS_TIP_ID)return set(pm.innerX+38,layout.tipY+pm.yShift,pm.innerW-38,layout.tipH);
-    if(id==ERROR_ID){
+    {
         const int errY=layout.errorY+pm.yShift;
         const int errH=s->nativeHosted?std::clamp(pm.bodyH-errY,26,36):36;
-        return set(pm.groupX,errY,pm.groupW,errH);
+        const int langComboW=136;
+        const int langLblW=FitTightControlWidth(s,TightControlLabelText(s,ID_UI_LANG_LABEL),84,false);
+        const int langGap=6;
+        const int langTotalW=langLblW+langGap+langComboW;
+        if(id==ID_UI_LANG_COMBO)return set(pm.groupX+pm.groupW-langComboW,errY,langComboW,23);
+        if(id==ID_UI_LANG_LABEL)return set(pm.groupX+pm.groupW-langTotalW,errY+3,langLblW,20);
+        if(id==ERROR_ID)return set(pm.groupX,errY,(std::max)(120,pm.groupW-langTotalW-8),errH);
     }
 
     // Page 1: 文字样式
@@ -1841,10 +1906,13 @@ static void SyncPageControlPositions(DialogState* s){
 static bool IsBrushComboBoxId(int id){
     return id==ID_BRUSH_CATCHUP_GUIDE||id==ID_BRUSH_VRAM_MIPMAP_MODE||id==ID_BRUSH_NATURAL_MEDIA_MODE;
 }
+static bool IsOwnerDrawComboBoxId(int id){
+    return IsBrushComboBoxId(id)||id==ID_UI_LANG_COMBO;
+}
 static void ReflowDialogControls(DialogState* s){
     SyncPageControlPositions(s);
     auto scaledHeight=[&](const DialogState::ControlLayout& c){
-        return s->Scale(IsBrushComboBoxId(c.id)?110:c.height);
+        return s->Scale(IsOwnerDrawComboBoxId(c.id)?110:c.height);
     };
     auto positions=BeginDeferWindowPos(static_cast<int>(s->controls.size()));
     if(positions){
@@ -1854,7 +1922,7 @@ static void ReflowDialogControls(DialogState* s){
             if(!positions)break;
         }
         if(positions&&EndDeferWindowPos(positions)){
-            for(const auto& control:s->controls)if(IsBrushComboBoxId(control.id))SyncComboBoxMetrics(control.window,s);
+            for(const auto& control:s->controls)if(IsOwnerDrawComboBoxId(control.id))SyncComboBoxMetrics(control.window,s);
             if(s->nativeBrushCombo&&s->onSyncNativeBrushCombo)s->onSyncNativeBrushCombo();
             else if(s->nativeEditBoxes&&s->onSyncNativeEdits)s->onSyncNativeEdits();
             return;
@@ -1862,7 +1930,7 @@ static void ReflowDialogControls(DialogState* s){
     }
     for(const auto& control:s->controls)if(IsWindow(control.window)){
         SetWindowPos(control.window,nullptr,s->Scale(control.x),s->Scale(control.y),s->Scale(control.width),scaledHeight(control),SWP_NOZORDER|SWP_NOACTIVATE);
-        if(IsBrushComboBoxId(control.id))SyncComboBoxMetrics(control.window,s);
+        if(IsOwnerDrawComboBoxId(control.id))SyncComboBoxMetrics(control.window,s);
     }
     if(s->nativeBrushCombo&&s->onSyncNativeBrushCombo)s->onSyncNativeBrushCombo();
     else if(s->nativeEditBoxes&&s->onSyncNativeEdits)s->onSyncNativeEdits();
@@ -1878,7 +1946,7 @@ static void RefreshWorkTimePreview(HWND h,DialogState* s){
     EnableWindow(GetDlgItem(h,DEFAULT_ID),s->workTimeDraft.enabled);
     std::wstring preview,error;
     bool valid=FormatDuration(s->workTimeDraft.pattern,3*3600000+25*60000+42000,preview,error);
-    if(!s->workTimeDraft.enabled){preview=L"使用 CSP 默认的作画时间显示";error.clear();}
+    if(!s->workTimeDraft.enabled){preview=UiPick(L"使用 CSP 默认的作画时间显示",L"Using default host work-time display");error.clear();}
     SetDlgItemTextW(h,PREVIEW_ID,preview.c_str());SetDlgItemTextW(h,WORKTIME_ERROR_ID,error.c_str());
     InvalidateRect(GetDlgItem(h,PREVIEW_ID),nullptr,TRUE);
     const bool okValid=!s->workTimeDraft.enabled||valid;
@@ -1917,9 +1985,9 @@ static void RefreshLayerLabelControls(HWND h,DialogState* s){
     const bool found=s->layerDraft.FindField(s->selectedField,row,idx);
     const size_t rowSize=found?s->layerDraft.RowVec(row).size():0;
 
-    std::wstring selLabel=L"已选：";
+    std::wstring selLabel=UiPick(L"已选：",L"Sel: ");
     selLabel+=LayerLabel::FieldDisplayName(s->selectedField);
-    if(!s->layerDraft.IsVisible(s->selectedField))selLabel+=L"（已隐藏）";
+    if(!s->layerDraft.IsVisible(s->selectedField))selLabel+=UiPick(L"（已隐藏）",L" (Hidden)");
     SetDlgItemTextW(h,ID_LL_SELECTED_TEXT,selLabel.c_str());
 
     EnableWindow(GetDlgItem(h,ID_LL_MOVE_LEFT),en&&found&&idx>0);
@@ -1931,9 +1999,9 @@ static void RefreshLayerLabelControls(HWND h,DialogState* s){
     if(supported){
         SetDlgItemTextW(h,ID_LL_STATUS,s->layerStatus.c_str());
     }else{
-        std::wstring msg=L"当前宿主版本暂未适配图层文字自定义排列。";
+        std::wstring msg=UiPick(L"当前宿主版本暂未适配图层文字自定义排列。",L"Custom layer label layout is not supported on this host build.");
         if(const wchar_t* reason=DegradedModuleStatusReason("layerlabel")){
-            msg=std::wstring(L"图层文字自定义排列不可用：")+reason+L"。";
+            msg=std::wstring(UiPick(L"图层文字自定义排列不可用：",L"Custom layer label unavailable: "))+reason+UiPick(L"。",L".");
         }
         SetDlgItemTextW(h,ID_LL_STATUS,msg.c_str());
     }
@@ -1974,9 +2042,9 @@ static void RefreshHistoryControls(HWND h,DialogState* s){
     if(available){
         SetDlgItemTextW(h,ID_HIST_STATUS,L"");
     }else{
-        std::wstring msg=L"当前宿主版本暂未适配历史记录操作过滤。";
+        std::wstring msg=UiPick(L"当前宿主版本暂未适配历史记录操作过滤。",L"History action filtering is not supported on this host build.");
         if(const wchar_t* reason=DegradedModuleStatusReason("history")){
-            msg=std::wstring(L"历史记录操作过滤不可用：")+reason+L"。";
+            msg=std::wstring(UiPick(L"历史记录操作过滤不可用：",L"History filtering unavailable: "))+reason+UiPick(L"。",L".");
         }
         SetDlgItemTextW(h,ID_HIST_STATUS,msg.c_str());
     }
@@ -2005,6 +2073,8 @@ static bool IsToolsHoverableId(int id){
     case STATIC_FILTER4_ID:
     case STATIC_FILTER5_ID:
     case STATIC_FILTER6_ID:
+    case ID_UI_LANG_LABEL:
+    case ID_UI_LANG_COMBO:
         return true;
     default:
         return false;
@@ -2013,42 +2083,77 @@ static bool IsToolsHoverableId(int id){
 static const wchar_t* ToolsOptionDescription(int id){
     switch(id){
     case FEATURE_FIRST:
-        return L"色调调整流畅化：统一加速全部色调校正项（亮度/对比度、色相/饱和度/明度、色调分离、色阶修正、色调曲线、色彩平衡、二值化、渐变映射、颜色参考）的直接调整与新建/编辑调整图层实时预览响应，同时支持 Lab 调整图层。";
+        return UiPick(
+            L"色调调整流畅化：统一加速全部色调校正项（亮度/对比度、色相/饱和度/明度、色调分离、色阶修正、色调曲线、色彩平衡、二值化、渐变映射、颜色参考）的直接调整与新建/编辑调整图层实时预览响应，同时支持 Lab 调整图层。",
+            L"Smooth Tonal Adjust: Accelerates live previews for all tonal corrections (Brightness/Contrast, HSL, Posterization, Level, Tone Curve, Color Balance, Binarization, Gradient Map, Color Match) and adjustment layers, plus OKLab layers.");
     case FEATURE_FIRST+6:
-        return L"流畅变形：优化自由变换与网格变形拖动时的预览刷新；在支持的显示条件下提供更顺滑的拖动视觉效果，确认后恢复原生渲染。";
+        return UiPick(
+            L"流畅变形：优化自由变换与网格变形拖动时的预览刷新；在支持的显示条件下提供更顺滑的拖动视觉效果，确认后恢复原生渲染。",
+            L"Smooth Transform: Uses GPU-accelerated preview refresh while dragging Free Transform or Mesh Transform, restoring native rendering upon commit or cancel.");
     case FEATURE_FIRST+10:
-        return L"隐藏面板滚动条：隐藏指定面板的冗余滚动条以节省画面空间，鼠标滚轮仍可正常滚动；可在面板右键菜单中按需切换各面板。";
+        return UiPick(
+            L"隐藏面板滚动条：隐藏指定面板的冗余滚动条以节省画面空间，鼠标滚轮仍可正常滚动；可在面板右键菜单中按需切换各面板。",
+            L"Hide Panel Scrollbars: Hides redundant palette scrollbars to save workspace while keeping mouse-wheel scrolling. Toggle per palette via the palette menu.");
     case FEATURE_FIRST+4:
-        return L"应用后期组：在「清漆层」菜单中将后期组效果批量应用到同父组下方的可处理图层，并合并为单条历史记录。";
+        return UiPick(
+            L"应用后期组：在「清漆层」菜单中将后期组效果批量应用到同父组下方的可处理图层，并合并为单条历史记录。",
+            L"Apply Effects Group: Batch-applies an effects folder to eligible layers below it in the same parent group as a single undo step (from the CSP Tool PLUS menu).");
     case FEATURE_FIRST+3:
-        return L"延时摄影导出优化：为缩时摄影导出增加自定义时长、分辨率与更多比例选项，并实时同步显示导出宽高。";
+        return UiPick(
+            L"延时摄影导出优化：为缩时摄影导出增加自定义时长、分辨率与更多比例选项，并实时同步显示导出宽高。",
+            L"Timelapse Export+: Adds custom duration, resolution, and extra aspect ratio options to Timelapse Export with live output dimension display.");
     case FEATURE_FIRST+7:
-        return L"V-HSV 色彩空间（模块 0.1.25）：在原生色环与滑块上提供感官更均匀的 V-HSV 选色模式，可通过色环上的 V/H 按钮随时切回普通 HSV。";
+        return UiPick(
+            L"V-HSV 色彩空间（模块 0.1.25）：在原生色环与滑块上提供感官更均匀的 V-HSV 选色模式，可通过色环上的 V/H 按钮随时切回普通 HSV。",
+            L"V-HSV Color Space (0.1.25): Provides perceptually uniform V-HSV picking on the native square wheel and HSV sliders. Toggle V/H on the wheel anytime.");
     case FEATURE_FIRST+11:
-        return L"混色操作统一：统一「混色」面板与主画布的快捷键及工具操作习惯，支持在混色区直接撤销、吸色与快捷切换工具。";
+        return UiPick(
+            L"混色操作统一：统一「混色」面板与主画布的快捷键及工具操作习惯，支持在混色区直接撤销、吸色与快捷切换工具。",
+            L"Unified Mix Palette: Aligns Color Mixing palette shortcuts and tool gestures with the main canvas, enabling direct undo, eyedropper, and tool switching.");
     case FEATURE_FIRST+12:
-        return L"混合模式悬停预览：在图层混合模式下拉菜单中鼠标悬停各选项时，画布实时预览对应混合模式效果，不污染撤销历史。";
+        return UiPick(
+            L"混合模式悬停预览：在图层混合模式下拉菜单中鼠标悬停各选项时，画布实时预览对应混合模式效果，不污染撤销历史。",
+            L"Blend Hover Preview: Live-previews layer blend modes on the canvas as you hover over items in the blending mode dropdown without creating undo steps.");
     case FEATURE_FIRST+13:
-        return L"导航器增强：包含实时显示（导航器菜单「≡ → 实时显示」，开启后默认 15 FPS）与左侧「黑白」「颜色配置」互斥预览按钮，开启一项自动关闭另一项。";
+        return UiPick(
+            L"导航器增强：包含实时显示（导航器菜单「≡ → 实时显示」，开启后默认 15 FPS）与左侧「黑白」「颜色配置」互斥预览按钮，开启一项自动关闭另一项。",
+            L"Navigator Plus: Adds mid-stroke live refresh (Navigator ≡ → Live Refresh, default 15 FPS) and mutually exclusive Grayscale / Color Profile preview buttons.");
     case FEATURE_FIRST+14:
-        return L"窄搜索框浮窗展开：点击快速访问、图层搜索等窄面板搜索框任意位置时弹出完整输入浮窗，支持中文输入法与实时过滤同步。";
+        return UiPick(
+            L"窄搜索框浮窗展开：点击快速访问、图层搜索等窄面板搜索框任意位置时弹出完整输入浮窗，支持中文输入法与实时过滤同步。",
+            L"Search Box Popup: Expands narrow palette search boxes (Quick Access, Layer Search, etc.) into a full floating input box with IME support and live filtering.");
     case FEATURE_FIRST+15:
-        return L"混合模式增强：在「基色混合」新增「鲜艳」「深沉」并解锁「颜料浓度」水分量联动，另增「轮廓散焦」与「通常化透明像素」；开启 GPU 显存加速时启用 2D 颜料储槽平流（推荐），关闭加速时自动回退为 CPU 单色平滑混合。支持热开关，不污染 .sut/.clip 文件。";
+        return UiPick(
+            L"混合模式增强：在「基色混合」新增「鲜艳」「深沉」并解锁「颜料浓度」水分量联动，另增「轮廓散焦」与「通常化透明像素」；开启 GPU 显存加速时启用 2D 颜料储槽平流（推荐），关闭加速时自动回退为 CPU 单色平滑混合。支持热开关，不污染 .sut/.clip 文件。",
+            L"Enhanced Blending: Adds Vivid/Deep mixing, Paint Density wetness link, Edge Blur, and Normalize Transparent. Uses GPU 2D pigment advection when GPU VRAM is on (CPU fallback otherwise). Hot-toggleable; .sut/.clip stay clean.");
     case FEATURE_FIRST+9:
-        return L"智能翻转：翻转画布视图或整张画布时保持画面原位不跳回居中，可在「清漆层」菜单切换“以画布中心翻转”、“以笔尖位置翻转”或“以窗口中心翻转”。";
+        return UiPick(
+            L"智能翻转：翻转画布视图或整张画布时保持画面原位不跳回居中，可在「清漆层」菜单切换“以画布中心翻转”、“以笔尖位置翻转”或“以窗口中心翻转”。",
+            L"Smart Flip: Keeps your artwork anchored in place when flipping the view or canvas. Choose Canvas Center, Brush Tip, or Window Center in the plugin menu.");
     case STATIC_FLIP_HOLD_LABEL_ID:
     case ID_FLIP_HOLD_INTERVAL:
     case STATIC_FLIP_HOLD_UNIT_ID:
-        return L"长按间隔：限制长按视图翻转快捷键时的自动重复频率（0~1 s，允许小数，默认 0.3 s；填 0 为不限频），单次点按始终零延迟响应。";
+        return UiPick(
+            L"长按间隔：限制长按视图翻转快捷键时的自动重复频率（0~1 s，允许小数，默认 0.3 s；填 0 为不限频），单次点按始终零延迟响应。",
+            L"Hold Interval: Rate-limits key repeat when holding the flip shortcut (0–1 s, decimals allowed, default 0.3 s; 0 = unlimited). Single taps stay instant.");
+    case ID_UI_LANG_LABEL:
+    case ID_UI_LANG_COMBO:
+        return UiPick(
+            L"界面语言：全局切换工具设置、关于、检查更新与插件菜单的显示语言（跟随系统 / 简体中文 / English）。切换后当前窗口即时预览，点击“确定”保存；顶层菜单栏名称将在下次启动宿主后生效。",
+            L"UI Language: Switches language across Settings, About, Check for Updates, and plugin menus (System / Chinese / English). Previews live here; click OK to save (top menu captions update on next host launch).");
     case STATIC_FILTER1_ID:
     case STATIC_FILTER2_ID:
     case STATIC_FILTER3_ID:
     case STATIC_FILTER4_ID:
     case STATIC_FILTER5_ID:
     case STATIC_FILTER6_ID:
-        return L"流畅滤镜：组件加载状态只读显示；安装流畅滤镜组件后，将按原生「滤镜」子菜单结构归类到「滤镜++」并支持 GPU 加速实时预览。";
+        return UiPick(
+            L"流畅滤镜：组件加载状态只读显示；安装流畅滤镜组件后，将按原生「滤镜」子菜单结构归类到「滤镜++」并支持 GPU 加速实时预览。",
+            L"Smooth Filters: Read-only load status. When installed, GPU-accelerated smooth filters integrate into the Filter menu with real-time drag preview.");
     default:
-        return L"将鼠标悬停在上方任意选项上可查看对应功能说明。灰色选项表示当前组件不支持；点击“确定”保存全部页面，“取消”不生效。";
+        return UiPick(
+            L"将鼠标悬停在上方任意选项上可查看对应功能说明。灰色选项表示当前组件不支持；点击“确定”保存全部页面，“取消”不生效。",
+            L"Hover over any option above to read its description. Grayed items are unavailable on this host; click OK to save all pages or Cancel to discard.");
     }
 }
 static std::wstring FormatToolsOptionTip(int id,const DialogState* s){
@@ -2077,7 +2182,7 @@ static std::wstring FormatToolsOptionTip(int id,const DialogState* s){
     }
     if(modKey&&(s->features.available&bit)==0){
         if(const wchar_t* reason=DegradedModuleStatusReason(modKey)){
-            text+=L"\r\n当前状态：";
+            text+=UiPick(L"\r\n当前状态：",L"\r\nStatus: ");
             text+=reason;
         }
     }
@@ -2126,41 +2231,77 @@ static bool IsBrushHoverableId(int id){
 static const wchar_t* BrushOptionDescription(int id){
     switch(id){
     case ID_BRUSH_MASTER:
-        return L"笔刷优化总开关：开启后下方已勾选的加速与引导选项才会启用；关闭时立即停用全部选项，但保留勾选偏好以便下次一键恢复。";
+        return UiPick(
+            L"笔刷优化总开关：开启后下方已勾选的加速与引导选项才会启用；关闭时立即停用全部选项，但保留勾选偏好以便下次一键恢复。",
+            L"Master Switch: Enables all checked options below. Turning it off immediately disables them while remembering your selections.");
     case ID_BRUSH_CATCHUP:
-        return L"高负载绘制重笔刷时，完整保留鼠标、TabletPC 与 Wintab 数位笔的真实轨迹与高精度压感，松笔后按序补画；液化/套索等非笔刷工具自动停用。";
+        return UiPick(
+            L"高负载绘制重笔刷时，完整保留鼠标、TabletPC 与 Wintab 数位笔的真实轨迹与高精度压感，松笔后按序补画；液化/套索等非笔刷工具自动停用。",
+            L"Preserves full Mouse, TabletPC, and Wintab stylus trajectories & pressure under heavy brush load, catching up smoothly in order. Auto-pauses for non-brush tools.");
     case ID_BRUSH_CATCHUP_GUIDE:
-        return L"控制路径补画时是否通过叠加层实时显示待补画的预览轨迹线；选择“不显示路径”可隐藏预览线，仍完整保留真实轨迹与压感补画。";
+        return UiPick(
+            L"控制路径补画时是否通过叠加层实时显示待补画的预览轨迹线；选择“不显示路径”可隐藏预览线，仍完整保留真实轨迹与压感补画。",
+            L"Controls whether an overlay previews pending catch-up stroke paths. Choosing \"Hide Guide Path\" hides the line while keeping full trajectory catch-up.");
     case ID_BRUSH_TIP_CURSOR:
-        return L"保留 CSP 原生笔尖轮廓并由硬件光标直接渲染，大幅减少悬停移动时的画布重绘开销，笔尖更跟手；不支持的轮廓自动回退原生显示。";
+        return UiPick(
+            L"保留 CSP 原生笔尖轮廓并由硬件光标直接渲染，大幅减少悬停移动时的画布重绘开销，笔尖更跟手；不支持的轮廓自动回退原生显示。",
+            L"Renders the native brush tip outline via hardware cursor to cut hover repaint overhead and improve responsiveness. Unsupported outlines fall back safely.");
     case ID_BRUSH_GPU_VRAM:
-        return L"启用显存常驻累加引擎（含普通、纸纹、油画厚涂、水彩湿混色与液化加速），将高频大笔刷留在显存内合成（默认 0-LSB 像素零误差）；支持与 CPU 并行独立开关。";
+        return UiPick(
+            L"启用显存常驻累加引擎（含普通、纸纹、油画厚涂、水彩湿混色与液化加速），将高频大笔刷留在显存内合成（默认 0-LSB 像素零误差）；支持与 CPU 并行独立开关。",
+            L"Enables the VRAM-resident brush accumulator (normal, texture, thick paint, wet watercolor, liquify) with bit-exact 0-LSB default output. Independent of CPU Pool.");
     case ID_BRUSH_OWNED_CPU:
-        return L"启用多核 CPU 并行计算池接管符合条件的回退绘制任务，支持与 GPU 显存加速独立开关；与「行尾批次优化」同时开启时可复用 GPU 笔尖与纸纹。";
+        return UiPick(
+            L"启用多核 CPU 并行计算池接管符合条件的回退绘制任务，支持与 GPU 显存加速独立开关；与「行尾批次优化」同时开启时可复用 GPU 笔尖与纸纹。",
+            L"Uses a multi-core CPU worker pool for eligible fallback strokes. Independent of GPU VRAM; pairs with Region Tail Batching to reuse uploaded GPU tips & textures.");
     case ID_BRUSH_VRAM_MIPMAP:
-        return L"依赖「GPU 显存加速」：开启 GPU 素材预滤波与清晰采样（近似模式，默认关闭以保持 0-LSB 精确）。可搭配右侧下拉选择“清晰采样（类 PS）”或“标准 Mipmap”。";
+        return UiPick(
+            L"依赖「GPU 显存加速」：开启 GPU 素材预滤波与清晰采样（近似模式，默认关闭以保持 0-LSB 精确）。可搭配右侧下拉选择“清晰采样（类 PS）”或“标准 Mipmap”。",
+            L"Requires GPU VRAM: Enables GPU material pre-filtering & crisp sampling (approx mode; off by default for 0-LSB exactness). Pick Crisp Sampling or Standard Mipmap.");
     case ID_BRUSH_VRAM_MIPMAP_MODE:
-        return L"清晰采样（类 PS）：Lanczos-3 负偏置锐化金字塔 + 5-Tap Catmull-Rom 放大/旋转清晰采样；\r\n标准 Mipmap：仅对 ≥256 px 缩小笔尖启用 Lanczos-3 极速滤波。";
+        return UiPick(
+            L"清晰采样（类 PS）：Lanczos-3 负偏置锐化金字塔 + 5-Tap Catmull-Rom 放大/旋转清晰采样；\r\n标准 Mipmap：仅对 ≥256 px 缩小笔尖启用 Lanczos-3 极速滤波。",
+            L"Crisp Sampling: Negative-bias Lanczos-3 pyramid + 5-tap Catmull-Rom upscaling/rotation.\r\nStandard Mipmap: Fast Lanczos-3 filtering for downscaled ≥256 px tips.");
     case ID_BRUSH_DRAWING_OPT:
-        return L"针对高品质渲染路径启用查表加速、纸纹步进优化与零覆盖行快跳，在保持灰度、透明与纹理逐像素一致的前提下提升绘制吞吐。";
+        return UiPick(
+            L"针对高品质渲染路径启用查表加速、纸纹步进优化与零覆盖行快跳，在保持灰度、透明与纹理逐像素一致的前提下提升绘制吞吐。",
+            L"Accelerates high-quality brush rendering via LUTs, texture stepping, and empty-row skipping while keeping pixel-identical output.");
     case ID_BRUSH_REGION_TAIL:
-        return L"优化每个渲染区域末尾的小批次行尾计算，并复用已上传的 GPU 笔尖与纸纹纹理；与“CPU 并行加速”同时开启时收益更明显。";
+        return UiPick(
+            L"优化每个渲染区域末尾的小批次行尾计算，并复用已上传的 GPU 笔尖与纸纹纹理；与“CPU 并行加速”同时开启时收益更明显。",
+            L"Optimizes small tail batches at the end of each render region and reuses uploaded GPU tip/texture buffers; pairs best with CPU Parallel Pool.");
     case ID_BRUSH_HOVER_DEDUP:
-        return L"在单条悬停消息处理期间，精确去除完全重复的画布局部重绘请求（InvalidateRect），不改变任何输入事件与显示内容。";
+        return UiPick(
+            L"在单条悬停消息处理期间，精确去除完全重复的画布局部重绘请求（InvalidateRect），不改变任何输入事件与显示内容。",
+            L"Deduplicates identical canvas InvalidateRect calls within a single hover message without altering input events or visual output.");
     case ID_BRUSH_PACING:
-        return L"仅在空移悬停（不落笔）时将高频光标移动触发的精确脏区按 8 ms 合并提交，降低 500–1000Hz 高回报率鼠标的空闲 CPU；落笔立即冲刷。";
+        return UiPick(
+            L"仅在空移悬停（不落笔）时将高频光标移动触发的精确脏区按 8 ms 合并提交，降低 500–1000Hz 高回报率鼠标的空闲 CPU；落笔立即冲刷。",
+            L"Coalesces hover-only dirty rects in 8 ms intervals to lower idle CPU on 500–1000 Hz mice; flushes immediately on pen/mouse down.");
     case ID_BRUSH_DRAG_OPT:
-        return L"使用 Ctrl+Alt+左键拖动实时调整笔刷大小时，精确省略同一消息内完全相同的重复重绘请求，使调笔刷尺寸更顺滑。";
+        return UiPick(
+            L"使用 Ctrl+Alt+左键拖动实时调整笔刷大小时，精确省略同一消息内完全相同的重复重绘请求，使调笔刷尺寸更顺滑。",
+            L"Removes duplicate repaint requests inside the same message during Ctrl+Alt+drag brush resizing for smoother live resize feedback.");
     case ID_BRUSH_PREVIEW_QUEUE:
-        return L"调整笔刷尺寸或参数时按 50 ms 节拍合并连续的笔刷预览刷新队列，减少中途无用预览重算，松手后立即刷新最终状态。";
+        return UiPick(
+            L"调整笔刷尺寸或参数时按 50 ms 节拍合并连续的笔刷预览刷新队列，减少中途无用预览重算，松手后立即刷新最终状态。",
+            L"Batches rapid brush preview updates at 50 ms intervals while adjusting parameters, flushing the final preview immediately upon release.");
     case ID_BRUSH_PREDICTIVE:
-        return L"依赖「路径补画」：高速拖动重笔刷时，在预览笔尖前端叠加约 1 帧运动学预测线段以减轻视觉拖尾（纯预览，不改像素），并在落笔前 3 包过滤压感尖刺防爆点；点“确定”立即生效。";
+        return UiPick(
+            L"依赖「路径补画」：高速拖动重笔刷时，在预览笔尖前端叠加约 1 帧运动学预测线段以减轻视觉拖尾（纯预览，不改像素），并在落笔前 3 包过滤压感尖刺防爆点；点“确定”立即生效。",
+            L"Requires Path Catch-up: Adds ~1-frame kinematic tip prediction (preview only, no pixel change) and filters initial pen-down pressure spikes. Applies on OK.");
     case ID_BRUSH_NATURAL_MEDIA:
-        return L"依赖「GPU 显存加速」，仅对开启混色的厚涂/油画/水彩笔刷生效（普通笔刷无变化）：改用 OKLab 光学混色减少蓝+黄变灰，并可叠加水彩湿边与纸谷沉淀；点“确定”立即生效。";
+        return UiPick(
+            L"依赖「GPU 显存加速」，仅对开启混色的厚涂/油画/水彩笔刷生效（普通笔刷无变化）：改用 OKLab 光学混色减少蓝+黄变灰，并可叠加水彩湿边与纸谷沉淀；点“确定”立即生效。",
+            L"Requires GPU VRAM (wet/mixing brushes only): Uses OKLab optical mixing to avoid muddy blends and optionally adds watercolor wet edges & granulation. Applies on OK.");
     case ID_BRUSH_NATURAL_MEDIA_MODE:
-        return L"OKLab + 水彩效果：同时开启光学混色与水彩边缘/纸纹沉淀；\r\nOKLab 光学混色：仅改用光学颜料混色，不叠加湿边；\r\n水彩湿边+纸谷沉淀：保留原生混色，仅叠加湿边与纸谷沉淀。";
+        return UiPick(
+            L"OKLab + 水彩效果：同时开启光学混色与水彩边缘/纸纹沉淀；\r\nOKLab 光学混色：仅改用光学颜料混色，不叠加湿边；\r\n水彩湿边+纸谷沉淀：保留原生混色，仅叠加湿边与纸谷沉淀。",
+            L"OKLab + Watercolor: Optical mixing plus wet edge & granulation.\r\nOKLab Optical Mix: Optical pigment mixing only.\r\nWatercolor Edge: Native mixing plus wet edge & granulation.");
     default:
-        return L"将鼠标悬停在上方任意选项上可查看对应功能说明。开启顶部总开关后勾选的功能才会生效；点击“确定”后立即生效并保存。";
+        return UiPick(
+            L"将鼠标悬停在上方任意选项上可查看对应功能说明。开启顶部总开关后勾选的功能才会生效；点击“确定”后立即生效并保存。",
+            L"Hover over any option above to read its description. Checked options activate only when the master switch is on; click OK to apply and save.");
     }
 }
 static void SetBrushHoverId(HWND dialog,DialogState* s,int nextId){
@@ -2274,13 +2415,13 @@ static void RefreshBrushOptimizeControls(HWND h,DialogState* s){
     std::wstring status;
     if(!BrushOptimizeBridge::hostSupported){
         if(const wchar_t* reason=DegradedModuleStatusReason("brushlab")){
-            status=std::wstring(L"实验性笔刷优化不可用：")+reason+L"。";
+            status=std::wstring(UiPick(L"实验性笔刷优化不可用：",L"Brush Optimization unavailable: "))+reason+UiPick(L"。",L".");
         }else{
-            status=L"当前宿主版本暂未适配实验性笔刷优化。";
+            status=UiPick(L"当前宿主版本暂未适配实验性笔刷优化。",L"Brush Optimization is not supported on this host build.");
         }
     }
-    else if(!s->brushAvailable)status=L"未检测到笔刷优化组件（CSP_BrushLab.dll），选项暂不可用。";
-    else if(s->brushBusy)status=L"当前正在执行诊断记录，请停止后再修改笔刷优化选项。";
+    else if(!s->brushAvailable)status=UiPick(L"未检测到笔刷优化组件（CSP_BrushLab.dll），选项暂不可用。",L"CSP_BrushLab.dll was not detected; options are unavailable.");
+    else if(s->brushBusy)status=UiPick(L"当前正在执行诊断记录，请停止后再修改笔刷优化选项。",L"A diagnostic capture is running; stop it before changing options.");
     SetDlgItemTextW(h,ID_BRUSH_STATUS,status.c_str());
 }
 static bool IsHudHoverableId(int id){
@@ -2292,31 +2433,47 @@ static bool IsHudHoverableId(int id){
 }
 static const wchar_t* HudOptionDescription(int id){
     if(id==ID_HUD_ENABLE){
-        return L"开启后，按住下方勾选的修饰键（默认 Ctrl+Alt）即在参照位置弹出快捷浮窗；关闭后仅通过「清漆层 → 画笔浮窗」菜单或自定义快捷键呼出。";
+        return UiPick(
+            L"开启后，按住下方勾选的修饰键（默认 Ctrl+Alt）即在参照位置弹出快捷浮窗；关闭后仅通过「清漆层 → 画笔浮窗」菜单或自定义快捷键呼出。",
+            L"When enabled, holding the checked modifiers (default Ctrl+Alt) pops up the HUD at the anchor. When off, open it via the menu or shortcut.");
     }
     if(id==ID_BRUSH_TIP_COLOR){
-        return L"按住修饰键唤出画笔浮窗时，隐藏原生与笔尖跟随轮廓，在笔尖原位以当前色填充笔尖纹理并叠加外扩 2px 当前色描边；默认关闭，点“确定”立即生效。";
+        return UiPick(
+            L"按住修饰键唤出画笔浮窗时，隐藏原生与笔尖跟随轮廓，在笔尖原位以当前色填充笔尖纹理并叠加外扩 2px 当前色描边；默认关闭，点“确定”立即生效。",
+            L"When opening HUD via modifier hold, previews the live tip texture filled in the active drawing color with a 2 px outline. Default off; applies on OK.");
     }
     if(id>=ID_HUD_MOD_LABEL&&id<=ID_HUD_MOD_SHIFT){
-        return L"勾选要组合触发浮窗的修饰键（支持单键或任意组合，默认 Ctrl+Alt）；全部取消勾选则不响应修饰键，仅用快捷键呼出。";
+        return UiPick(
+            L"勾选要组合触发浮窗的修饰键（支持单键或任意组合，默认 Ctrl+Alt）；全部取消勾选则不响应修饰键，仅用快捷键呼出。",
+            L"Choose which modifier keys open the HUD when held (any combination; default Ctrl+Alt). Uncheck all to use shortcut/menu trigger only.");
     }
     if(id==ID_HUD_MOD_HINT){
-        return L"在 CSP「文件 → 快捷键设置 → 主菜单 → 清漆层 → 画笔浮窗」中绑定快捷键，可随时开关常驻浮窗（点画布外、按 Esc 或再次按快捷键关闭）。";
+        return UiPick(
+            L"在 CSP「文件 → 快捷键设置 → 主菜单 → 清漆层 → 画笔浮窗」中绑定快捷键，可随时开关常驻浮窗（点画布外、按 Esc 或再次按快捷键关闭）。",
+            L"Bind a shortcut under File → Shortcut Settings → Main Menu → CSP Tool PLUS → Brush Quick HUD to toggle a sticky HUD anytime.");
     }
     if(id==ID_HUD_RESET){
-        return L"将触发修饰键、高频调节项、九宫格参照位置与偏移距离恢复为推荐默认值（点击“确定”后生效）。";
+        return UiPick(
+            L"将触发修饰键、高频调节项、九宫格参照位置与偏移距离恢复为推荐默认值（点击“确定”后生效）。",
+            L"Restores trigger modifiers, sliders, 9-point anchor, and offsets to recommended defaults (takes effect on OK).");
     }
     if(id>=ID_HUD_ITEM_FIRST&&id<ID_HUD_ITEM_FIRST+static_cast<int>(BrushSizeHudMath::kItemCount)){
-        const auto idx=static_cast<size_t>(id-ID_HUD_ITEM_FIRST);
-        return BrushSizeHudMath::kItemSpecs[idx].desc;
+        const auto itemId=static_cast<BrushSizeHudMath::ItemId>(id-ID_HUD_ITEM_FIRST);
+        return BrushSizeHudMath::ItemDesc(itemId);
     }
     if(id==ID_HUD_ANCHOR_GRID||id==ID_HUD_ANCHOR_LABEL){
-        return L"仿 CSP「更改画布尺寸」九宫格参照点：点击 9 个方位设置浮窗相对光标的弹出方向（默认右上）；贴近屏幕边缘时自动翻转并钳位在工作区内。";
+        return UiPick(
+            L"仿 CSP「更改画布尺寸」九宫格参照点：点击 9 个方位设置浮窗相对光标的弹出方向（默认右上）；贴近屏幕边缘时自动翻转并钳位在工作区内。",
+            L"9-point anchor relative to the cursor (default Top-Right). Automatically flips and clamps inside the monitor work area near screen edges.");
     }
     if(id>=ID_HUD_OFFSET_X_LABEL&&id<=ID_HUD_OFFSET_HINT){
-        return L"直接填写浮窗相对光标的水平/垂直偏移距离（-240–240 px，负值向光标内侧偏移，按 DPI 自动缩放）；居中对齐的轴无需偏移会自动置灰。";
+        return UiPick(
+            L"直接填写浮窗相对光标的水平/垂直偏移距离（-240–240 px，负值向光标内侧偏移，按 DPI 自动缩放）；居中对齐的轴无需偏移会自动置灰。",
+            L"Horizontal/vertical offset from cursor (-240 to 240 px, DPI-scaled; negative shifts inward). Centered axes are disabled automatically.");
     }
-    return L"按住已设修饰键（默认 Ctrl+Alt）或通过「清漆层 → 画笔浮窗」快捷键弹出参数浮窗。悬停上方各项可查看说明；不支持的属性会自动隐藏。";
+    return UiPick(
+        L"按住已设修饰键（默认 Ctrl+Alt）或通过「清漆层 → 画笔浮窗」快捷键弹出参数浮窗。悬停上方各项可查看说明；不支持的属性会自动隐藏。",
+        L"Hold your modifiers (default Ctrl+Alt) or use the menu shortcut to open the HUD. Hover any item above for details; unsupported props auto-hide.");
 }
 static void SetHudHoverId(HWND dialog,DialogState* s,int nextId){
     if(!dialog||!s||!IsHudHoverableId(nextId))return;
@@ -2395,8 +2552,8 @@ static void RefreshBrushSizeHudControls(HWND h,DialogState* s,bool syncEditText=
             InvalidateRect(ctrl,nullptr,FALSE);
         }
     }
-    wchar_t anchorText[64]{};
-    swprintf_s(anchorText,L"参照位置：%s（%s）",
+    wchar_t anchorText[80]{};
+    swprintf_s(anchorText,UiPick(L"参照位置：%s（%s）",L"Anchor: %s (%s)"),
         BrushSizeHudMath::AnchorShortLabel(anchor),
         BrushSizeHudMath::AnchorDetailLabel(anchor));
     SetDlgItemTextW(h,ID_HUD_ANCHOR_LABEL,anchorText);
@@ -2448,14 +2605,14 @@ static void RefreshBrushSizeHudControls(HWND h,DialogState* s,bool syncEditText=
     std::wstring status;
     if(!avail){
         if(const wchar_t* reason=DegradedModuleStatusReason("brushsizehud")){
-            status=std::wstring(L"画笔浮窗暂不可用：")+reason+L"。";
+            status=std::wstring(UiPick(L"画笔浮窗暂不可用：",L"Brush Quick HUD unavailable: "))+reason+UiPick(L"。",L".");
         }else{
-            status=L"当前宿主版本暂未适配画笔浮窗模块。";
+            status=UiPick(L"当前宿主版本暂未适配画笔浮窗模块。",L"Brush Quick HUD is not supported on this host build.");
         }
     }else if((s->hudDraft.itemMask&BrushSizeHudMath::kAllItemsMask)==0){
-        status=L"提示：尚未勾选任何调节项，呼出时不会弹出空白浮窗。";
+        status=UiPick(L"提示：尚未勾选任何调节项，呼出时不会弹出空白浮窗。",L"Note: No sliders checked; an empty HUD will not open.");
     }else if(!s->hudDraft.enabled||(s->hudDraft.triggerMods&BrushSizeHudMath::kAllTriggerModsMask)==0u){
-        status=L"当前不响应修饰键，仅通过「清漆层 → 画笔浮窗」菜单或快捷键呼出。";
+        status=UiPick(L"当前不响应修饰键，仅通过「清漆层 → 画笔浮窗」菜单或快捷键呼出。",L"Modifier hold disabled; open via plugin menu or shortcut only.");
     }
     SetDlgItemTextW(h,ID_HUD_STATUS,status.c_str());
 }
@@ -2531,7 +2688,7 @@ static void PaintSidebar(HWND hwnd,HDC dc,DialogState* s){
         RECT textRc=row;
         textRc.left+=padX;
         textRc.right-=s->Scale(6);
-        DrawTextW(target,kVisibleSidebarTabs[i].label,-1,&textRc,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
+        DrawTextW(target,SidebarTabLabel(i),-1,&textRc,DT_LEFT|DT_VCENTER|DT_SINGLELINE|DT_END_ELLIPSIS);
         if(selected&&GetFocus()==hwnd&&!(SendMessageW(hwnd,WM_QUERYUISTATE,0,0)&UISF_HIDEFOCUS)){
             RECT focusRc=row;
             InflateRect(&focusRc,-2,-2);
@@ -3060,12 +3217,14 @@ static LRESULT CALLBACK ComboProc(HWND h,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR i
             TrackMouseEvent(&track);
             InvalidateRect(h,nullptr,FALSE);
         }
-        if(s->activePage==SettingsPage::BrushOptimize)SetBrushHoverId(GetParent(h),s,GetDlgCtrlID(h));
+        if(s->activePage==SettingsPage::Tools)SetToolsHoverId(GetParent(h),s,GetDlgCtrlID(h));
+        else if(s->activePage==SettingsPage::BrushOptimize)SetBrushHoverId(GetParent(h),s,GetDlgCtrlID(h));
     }
     if(msg==WM_MOUSELEAVE){
         if(s->hotCombo==h)s->hotCombo=nullptr;
         InvalidateRect(h,nullptr,FALSE);
-        if(s->activePage==SettingsPage::BrushOptimize)RefreshBrushHoverFromCursor(GetParent(h),s);
+        if(s->activePage==SettingsPage::Tools)RefreshToolsHoverFromCursor(GetParent(h),s);
+        else if(s->activePage==SettingsPage::BrushOptimize)RefreshBrushHoverFromCursor(GetParent(h),s);
     }
     const LRESULT res=DefSubclassProc(h,msg,wp,lp);
     if(msg==WM_SETFOCUS||msg==WM_KILLFOCUS||msg==WM_ENABLE||msg==WM_UPDATEUISTATE||msg==CB_SETCURSEL||msg==WM_LBUTTONDOWN||msg==WM_LBUTTONUP){
@@ -3243,38 +3402,38 @@ static void PaintActivePageBody(HDC dc,DialogState* s){
     if(s->activePage==SettingsPage::Tools){
         for(size_t i=0;i<s->functionLayout.groupCount;++i){
             const auto& group=s->functionLayout.groups[i];
-            DrawPageGroup(dc,s,pm.groupX,group.y+pm.yShift,pm.groupW,group.height,group.title);
+            DrawPageGroup(dc,s,pm.groupX,group.y+pm.yShift,pm.groupW,group.height,FunctionGroupTitle(group));
         }
-        DrawPageGroup(dc,s,pm.groupX,s->functionLayout.tipGroupY+pm.yShift,pm.groupW,s->functionLayout.tipGroupH,L"功能说明");
+        DrawPageGroup(dc,s,pm.groupX,s->functionLayout.tipGroupY+pm.yShift,pm.groupW,s->functionLayout.tipGroupH,UiPick(L"功能说明",L"Description"));
         DrawPageTipIcon(dc,s,pm.innerX-2,s->functionLayout.tipY+4+pm.yShift);
     }else if(s->activePage==SettingsPage::LayerLabel){
         const int llY=s->nativeHosted?-4:0;
         const int llG1H=s->nativeHosted?176:180;
         const int llG2Y=42+llY+llG1H+6;
-        DrawPageGroup(dc,s,pm.groupX,42+llY,pm.groupW,llG1H,L"排列与顺序（拖拽或点按钮微调）");
-        DrawPageGroup(dc,s,pm.groupX,llG2Y,pm.groupW,s->nativeHosted?80:82,L"分隔与省略");
-        DrawPageGroup(dc,s,pm.groupX,pm.llPreviewGroupY,pm.groupW,pm.llPreviewGroupH,L"图层面板预览");
+        DrawPageGroup(dc,s,pm.groupX,42+llY,pm.groupW,llG1H,UiPick(L"排列与顺序（拖拽或点按钮微调）",L"Layout & Order (drag or use buttons)"));
+        DrawPageGroup(dc,s,pm.groupX,llG2Y,pm.groupW,s->nativeHosted?80:82,UiPick(L"分隔与省略",L"Separator & Omit"));
+        DrawPageGroup(dc,s,pm.groupX,pm.llPreviewGroupY,pm.groupW,pm.llPreviewGroupH,UiPick(L"图层面板预览",L"Layer Panel Preview"));
     }else if(s->activePage==SettingsPage::WorkTime){
         const int wtY=s->nativeHosted?-4:0;
-        DrawPageGroup(dc,s,pm.groupX,54+wtY,pm.groupW,114,L"显示格式");
-        DrawPageGroup(dc,s,pm.groupX,176+wtY,pm.groupW,76,L"预览");
+        DrawPageGroup(dc,s,pm.groupX,54+wtY,pm.groupW,114,UiPick(L"显示格式",L"Display Format"));
+        DrawPageGroup(dc,s,pm.groupX,176+wtY,pm.groupW,76,UiPick(L"预览",L"Preview"));
         DrawPageTipIcon(dc,s,pm.innerX-2,116+wtY);
     }else if(s->activePage==SettingsPage::History){
         const int hY=s->nativeHosted?-4:0;
-        DrawPageGroup(dc,s,pm.groupX,16+hY,pm.groupW,144,L"操作过滤");
+        DrawPageGroup(dc,s,pm.groupX,16+hY,pm.groupW,144,UiPick(L"操作过滤",L"Action Filter"));
         DrawPageTipIcon(dc,s,pm.innerX-2,78+hY);
     }else if(s->activePage==SettingsPage::BrushOptimize){
         const int bY=s->nativeHosted?-4:0;
-        DrawPageGroup(dc,s,pm.groupX,31+bY,pm.groupW,134,L"绘制与显存加速");
-        DrawPageGroup(dc,s,pm.groupX,169+bY,pm.groupW,62,L"悬停与预览优化");
-        DrawPageGroup(dc,s,pm.groupX,235+bY,pm.groupW,68,L"路径补画与低延迟引导");
-        DrawPageGroup(dc,s,pm.groupX,307+bY,pm.groupW,105,L"功能说明");
+        DrawPageGroup(dc,s,pm.groupX,31+bY,pm.groupW,134,UiPick(L"绘制与显存加速",L"Rendering & VRAM Acceleration"));
+        DrawPageGroup(dc,s,pm.groupX,169+bY,pm.groupW,62,UiPick(L"悬停与预览优化",L"Hover & Preview Optimization"));
+        DrawPageGroup(dc,s,pm.groupX,235+bY,pm.groupW,68,UiPick(L"路径补画与低延迟引导",L"Path Catch-up & Low-Latency Guide"));
+        DrawPageGroup(dc,s,pm.groupX,307+bY,pm.groupW,105,UiPick(L"功能说明",L"Description"));
         DrawPageTipIcon(dc,s,pm.innerX-2,330+bY);
     }else{
         const int hudY=s->nativeHosted?-4:0;
-        DrawPageGroup(dc,s,pm.groupX,77+hudY,pm.groupW,138,L"高频调节项（按当前工具自动过滤）");
-        DrawPageGroup(dc,s,pm.groupX,219+hudY,pm.groupW,86,L"浮窗定位（九宫格参照与偏移）");
-        DrawPageGroup(dc,s,pm.groupX,309+hudY,pm.groupW,95,L"功能说明");
+        DrawPageGroup(dc,s,pm.groupX,77+hudY,pm.groupW,138,UiPick(L"高频调节项（按当前工具自动过滤）",L"Quick Sliders (auto-filtered by active tool)"));
+        DrawPageGroup(dc,s,pm.groupX,219+hudY,pm.groupW,86,UiPick(L"浮窗定位（九宫格参照与偏移）",L"HUD Placement (9-Point Anchor & Offset)"));
+        DrawPageGroup(dc,s,pm.groupX,309+hudY,pm.groupW,95,UiPick(L"功能说明",L"Description"));
         DrawPageTipIcon(dc,s,pm.innerX-2,332+hudY);
     }
 }
@@ -3303,7 +3462,7 @@ static void PaintSettingsClient(HDC dc,DialogState* s,const RECT& client){
         RECT title{1,1,(std::max)(1L,client.right-1),s->Scale(24)};
         HBRUSH caption=CreateSolidBrush(s->caption);FillRect(dc,&title,caption);DeleteObject(caption);
         SetBkMode(dc,TRANSPARENT);SetTextColor(dc,s->muted);
-        DrawTextW(dc,L"工具设置",-1,&title,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
+        DrawTextW(dc,UiPick(L"工具设置",L"Tool Settings"),-1,&title,DT_CENTER|DT_VCENTER|DT_SINGLELINE);
         PaintActivePageBody(dc,s);
         SelectObject(dc,previous);
     }
@@ -3332,6 +3491,106 @@ static void PaintSettings(HWND h,HDC dc,DialogState* s){
     PaintSettingsClient(dc,s,client);
 }
 
+static const wchar_t* const* LocalizedCatchupComboItems() noexcept {
+    static constexpr const wchar_t* kZh[2]={L"显示预览路径",L"不显示路径"};
+    static constexpr const wchar_t* kEn[2]={L"Show Guide Path",L"Hide Guide Path"};
+    return UiEn()?kEn:kZh;
+}
+static const wchar_t* const* LocalizedMipmapComboItems() noexcept {
+    static constexpr const wchar_t* kZh[2]={L"清晰采样（类 PS）",L"标准 Mipmap"};
+    static constexpr const wchar_t* kEn[2]={L"Crisp Sampling",L"Standard Mipmap"};
+    return UiEn()?kEn:kZh;
+}
+static const wchar_t* const* LocalizedNaturalComboItems() noexcept {
+    static constexpr const wchar_t* kZh[3]={L"OKLab + 水彩效果",L"OKLab 光学混色",L"水彩湿边+纸谷沉淀"};
+    static constexpr const wchar_t* kEn[3]={L"OKLab + Wet Edge",L"OKLab Optical",L"Watercolor Edge"};
+    return UiEn()?kEn:kZh;
+}
+static const wchar_t* const* LocalizedUiLangComboItems() noexcept {
+    static constexpr const wchar_t* kZh[3]={L"跟随系统 (Auto)",L"简体中文",L"English"};
+    static constexpr const wchar_t* kEn[3]={L"System (Auto)",L"简体中文",L"English"};
+    return UiEn()?kEn:kZh;
+}
+static void RepopulateComboItems(HWND combo,const wchar_t* const* items,int count,int sel){
+    if(!combo||!IsWindow(combo)||!items||count<=0)return;
+    SendMessageW(combo,CB_RESETCONTENT,0,0);
+    for(int i=0;i<count;++i){
+        SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(items[i]));
+    }
+    SendMessageW(combo,CB_SETCURSEL,std::clamp(sel,0,count-1),0);
+    InvalidateRect(combo,nullptr,FALSE);
+}
+static void ApplyDialogLanguageLive(HWND h,DialogState* s){
+    if(!h||!s)return;
+    const bool prevInit=s->initializing;
+    s->initializing=true;
+    RefreshFilterCategorySlots(s);
+    s->layerStatus=UiPick(L"拖拽标签可调整顺序或换行（支持 1~3 行），双击重命名仍编辑原图层名。",
+                          L"Drag chips to reorder or move across 1–3 lines; double-click still renames the layer.");
+
+    for(const auto& c:s->controls){
+        if(!IsWindow(c.window))continue;
+        if(const wchar_t* tight=TightControlLabelText(s,c.id)){
+            SetWindowTextW(c.window,tight);
+        }
+    }
+    SetDlgItemTextW(h,ERROR_ID,s->coreFeaturesLoaded?L""
+        :UiPick(L"提示：核心调色/变形开关暂未适配当前版本；已就绪功能与其他分页仍可正常调整。",
+                L"Note: Core tonal/transform toggles are unavailable on this host; other ready features remain editable."));
+    SetDlgItemTextW(h,ID_LL_RESET,UiPick(L"恢复默认",L"Reset"));
+    SetDlgItemTextW(h,ID_LL_MOVE_LEFT,UiPick(L"← 左移",L"← Left"));
+    SetDlgItemTextW(h,ID_LL_MOVE_RIGHT,UiPick(L"→ 右移",L"→ Right"));
+    SetDlgItemTextW(h,ID_LL_MOVE_UP,UiPick(L"↑ 上移",L"↑ Up"));
+    SetDlgItemTextW(h,ID_LL_MOVE_DOWN,UiPick(L"↓ 下移",L"↓ Down"));
+    SetDlgItemTextW(h,STATIC_SEP_LABEL_ID,UiPick(L"同排分隔符",L"Separator"));
+    SetDlgItemTextW(h,ID_LL_SEP_FIRST,UiPick(L"空格",L"Space"));
+    SetDlgItemTextW(h,STATIC_WT_FORMAT_LABEL_ID,UiPick(L"格式",L"Format"));
+    SetDlgItemTextW(h,DEFAULT_ID,UiPick(L"默认",L"Default"));
+    SetDlgItemTextW(h,STATIC_WT_HELP_ID,UiPick(
+        L"H 累计小时，m 分钟，s 秒；重复两次补零。\r\nh 一天内的小时，d 天。中文可以直接输入。",
+        L"H total hours, m minutes, s seconds; double to zero-pad.\r\nh 24h hours, d days. Wrap literal letters in single quotes."));
+    SetDlgItemTextW(h,ID_HIST_TIP,UiPick(
+        L"开启后，“编辑 → 旋转/翻转画布”操作不会显示在历史记录中，也不会占用还原次数上限；还原或重做跨越翻转时会自动保持画布与像素一致。点击“确定”后立即生效。",
+        L"When enabled, Edit → Rotate/Flip Canvas actions are omitted from History while preserving canvas & pixel consistency across undo/redo. Applies on OK."));
+    SetDlgItemTextW(h,ID_HUD_RESET,UiPick(L"恢复默认",L"Reset"));
+    SetDlgItemTextW(h,ID_HUD_OFFSET_HINT,UiPick(
+        L"范围 -240–240 px，负值向光标内侧偏移，自动避让边缘",
+        L"Range -240–240 px; negative moves inward, auto-clamps"));
+
+    RepopulateComboItems(GetDlgItem(h,ID_UI_LANG_COMBO),LocalizedUiLangComboItems(),3,static_cast<int>(s->uiLangDraft));
+    const uint8_t showMip=(s->brushDraft.vramMipmap!=0u)?s->brushDraft.vramMipmap:s->brushMipmapLastActiveMode;
+    RepopulateComboItems(GetDlgItem(h,ID_BRUSH_VRAM_MIPMAP_MODE),LocalizedMipmapComboItems(),2,(s->brushCrispSupported&&showMip>=2u)?0:1);
+    const uint8_t showNat=(s->brushDraft.naturalMediaMode!=0u)?s->brushDraft.naturalMediaMode:s->brushNaturalMediaLastActiveMode;
+    RepopulateComboItems(GetDlgItem(h,ID_BRUSH_NATURAL_MEDIA_MODE),LocalizedNaturalComboItems(),3,NaturalMediaModeToComboIndex(showNat));
+    RepopulateComboItems(GetDlgItem(h,ID_BRUSH_CATCHUP_GUIDE),LocalizedCatchupComboItems(),2,s->brushDraft.catchupShowPath?0:1);
+
+    if(!s->nativeHosted){
+        SetDlgItemTextW(h,IDCLOSE,UiPick(L"关闭",L"Close"));
+        SetDlgItemTextW(h,IDOK,UiPick(L"确定",L"OK"));
+        SetDlgItemTextW(h,IDCANCEL,UiPick(L"取消",L"Cancel"));
+        SetWindowTextW(h,UiPick(L"工具设置 — 清漆层",L"Tool Settings — CSP Tool PLUS"));
+    }else if(s->onLanguageChanged){
+        s->onLanguageChanged();
+    }
+
+    ReflowDialogControls(s);
+    s->initializing=prevInit;
+
+    if(HWND tTip=GetDlgItem(h,STATIC_TOOLS_TIP_ID)){
+        const std::wstring text=FormatToolsOptionTip(s->toolsHoverId,s);
+        SetWindowTextW(tTip,text.c_str());
+    }
+    if(HWND bTip=GetDlgItem(h,ID_BRUSH_TIP))SetWindowTextW(bTip,BrushOptionDescription(s->brushHoverId));
+    if(HWND hTip=GetDlgItem(h,ID_HUD_TIP))SetWindowTextW(hTip,HudOptionDescription(s->hudHoverId));
+    RefreshWorkTimePreview(h,s);
+    RefreshLayerLabelControls(h,s);
+    RefreshHistoryControls(h,s);
+    RefreshBrushOptimizeControls(h,s);
+    RefreshBrushSizeHudControls(h,s);
+    if(s->sidebar)InvalidateRect(s->sidebar,nullptr,FALSE);
+    RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
+}
+
 static void PopulateAllSettingsPages(HWND h,DialogState* s){
     auto add=[&](int page,const wchar_t* cls,const wchar_t* text,DWORD style,int id,void* param=nullptr)->HWND{
         RECT r{};
@@ -3347,7 +3606,7 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
     const auto& layout=s->functionLayout;
     for(size_t i=0;i<layout.count;++i){
         const auto& feature=layout.controls[i];
-        auto item=add(0,L"BUTTON",feature.label,BS_AUTOCHECKBOX|WS_TABSTOP,feature.id);
+        auto item=add(0,L"BUTTON",FunctionControlLabel(feature),BS_AUTOCHECKBOX|WS_TABSTOP,feature.id);
         SetWindowTheme(item,L"",L"");SetWindowSubclass(item,CheckProc,1,reinterpret_cast<DWORD_PTR>(s));
         ApplyFunctionControlState(h,item,feature,s->features);
     }
@@ -3373,46 +3632,66 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
     }
     HWND toolsTip=add(0,L"STATIC",ToolsOptionDescription(0),SS_NOPREFIX,STATIC_TOOLS_TIP_ID);
     if(toolsTip)SetWindowSubclass(toolsTip,TipStaticProc,3,reinterpret_cast<DWORD_PTR>(s));
-    add(0,L"STATIC",s->coreFeaturesLoaded?L"":L"提示：核心调色/变形开关暂未适配当前版本；已就绪功能与其他分页仍可正常调整。",SS_NOPREFIX,ERROR_ID);
+    add(0,L"STATIC",s->coreFeaturesLoaded?L"":UiPick(
+        L"提示：核心调色/变形开关暂未适配当前版本；已就绪功能与其他分页仍可正常调整。",
+        L"Note: Core tonal/transform toggles are unavailable on this host; other ready features remain editable."),SS_NOPREFIX,ERROR_ID);
+    add(0,L"STATIC",TightControlLabelText(s,ID_UI_LANG_LABEL),SS_LEFTNOWORDWRAP,ID_UI_LANG_LABEL);
+    {
+        RECT r{};
+        ComputePageControlRect(s,ID_UI_LANG_COMBO,r);
+        HWND langCombo=ControlAt(h,s,0,L"COMBOBOX",L"",CBS_DROPDOWNLIST|CBS_OWNERDRAWFIXED|CBS_HASSTRINGS|WS_VSCROLL|WS_TABSTOP,
+            ID_UI_LANG_COMBO,r.left,r.top,r.right-r.left,110);
+        if(langCombo){
+            if(!s->controls.empty()&&s->controls.back().id==ID_UI_LANG_COMBO)s->controls.back().height=r.bottom-r.top;
+            SetWindowTheme(langCombo,L"",L"");
+            RepopulateComboItems(langCombo,LocalizedUiLangComboItems(),3,static_cast<int>(s->uiLangDraft));
+            SyncComboBoxMetrics(langCombo,s);
+            COMBOBOXINFO cbi{sizeof(cbi)};
+            if(GetComboBoxInfo(langCombo,&cbi)&&cbi.hwndList)SetWindowTheme(cbi.hwndList,L"",L"");
+            SetWindowSubclass(langCombo,ComboProc,1,reinterpret_cast<DWORD_PTR>(s));
+        }
+    }
 
     // === Page 1: 文字样式 (3-row capsule slot editor + live 3-row preview) ===
     SyncLayerLabelBridge(h,s);
-    HWND llEnable=add(1,L"BUTTON",L"开启自定义图层文字排列",BS_AUTOCHECKBOX|WS_TABSTOP,ID_LL_ENABLE);
+    HWND llEnable=add(1,L"BUTTON",TightControlLabelText(s,ID_LL_ENABLE),BS_AUTOCHECKBOX|WS_TABSTOP,ID_LL_ENABLE);
     SetWindowTheme(llEnable,L"",L"");SetWindowSubclass(llEnable,CheckProc,1,reinterpret_cast<DWORD_PTR>(s));
-    add(1,L"BUTTON",L"恢复默认",BS_OWNERDRAW|WS_TABSTOP,ID_LL_RESET);
+    add(1,L"BUTTON",UiPick(L"恢复默认",L"Reset"),BS_OWNERDRAW|WS_TABSTOP,ID_LL_RESET);
 
     const wchar_t* slotCls=EnsureLayerLabelSlotEditorClass(instance);
     s->slotEditor=add(1,slotCls,L"",WS_TABSTOP,ID_LL_SLOT_EDITOR,&s->llBridge);
 
-    add(1,L"STATIC",L"已选：图层名",0,ID_LL_SELECTED_TEXT);
-    add(1,L"BUTTON",L"← 左移",BS_OWNERDRAW|WS_TABSTOP,ID_LL_MOVE_LEFT);
-    add(1,L"BUTTON",L"→ 右移",BS_OWNERDRAW|WS_TABSTOP,ID_LL_MOVE_RIGHT);
-    add(1,L"BUTTON",L"↑ 上移",BS_OWNERDRAW|WS_TABSTOP,ID_LL_MOVE_UP);
-    add(1,L"BUTTON",L"↓ 下移",BS_OWNERDRAW|WS_TABSTOP,ID_LL_MOVE_DOWN);
+    add(1,L"STATIC",UiPick(L"已选：图层名",L"Sel: Layer Name"),0,ID_LL_SELECTED_TEXT);
+    add(1,L"BUTTON",UiPick(L"← 左移",L"← Left"),BS_OWNERDRAW|WS_TABSTOP,ID_LL_MOVE_LEFT);
+    add(1,L"BUTTON",UiPick(L"→ 右移",L"→ Right"),BS_OWNERDRAW|WS_TABSTOP,ID_LL_MOVE_RIGHT);
+    add(1,L"BUTTON",UiPick(L"↑ 上移",L"↑ Up"),BS_OWNERDRAW|WS_TABSTOP,ID_LL_MOVE_UP);
+    add(1,L"BUTTON",UiPick(L"↓ 下移",L"↓ Down"),BS_OWNERDRAW|WS_TABSTOP,ID_LL_MOVE_DOWN);
 
-    add(1,L"STATIC",L"同排分隔符",0,STATIC_SEP_LABEL_ID);
-    static constexpr const wchar_t* sepCaps[5]={L"空格",L"·",L"/",L"|",L":"};
+    add(1,L"STATIC",UiPick(L"同排分隔符",L"Separator"),0,STATIC_SEP_LABEL_ID);
+    const wchar_t* sepCaps[5]={UiPick(L"空格",L"Space"),L"·",L"/",L"|",L":"};
     for(int i=0;i<5;++i){
         add(1,L"BUTTON",sepCaps[i],BS_OWNERDRAW|WS_TABSTOP,ID_LL_SEP_FIRST+i);
     }
-    HWND hideOp=add(1,L"BUTTON",L"不透明度为 100% 时省略",BS_AUTOCHECKBOX|WS_TABSTOP,ID_LL_HIDE_OPACITY100);
+    HWND hideOp=add(1,L"BUTTON",TightControlLabelText(s,ID_LL_HIDE_OPACITY100),BS_AUTOCHECKBOX|WS_TABSTOP,ID_LL_HIDE_OPACITY100);
     SetWindowTheme(hideOp,L"",L"");SetWindowSubclass(hideOp,CheckProc,1,reinterpret_cast<DWORD_PTR>(s));
-    HWND hideBl=add(1,L"BUTTON",L"混合模式为“正常”时省略",BS_AUTOCHECKBOX|WS_TABSTOP,ID_LL_HIDE_NORMAL_BLEND);
+    HWND hideBl=add(1,L"BUTTON",TightControlLabelText(s,ID_LL_HIDE_NORMAL_BLEND),BS_AUTOCHECKBOX|WS_TABSTOP,ID_LL_HIDE_NORMAL_BLEND);
     SetWindowTheme(hideBl,L"",L"");SetWindowSubclass(hideBl,CheckProc,1,reinterpret_cast<DWORD_PTR>(s));
 
     add(1,L"STATIC",L"",SS_OWNERDRAW,ID_LL_PREVIEW);
     add(1,L"STATIC",s->layerStatus.c_str(),0,ID_LL_STATUS);
 
     // === Page 2: 工作时间 ===
-    HWND wtEnable=add(2,L"BUTTON",L"开启自定义格式",BS_AUTOCHECKBOX|WS_TABSTOP,ENABLE_ID);
+    HWND wtEnable=add(2,L"BUTTON",TightControlLabelText(s,ENABLE_ID),BS_AUTOCHECKBOX|WS_TABSTOP,ENABLE_ID);
     SetWindowTheme(wtEnable,L"",L"");SetWindowSubclass(wtEnable,CheckProc,1,reinterpret_cast<DWORD_PTR>(s));
-    add(2,L"STATIC",L"格式",0,STATIC_WT_FORMAT_LABEL_ID);
+    add(2,L"STATIC",UiPick(L"格式",L"Format"),0,STATIC_WT_FORMAT_LABEL_ID);
     auto edit=add(2,L"EDIT",s->workTimeDraft.pattern.c_str(),ES_AUTOHSCROLL|WS_BORDER|WS_TABSTOP,FORMAT_ID);
     SendMessageW(edit,EM_SETLIMITTEXT,96,0);
     if(edit&&s->nativeHosted)SetWindowSubclass(edit,NativeKeyForwardProc,2,reinterpret_cast<DWORD_PTR>(s));
     if(edit&&s->nativeEditBoxes)ShowWindow(edit,SW_HIDE);
-    add(2,L"BUTTON",L"默认",BS_OWNERDRAW|WS_TABSTOP,DEFAULT_ID);
-    HWND wtHelp=add(2,L"STATIC",L"H 累计小时，m 分钟，s 秒；重复两次补零。\r\nh 一天内的小时，d 天。中文可以直接输入。",SS_NOPREFIX,STATIC_WT_HELP_ID);
+    add(2,L"BUTTON",UiPick(L"默认",L"Default"),BS_OWNERDRAW|WS_TABSTOP,DEFAULT_ID);
+    HWND wtHelp=add(2,L"STATIC",UiPick(
+        L"H 累计小时，m 分钟，s 秒；重复两次补零。\r\nh 一天内的小时，d 天。中文可以直接输入。",
+        L"H total hours, m minutes, s seconds; double to zero-pad.\r\nh 24h hours, d days. Wrap literal letters in single quotes."),SS_NOPREFIX,STATIC_WT_HELP_ID);
     if(wtHelp)SetWindowSubclass(wtHelp,TipStaticProc,3,reinterpret_cast<DWORD_PTR>(s));
     auto preview=add(2,L"STATIC",L"",SS_OWNERDRAW,PREVIEW_ID);
     SendMessageW(preview,WM_SETFONT,reinterpret_cast<WPARAM>(s->previewFont),TRUE);
@@ -3420,23 +3699,26 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
     CheckDlgButton(h,ENABLE_ID,s->workTimeDraft.enabled?BST_CHECKED:BST_UNCHECKED);
 
     // === Page 3: 历史记录 ===
-    HWND histSkip=add(3,L"BUTTON",L"不记录“旋转/翻转画布”",BS_AUTOCHECKBOX|WS_TABSTOP,ID_HIST_SKIP_ROTATE_FLIP);
+    HWND histSkip=add(3,L"BUTTON",TightControlLabelText(s,ID_HIST_SKIP_ROTATE_FLIP),BS_AUTOCHECKBOX|WS_TABSTOP,ID_HIST_SKIP_ROTATE_FLIP);
     SetWindowTheme(histSkip,L"",L"");SetWindowSubclass(histSkip,CheckProc,1,reinterpret_cast<DWORD_PTR>(s));
-    HWND histTip=add(3,L"STATIC",L"开启后，“编辑 → 旋转/翻转画布”操作不会显示在历史记录中，也不会占用还原次数上限；还原或重做跨越翻转时会自动保持画布与像素一致。点击“确定”后立即生效。",SS_NOPREFIX,ID_HIST_TIP);
+    HWND histTip=add(3,L"STATIC",UiPick(
+        L"开启后，“编辑 → 旋转/翻转画布”操作不会显示在历史记录中，也不会占用还原次数上限；还原或重做跨越翻转时会自动保持画布与像素一致。点击“确定”后立即生效。",
+        L"When enabled, Edit → Rotate/Flip Canvas actions are omitted from History while preserving canvas & pixel consistency across undo/redo. Applies on OK."),SS_NOPREFIX,ID_HIST_TIP);
     if(histTip)SetWindowSubclass(histTip,TipStaticProc,3,reinterpret_cast<DWORD_PTR>(s));
     add(3,L"STATIC",L"",SS_NOPREFIX,ID_HIST_STATUS);
 
     // === Page 4: 笔刷优化（实验性） ===
-    auto addBrushCheck=[&](int id,const wchar_t* label){
-        HWND chk=add(4,L"BUTTON",label,BS_AUTOCHECKBOX|WS_TABSTOP,id);
+    auto addBrushCheck=[&](int id){
+        const wchar_t* lbl=TightControlLabelText(s,id);
+        HWND chk=add(4,L"BUTTON",lbl?lbl:L"",BS_AUTOCHECKBOX|WS_TABSTOP,id);
         if(chk){SetWindowTheme(chk,L"",L"");SetWindowSubclass(chk,CheckProc,1,reinterpret_cast<DWORD_PTR>(s));}
         return chk;
     };
-    addBrushCheck(ID_BRUSH_MASTER,L"开启笔刷优化（实验性）");
-    addBrushCheck(ID_BRUSH_TIP_CURSOR,L"笔尖跟随（保留原生轮廓）");
-    addBrushCheck(ID_BRUSH_GPU_VRAM,L"GPU 显存加速");
-    addBrushCheck(ID_BRUSH_OWNED_CPU,L"CPU 并行加速");
-    addBrushCheck(ID_BRUSH_VRAM_MIPMAP,L"大素材滤波采样（近似）");
+    addBrushCheck(ID_BRUSH_MASTER);
+    addBrushCheck(ID_BRUSH_TIP_CURSOR);
+    addBrushCheck(ID_BRUSH_GPU_VRAM);
+    addBrushCheck(ID_BRUSH_OWNED_CPU);
+    addBrushCheck(ID_BRUSH_VRAM_MIPMAP);
     {
         RECT r{};
         ComputePageControlRect(s,ID_BRUSH_VRAM_MIPMAP_MODE,r);
@@ -3445,8 +3727,7 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
         if(mipCombo){
             if(!s->controls.empty()&&s->controls.back().id==ID_BRUSH_VRAM_MIPMAP_MODE)s->controls.back().height=r.bottom-r.top;
             SetWindowTheme(mipCombo,L"",L"");
-            SendMessageW(mipCombo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"清晰采样（类 PS）"));
-            SendMessageW(mipCombo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"标准 Mipmap"));
+            RepopulateComboItems(mipCombo,LocalizedMipmapComboItems(),2,0);
             SyncComboBoxMetrics(mipCombo,s);
             COMBOBOXINFO cbi{sizeof(cbi)};
             if(GetComboBoxInfo(mipCombo,&cbi)&&cbi.hwndList)SetWindowTheme(cbi.hwndList,L"",L"");
@@ -3454,7 +3735,7 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
             if(s->nativeBrushCombo)ShowWindow(mipCombo,SW_HIDE);
         }
     }
-    addBrushCheck(ID_BRUSH_NATURAL_MEDIA,L"湿混色风格增强（自然媒介）");
+    addBrushCheck(ID_BRUSH_NATURAL_MEDIA);
     {
         RECT r{};
         ComputePageControlRect(s,ID_BRUSH_NATURAL_MEDIA_MODE,r);
@@ -3463,9 +3744,7 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
         if(natCombo){
             if(!s->controls.empty()&&s->controls.back().id==ID_BRUSH_NATURAL_MEDIA_MODE)s->controls.back().height=r.bottom-r.top;
             SetWindowTheme(natCombo,L"",L"");
-            SendMessageW(natCombo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"OKLab + 水彩效果"));
-            SendMessageW(natCombo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"OKLab 光学混色"));
-            SendMessageW(natCombo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"水彩湿边+纸谷沉淀"));
+            RepopulateComboItems(natCombo,LocalizedNaturalComboItems(),3,0);
             SyncComboBoxMetrics(natCombo,s);
             COMBOBOXINFO cbi{sizeof(cbi)};
             if(GetComboBoxInfo(natCombo,&cbi)&&cbi.hwndList)SetWindowTheme(cbi.hwndList,L"",L"");
@@ -3473,13 +3752,13 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
             if(s->nativeBrushCombo)ShowWindow(natCombo,SW_HIDE);
         }
     }
-    addBrushCheck(ID_BRUSH_DRAWING_OPT,L"高品质绘制加速");
-    addBrushCheck(ID_BRUSH_REGION_TAIL,L"行尾批次优化");
-    addBrushCheck(ID_BRUSH_HOVER_DEDUP,L"合并悬停重绘");
-    addBrushCheck(ID_BRUSH_PACING,L"8 ms 展示节拍");
-    addBrushCheck(ID_BRUSH_DRAG_OPT,L"调整笔刷大小去重");
-    addBrushCheck(ID_BRUSH_PREVIEW_QUEUE,L"合并预览刷新");
-    addBrushCheck(ID_BRUSH_CATCHUP,L"路径补画（鼠标/数位笔）");
+    addBrushCheck(ID_BRUSH_DRAWING_OPT);
+    addBrushCheck(ID_BRUSH_REGION_TAIL);
+    addBrushCheck(ID_BRUSH_HOVER_DEDUP);
+    addBrushCheck(ID_BRUSH_PACING);
+    addBrushCheck(ID_BRUSH_DRAG_OPT);
+    addBrushCheck(ID_BRUSH_PREVIEW_QUEUE);
+    addBrushCheck(ID_BRUSH_CATCHUP);
     {
         RECT r{};
         ComputePageControlRect(s,ID_BRUSH_CATCHUP_GUIDE,r);
@@ -3488,8 +3767,7 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
         if(combo){
             if(!s->controls.empty()&&s->controls.back().id==ID_BRUSH_CATCHUP_GUIDE)s->controls.back().height=r.bottom-r.top;
             SetWindowTheme(combo,L"",L"");
-            SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"显示预览路径"));
-            SendMessageW(combo,CB_ADDSTRING,0,reinterpret_cast<LPARAM>(L"不显示路径"));
+            RepopulateComboItems(combo,LocalizedCatchupComboItems(),2,0);
             SyncComboBoxMetrics(combo,s);
             COMBOBOXINFO cbi{sizeof(cbi)};
             if(GetComboBoxInfo(combo,&cbi)&&cbi.hwndList)SetWindowTheme(cbi.hwndList,L"",L"");
@@ -3497,7 +3775,7 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
             if(s->nativeBrushCombo)ShowWindow(combo,SW_HIDE);
         }
     }
-    addBrushCheck(ID_BRUSH_PREDICTIVE,L"1 帧预测笔帽与起笔防尖刺");
+    addBrushCheck(ID_BRUSH_PREDICTIVE);
     HWND brushTip=add(4,L"STATIC",BrushOptionDescription(0),SS_NOPREFIX,ID_BRUSH_TIP);
     if(brushTip)SetWindowSubclass(brushTip,TipStaticProc,3,reinterpret_cast<DWORD_PTR>(s));
     add(4,L"STATIC",L"",SS_NOPREFIX,ID_BRUSH_STATUS);
@@ -3510,7 +3788,7 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
         return chk;
     };
     addHudCheck(ID_HUD_ENABLE);
-    add(5,L"BUTTON",L"恢复默认",BS_OWNERDRAW|WS_TABSTOP,ID_HUD_RESET);
+    add(5,L"BUTTON",UiPick(L"恢复默认",L"Reset"),BS_OWNERDRAW|WS_TABSTOP,ID_HUD_RESET);
     add(5,L"STATIC",TightControlLabelText(s,ID_HUD_MOD_LABEL),SS_LEFT|SS_CENTERIMAGE,ID_HUD_MOD_LABEL);
     addHudCheck(ID_HUD_MOD_CTRL);
     addHudCheck(ID_HUD_MOD_ALT);
@@ -3522,14 +3800,14 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
     }
     EnsureHudAnchorGridClassRegistered();
     add(5,kHudAnchorGridClass,L"",WS_TABSTOP,ID_HUD_ANCHOR_GRID,s);
-    add(5,L"STATIC",L"参照位置：右上（光标右上方）",SS_LEFT|SS_CENTERIMAGE,ID_HUD_ANCHOR_LABEL);
+    add(5,L"STATIC",UiPick(L"参照位置：右上（光标右上方）",L"Anchor: TR (Top-Right of Cursor)"),SS_LEFT|SS_CENTERIMAGE,ID_HUD_ANCHOR_LABEL);
     wchar_t hudOxInit[16]{},hudOyInit[16]{};
     swprintf_s(hudOxInit,L"%d",s->hudDraft.offsetX);
     swprintf_s(hudOyInit,L"%d",s->hudDraft.offsetY);
-    add(5,L"STATIC",L"向右",SS_LEFT|SS_CENTERIMAGE,ID_HUD_OFFSET_X_LABEL);
+    add(5,L"STATIC",BrushSizeHudMath::AnchorOffsetXLabel(s->hudDraft.anchor),SS_LEFT|SS_CENTERIMAGE,ID_HUD_OFFSET_X_LABEL);
     HWND hudOxEdit=add(5,L"EDIT",hudOxInit,ES_AUTOHSCROLL|WS_BORDER|WS_TABSTOP,ID_HUD_OFFSET_X_EDIT);
     add(5,L"STATIC",L"px",SS_LEFT|SS_CENTERIMAGE,ID_HUD_OFFSET_X_UNIT);
-    add(5,L"STATIC",L"向上",SS_LEFT|SS_CENTERIMAGE,ID_HUD_OFFSET_Y_LABEL);
+    add(5,L"STATIC",BrushSizeHudMath::AnchorOffsetYLabel(s->hudDraft.anchor),SS_LEFT|SS_CENTERIMAGE,ID_HUD_OFFSET_Y_LABEL);
     HWND hudOyEdit=add(5,L"EDIT",hudOyInit,ES_AUTOHSCROLL|WS_BORDER|WS_TABSTOP,ID_HUD_OFFSET_Y_EDIT);
     add(5,L"STATIC",L"px",SS_LEFT|SS_CENTERIMAGE,ID_HUD_OFFSET_Y_UNIT);
     for(HWND ed:{hudOxEdit,hudOyEdit}){
@@ -3539,7 +3817,7 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
             if(s->nativeEditBoxes)ShowWindow(ed,SW_HIDE);
         }
     }
-    add(5,L"STATIC",L"范围 -240–240 px，负值向光标内侧偏移，自动避让边缘",SS_LEFT|SS_CENTERIMAGE,ID_HUD_OFFSET_HINT);
+    add(5,L"STATIC",UiPick(L"范围 -240–240 px，负值向光标内侧偏移，自动避让边缘",L"Range -240–240 px; negative moves inward, auto-clamps"),SS_LEFT|SS_CENTERIMAGE,ID_HUD_OFFSET_HINT);
     HWND hudTip=add(5,L"STATIC",HudOptionDescription(0),SS_NOPREFIX,ID_HUD_TIP);
     if(hudTip)SetWindowSubclass(hudTip,TipStaticProc,3,reinterpret_cast<DWORD_PTR>(s));
     add(5,L"STATIC",L"",SS_NOPREFIX,ID_HUD_STATUS);
@@ -3547,6 +3825,27 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
 
 static bool HandlePageCommand(HWND h,DialogState* s,WPARAM wp){
     const int id=LOWORD(wp);
+    if(id==ID_UI_LANG_COMBO){
+        const WORD code=HIWORD(wp);
+        if(code==CBN_SELCHANGE){
+            const LRESULT sel=SendMessageW(GetDlgItem(h,ID_UI_LANG_COMBO),CB_GETCURSEL,0,0);
+            const auto nextMode=CspPlus::UiLanguage::SanitizeMode(static_cast<int>(sel));
+            if(nextMode!=s->uiLangDraft){
+                s->uiLangDraft=nextMode;
+                CspPlus::UiLanguage::SetMode(nextMode);
+                ApplyDialogLanguageLive(h,s);
+            }else{
+                InvalidateRect(GetDlgItem(h,ID_UI_LANG_COMBO),nullptr,FALSE);
+            }
+            return true;
+        }
+        if(code==CBN_DROPDOWN||code==CBN_CLOSEUP){
+            InvalidateRect(GetDlgItem(h,ID_UI_LANG_COMBO),nullptr,FALSE);
+            if(code==CBN_DROPDOWN)SetToolsHoverId(h,s,ID_UI_LANG_COMBO);
+            else RefreshToolsHoverFromCursor(h,s);
+            return true;
+        }
+    }
     if(id==DEFAULT_ID){
         if(s->nativeEditBoxes&&s->onSetNativeEditText)s->onSetNativeEditText(FORMAT_ID,DEFAULT_FORMAT);
         SetDlgItemTextW(h,FORMAT_ID,DEFAULT_FORMAT);
@@ -3578,7 +3877,7 @@ static bool HandlePageCommand(HWND h,DialogState* s,WPARAM wp){
         const bool keepEnabled=s->layerDraft.enabled;
         s->layerDraft=LayerLabel::DefaultStyle(keepEnabled);
         s->selectedField=LayerLabel::Field::Name;
-        s->layerStatus=L"已恢复默认排列（点击“确定”生效）。";
+        s->layerStatus=UiPick(L"已恢复默认排列（点击“确定”生效）。",L"Default layout restored (click OK to apply).");
         RefreshLayerLabelControls(h,s);return true;
     }
     if(id==ID_HIST_SKIP_ROTATE_FLIP){
@@ -3709,7 +4008,7 @@ static bool HandlePageCommand(HWND h,DialogState* s,WPARAM wp){
             else s->hudDraft.offsetY=parsed;
             if(s->hudAvailable)RefreshBrushSizeHudControls(h,s);
         }else if(s->hudAvailable){
-            SetDlgItemTextW(h,ID_HUD_STATUS,L"偏移距离请输入 -240–240 之间的整数（单位 px）。");
+            SetDlgItemTextW(h,ID_HUD_STATUS,UiPick(L"偏移距离请输入 -240–240 之间的整数（单位 px）。",L"Offset must be an integer from -240 to 240 px."));
         }
         return true;
     }
@@ -3745,7 +4044,7 @@ static bool CommitAllSettingsPages(HWND h,DialogState* s){
         wchar_t holdBuf[32]{};
         GetDlgItemTextW(h,ID_FLIP_HOLD_INTERVAL,holdBuf,_countof(holdBuf));
         if(!ParseFlipHoldIntervalSecondsToMs(holdBuf,parsedHoldMs)){
-            s->lastCommitError=L"长按间隔请输入 0~1 之间的数字（单位 s，允许小数）。";
+            s->lastCommitError=UiPick(L"长按间隔请输入 0~1 之间的数字（单位 s，允许小数）。",L"Hold interval must be a number from 0 to 1 s (decimals allowed).");
             SwitchSettingsPage(h,s,SettingsPage::Tools,true);
             SetDlgItemTextW(h,ERROR_ID,s->lastCommitError.c_str());
             return false;
@@ -3756,12 +4055,23 @@ static bool CommitAllSettingsPages(HWND h,DialogState* s){
     RefreshWorkTimePreview(h,s);
     std::wstring wtOut,wtErr;
     if(s->workTimeDraft.enabled&&!FormatDuration(s->workTimeDraft.pattern,0,wtOut,wtErr)){
-        s->lastCommitError=wtErr.empty()?L"作画时间格式无效。":wtErr;
+        s->lastCommitError=wtErr.empty()?UiPick(L"作画时间格式无效。",L"Invalid work-time format."):wtErr;
         SwitchSettingsPage(h,s,SettingsPage::WorkTime,true);
         return false;
     }
     if(!s->workTimeDraft.enabled&&!FormatDuration(s->workTimeDraft.pattern,0,wtOut,wtErr)){
         s->workTimeDraft.pattern=GetWorkTimeStyle().pattern;
+    }
+
+    // 1b. Save global UI language preference if modified.
+    if(s->uiLangDraft!=s->initialUiLang){
+        if(!SaveUiLanguageMode(s->uiLangDraft)){
+            s->lastCommitError=UiPick(L"无法保存界面语言配置，请检查安装目录的写入权限。",L"Failed to save UI language preference. Check config write permissions.");
+            SwitchSettingsPage(h,s,SettingsPage::Tools,true);
+            SetDlgItemTextW(h,ERROR_ID,s->lastCommitError.c_str());
+            return false;
+        }
+        s->initialUiLang=s->uiLangDraft;
     }
 
     // 2. Save Global Switches page if any core or companion feature is available and modified.
@@ -3772,7 +4082,8 @@ static bool CommitAllSettingsPages(HWND h,DialogState* s){
             (s->initialFeatures.enabled&~availMask);
         if(requested!=s->initialFeatures.enabled){
             if(!SaveFunctionSettings(requested,s->coreFeaturesLoaded)){
-                s->lastCommitError=*VhsvModule::LastError()?VhsvModule::LastError():L"设置未完成，请查看核心日志；关闭后重新打开可查看实际状态。";
+                s->lastCommitError=*VhsvModule::LastError()?VhsvModule::LastError()
+                    :UiPick(L"设置未完成，请查看核心日志；关闭后重新打开可查看实际状态。",L"Settings did not finish saving. Check the core log and reopen to verify.");
                 SwitchSettingsPage(h,s,SettingsPage::Tools,true);
                 SetDlgItemTextW(h,ERROR_ID,s->lastCommitError.c_str());
                 return false;
@@ -3782,7 +4093,7 @@ static bool CommitAllSettingsPages(HWND h,DialogState* s){
     }
     if(CanvasFlipModule::Available()&&parsedHoldMs!=s->initialFlipHoldMs){
         if(!SaveCanvasFlipHoldIntervalMs(parsedHoldMs)){
-            s->lastCommitError=L"无法保存智能翻转长按间隔，请检查安装目录的写入权限。";
+            s->lastCommitError=UiPick(L"无法保存智能翻转长按间隔，请检查安装目录的写入权限。",L"Failed to save Smart Flip hold interval. Check config write permissions.");
             SwitchSettingsPage(h,s,SettingsPage::Tools,true);
             SetDlgItemTextW(h,ERROR_ID,s->lastCommitError.c_str());
             return false;
@@ -3793,7 +4104,7 @@ static bool CommitAllSettingsPages(HWND h,DialogState* s){
     // 3. Save Layer Label page if supported and modified.
     if(IsLayerLabelCapSupported()&&!s->layerDraft.SameConfig(s->initialLayerStyle)){
         if(!SaveLayerLabelStyle(s->layerDraft)){
-            s->lastCommitError=L"无法保存图层文字样式配置，请检查安装目录的写入权限。";
+            s->lastCommitError=UiPick(L"无法保存图层文字样式配置，请检查安装目录的写入权限。",L"Failed to save Layer Label settings. Check config write permissions.");
             SwitchSettingsPage(h,s,SettingsPage::LayerLabel,true);
             s->layerStatus=s->lastCommitError;
             SetDlgItemTextW(h,ID_LL_STATUS,s->layerStatus.c_str());
@@ -3805,7 +4116,7 @@ static bool CommitAllSettingsPages(HWND h,DialogState* s){
     // 4. Save Work-Time page if modified.
     if(s->workTimeDraft.enabled!=s->initialWorkTime.enabled||s->workTimeDraft.pattern!=s->initialWorkTime.pattern){
         if(!SaveStyle(s->workTimeDraft.enabled,s->workTimeDraft.pattern)){
-            s->lastCommitError=L"无法保存工作时间配置，请检查安装目录的写入权限。";
+            s->lastCommitError=UiPick(L"无法保存工作时间配置，请检查安装目录的写入权限。",L"Failed to save Work Time settings. Check config write permissions.");
             SwitchSettingsPage(h,s,SettingsPage::WorkTime,true);
             SetDlgItemTextW(h,WORKTIME_ERROR_ID,s->lastCommitError.c_str());
             return false;
@@ -3816,7 +4127,7 @@ static bool CommitAllSettingsPages(HWND h,DialogState* s){
     // 5. Save History page only if available and modified (preserve INI when unavailable).
     if(HistoryModule::Available()&&s->historyDraft.skipCanvasRotateFlip!=s->initialHistory.skipCanvasRotateFlip){
         if(!SaveHistorySettings(s->historyDraft)){
-            s->lastCommitError=L"无法保存历史记录配置，请检查安装目录的写入权限。";
+            s->lastCommitError=UiPick(L"无法保存历史记录配置，请检查安装目录的写入权限。",L"Failed to save History settings. Check config write permissions.");
             SwitchSettingsPage(h,s,SettingsPage::History,true);
             SetDlgItemTextW(h,ID_HIST_STATUS,s->lastCommitError.c_str());
             return false;
@@ -3828,7 +4139,7 @@ static bool CommitAllSettingsPages(HWND h,DialogState* s){
     if(s->brushAvailable&&!s->brushBusy&&(s->brushDraft!=s->initialBrush||!BrushOptimizeBridge::startupApplied)){
         std::wstring brushErr;
         if(!SaveBrushOptimizeSettings(s->brushDraft,&brushErr)){
-            s->lastCommitError=brushErr.empty()?L"无法保存笔刷优化配置，请检查安装目录的写入权限。":brushErr;
+            s->lastCommitError=brushErr.empty()?UiPick(L"无法保存笔刷优化配置，请检查安装目录的写入权限。",L"Failed to save Brush Optimization settings. Check config write permissions."):brushErr;
             SwitchSettingsPage(h,s,SettingsPage::BrushOptimize,true);
             SetDlgItemTextW(h,ID_BRUSH_STATUS,s->lastCommitError.c_str());
             return false;
@@ -3843,7 +4154,7 @@ static bool CommitAllSettingsPages(HWND h,DialogState* s){
             GetDlgItemTextW(h,ID_HUD_OFFSET_X_EDIT,bufX,_countof(bufX));
             int pxX=0;
             if(!BrushSizeHudMath::ParseOffsetPxText(bufX,pxX)){
-                s->lastCommitError=L"水平偏移距离请输入 -240–240 之间的整数（单位 px）。";
+                s->lastCommitError=UiPick(L"水平偏移距离请输入 -240–240 之间的整数（单位 px）。",L"Horizontal offset must be an integer from -240 to 240 px.");
                 SwitchSettingsPage(h,s,SettingsPage::BrushSizeHud,true);
                 SetDlgItemTextW(h,ID_HUD_STATUS,s->lastCommitError.c_str());
                 return false;
@@ -3855,7 +4166,7 @@ static bool CommitAllSettingsPages(HWND h,DialogState* s){
             GetDlgItemTextW(h,ID_HUD_OFFSET_Y_EDIT,bufY,_countof(bufY));
             int pxY=0;
             if(!BrushSizeHudMath::ParseOffsetPxText(bufY,pxY)){
-                s->lastCommitError=L"垂直偏移距离请输入 -240–240 之间的整数（单位 px）。";
+                s->lastCommitError=UiPick(L"垂直偏移距离请输入 -240–240 之间的整数（单位 px）。",L"Vertical offset must be an integer from -240 to 240 px.");
                 SwitchSettingsPage(h,s,SettingsPage::BrushSizeHud,true);
                 SetDlgItemTextW(h,ID_HUD_STATUS,s->lastCommitError.c_str());
                 return false;
@@ -3864,7 +4175,7 @@ static bool CommitAllSettingsPages(HWND h,DialogState* s){
         }
         if(s->hudDraft!=s->initialHud){
             if(!SaveBrushSizeHudSettings(s->hudDraft)){
-                s->lastCommitError=L"无法保存画笔浮窗配置，请检查安装目录的写入权限。";
+                s->lastCommitError=UiPick(L"无法保存画笔浮窗配置，请检查安装目录的写入权限。",L"Failed to save Brush Quick HUD settings. Check config write permissions.");
                 SwitchSettingsPage(h,s,SettingsPage::BrushSizeHud,true);
                 SetDlgItemTextW(h,ID_HUD_STATUS,s->lastCommitError.c_str());
                 return false;
@@ -4337,7 +4648,7 @@ static LRESULT CALLBACK PageHostProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_PRINTCLIENT:PaintSettings(h,reinterpret_cast<HDC>(wp),s);return 0;
     case WM_PAINT:{PAINTSTRUCT ps{};HDC dc=BeginPaint(h,&ps);PaintSettings(h,dc,s);EndPaint(h,&ps);return 0;}
     case WM_MEASUREITEM:{
-        if(IsBrushComboBoxId(static_cast<int>(wp))){
+        if(IsOwnerDrawComboBoxId(static_cast<int>(wp))){
             auto* m=reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
             m->itemHeight=static_cast<UINT>((std::max)(16,s->Scale(22)));
             return TRUE;
@@ -4348,7 +4659,7 @@ static LRESULT CALLBACK PageHostProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         auto* d=reinterpret_cast<DRAWITEMSTRUCT*>(lp);
         if(wp==PREVIEW_ID)DrawPreview(d,s);
         else if(wp==ID_LL_PREVIEW)DrawLayerLabelPreview(d,&s->llBridge);
-        else if(IsBrushComboBoxId(static_cast<int>(wp)))DrawComboItem(d,s);
+        else if(IsOwnerDrawComboBoxId(static_cast<int>(wp)))DrawComboItem(d,s);
         else DrawButton(d,s);
         return TRUE;
     }
@@ -4908,7 +5219,7 @@ static bool Show(DialogState& state){
         WindowLifetime lifetime{window.p.object};
 
         PwString title;
-        if(!title.Set(L"工具设置"))return false;
+        if(!title.Set(UiPick(L"工具设置",L"Tool Settings")))return false;
         gApi.windowSetTitle(window.p.object,title.bytes);
 
         {
@@ -4938,22 +5249,25 @@ static bool Show(DialogState& state){
         // 4. Populate native left PWListBox (0xbe0002) with all configured categories.
         constexpr int kNativePageCount=GetUnifiedDialogMetrics().pageCount;
         static_assert(kNativePageCount==static_cast<int>(_countof(kSidebarLabels)),"Sidebar label count mismatch");
-        PwString labels[kNativePageCount];
-        Shared labelPtrs[kNativePageCount]{};
-        for(int i=0;i<kNativePageCount;++i){
-            if(!labels[i].Set(kSidebarLabels[i]))return false;
-            labelPtrs[i]={labels[i].bytes,nullptr};
-        }
-        FakeStringVec vec{labelPtrs,labelPtrs+kNativePageCount,labelPtrs+kNativePageCount};
-        {
-            Shared lbCopy=listBox.Copy();
-            gApi.listBoxSetItems(&lbCopy,&vec);
-        }
-        {
-            Shared lbCopy=listBox.Copy();
-            const int initIdx=SidebarIndexForPage(state.activePage);
-            gApi.listBoxSetSelected(&lbCopy,initIdx>=0?initIdx:0);
-        }
+        auto syncNativeListLabels=[&](int selIdx)->bool{
+            PwString labels[kNativePageCount];
+            Shared labelPtrs[kNativePageCount]{};
+            for(int i=0;i<kNativePageCount;++i){
+                if(!labels[i].Set(SidebarTabLabel(i)))return false;
+                labelPtrs[i]={labels[i].bytes,nullptr};
+            }
+            FakeStringVec vec{labelPtrs,labelPtrs+kNativePageCount,labelPtrs+kNativePageCount};
+            {
+                Shared lbCopy=listBox.Copy();
+                gApi.listBoxSetItems(&lbCopy,&vec);
+            }
+            {
+                Shared lbCopy=listBox.Copy();
+                gApi.listBoxSetSelected(&lbCopy,selIdx>=0?selIdx:0);
+            }
+            return true;
+        };
+        if(!syncNativeListLabels(SidebarIndexForPage(state.activePage)))return false;
         {
             Shared lbCopy=listBox.Copy();
             gApi.listBoxConfigure(&lbCopy,1);
@@ -4965,26 +5279,23 @@ static bool Show(DialogState& state){
         const int initMipSel=(state.brushCrispSupported&&showMipInit>=2u)?0:1;
         const uint8_t showNatInit=(state.brushDraft.naturalMediaMode!=0u)?state.brushDraft.naturalMediaMode:state.brushNaturalMediaLastActiveMode;
         const int initNatSel=NaturalMediaModeToComboIndex(showNatInit);
+        auto populatePopup=[&](const Owned& pop,const wchar_t* const* items,int count,int sel)->bool{
+            if(!pop.p.object||count<=0||count>4)return false;
+            PwString strs[4];
+            Shared ptrs[4]{};
+            for(int i=0;i<count;++i){
+                if(!strs[i].Set(items[i]))return false;
+                ptrs[i]={strs[i].bytes,nullptr};
+            }
+            FakeStringVec cvec{ptrs,ptrs+count,ptrs+count};
+            {Shared cbCopy=pop.Copy();gApi.popupButtonSetItems(&cbCopy,&cvec);}
+            {Shared cbCopy=pop.Copy();gApi.popupButtonSetSelected(&cbCopy,sel);}
+            return true;
+        };
         if(useNativeCombo){
-            auto populatePopup=[&](const Owned& pop,const wchar_t* const* items,int count,int sel)->bool{
-                if(!pop.p.object||count<=0||count>4)return false;
-                PwString strs[4];
-                Shared ptrs[4]{};
-                for(int i=0;i<count;++i){
-                    if(!strs[i].Set(items[i]))return false;
-                    ptrs[i]={strs[i].bytes,nullptr};
-                }
-                FakeStringVec cvec{ptrs,ptrs+count,ptrs+count};
-                {Shared cbCopy=pop.Copy();gApi.popupButtonSetItems(&cbCopy,&cvec);}
-                {Shared cbCopy=pop.Copy();gApi.popupButtonSetSelected(&cbCopy,sel);}
-                return true;
-            };
-            static constexpr const wchar_t* kCatchupItems[2]={L"显示预览路径",L"不显示路径"};
-            static constexpr const wchar_t* kMipmapItems[2]={L"清晰采样（类 PS）",L"标准 Mipmap"};
-            static constexpr const wchar_t* kNaturalItems[3]={L"OKLab + 水彩效果",L"OKLab 光学混色",L"水彩湿边+纸谷沉淀"};
-            if(!populatePopup(comboBox,kCatchupItems,2,initCatchupSel)||
-               !populatePopup(mipmapCombo,kMipmapItems,2,initMipSel)||
-               !populatePopup(naturalCombo,kNaturalItems,3,initNatSel)){
+            if(!populatePopup(comboBox,LocalizedCatchupComboItems(),2,initCatchupSel)||
+               !populatePopup(mipmapCombo,LocalizedMipmapComboItems(),2,initMipSel)||
+               !populatePopup(naturalCombo,LocalizedNaturalComboItems(),3,initNatSel)){
                 useNativeCombo=false;
             }
         }
@@ -5098,6 +5409,23 @@ static bool Show(DialogState& state){
         state.onSyncNativeBrushCombo=[&](){subCtx.SyncNativeControls();};
         state.onSyncNativeEdits=[&](){subCtx.SyncNativeControls();};
         state.onSetNativeEditText=[&](int ctrlId,const std::wstring& val){subCtx.SetNativeEditText(ctrlId,val);};
+        state.onLanguageChanged=[&](){
+            PwString nextTitle;
+            if(nextTitle.Set(UiPick(L"工具设置",L"Tool Settings"))){
+                gApi.windowSetTitle(window.p.object,nextTitle.bytes);
+            }
+            (void)syncNativeListLabels(SidebarIndexForPage(state.activePage));
+            if(useNativeCombo){
+                const int curCatchupSel=state.brushDraft.catchupShowPath?0:1;
+                const uint8_t curMip=(state.brushDraft.vramMipmap!=0u)?state.brushDraft.vramMipmap:state.brushMipmapLastActiveMode;
+                const int curMipSel=(state.brushCrispSupported&&curMip>=2u)?0:1;
+                const uint8_t curNat=(state.brushDraft.naturalMediaMode!=0u)?state.brushDraft.naturalMediaMode:state.brushNaturalMediaLastActiveMode;
+                const int curNatSel=NaturalMediaModeToComboIndex(curNat);
+                (void)populatePopup(comboBox,LocalizedCatchupComboItems(),2,curCatchupSel);
+                (void)populatePopup(mipmapCombo,LocalizedMipmapComboItems(),2,curMipSel);
+                (void)populatePopup(naturalCombo,LocalizedNaturalComboItems(),3,curNatSel);
+            }
+        };
         const bool subclassed=SetWindowSubclass(nativeHwnd,NativeFrameSubclassProc,0x5150,reinterpret_cast<DWORD_PTR>(&subCtx))!=FALSE;
         SetWindowPos(childHost,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
         subCtx.SyncNativeControls();
@@ -5122,6 +5450,8 @@ static bool Show(DialogState& state){
             if(!CommitAllSettingsPages(childHost,&state)){
                 commitErr=state.lastCommitError;
             }
+        }else{
+            CspPlus::UiLanguage::SetMode(state.initialUiLang);
         }
 
         // 7. Strict reverse-order teardown before closing PWWindow.
@@ -5129,6 +5459,7 @@ static bool Show(DialogState& state){
         state.onSyncNativeBrushCombo=nullptr;
         state.onSyncNativeEdits=nullptr;
         state.onSetNativeEditText=nullptr;
+        state.onLanguageChanged=nullptr;
         state.onOkEnabledChanged=nullptr;
         state.onPageSelectedByCode=nullptr;
         if(subclassed&&IsWindow(nativeHwnd))RemoveWindowSubclass(nativeHwnd,NativeFrameSubclassProc,0x5150);
@@ -5140,7 +5471,7 @@ static bool Show(DialogState& state){
         lifetime.Close();
 
         if(!commitErr.empty()){
-            ToolPlusMessages::Show(owner,commitErr.c_str(),L"清漆层",MB_OK|MB_ICONWARNING);
+            ToolPlusMessages::Show(owner,commitErr.c_str(),UiPick(L"清漆层",L"CSP Tool PLUS"),MB_OK|MB_ICONWARNING);
         }
         return true;
     }catch(...){
@@ -5157,9 +5488,12 @@ static bool Show(DialogState& state){
 #include "HostProfileSession.h"
 namespace AboutContent {
 inline constexpr wchar_t Name[]=L"清漆层/CSP Tool PLUS";
+inline constexpr wchar_t NameEn[]=L"CSP Tool PLUS";
 inline constexpr wchar_t Title[]=L"关于清漆层";
+inline constexpr wchar_t TitleEn[]=L"About CSP Tool PLUS";
 inline constexpr wchar_t Version[]=L"Version " CSPPLUS_PRODUCT_VERSION_W L" (Clean Core)";
 inline constexpr wchar_t Credit[]=L"清漆层（CSP Tool PLUS）— 独立洁净核心架构";
+inline constexpr wchar_t CreditEn[]=L"CSP Tool PLUS — Independent Clean-Room Core";
 inline constexpr wchar_t ProjectUrl[]=CSPPLUS_PROJECT_URL_W;
 inline constexpr wchar_t Text[]=
     L"免责声明\r\n"
@@ -5177,6 +5511,27 @@ inline constexpr wchar_t Text[]=
     L"7. 笔刷优化（实验性）：在工具设置中独立分页管理，默认关闭，可按需开启路径补画、笔尖跟随、CPU 并行加速 / GPU 显存加速、高品质绘制加速、行尾批次优化与悬停/预览优化。\r\n"
     L"8. 设置与快捷键：在「清漆层 → 工具设置」中按需配置各分页并查看悬浮说明，可在宿主快捷键设置中为清漆层命令分配快捷键。\r\n"
     L"\r\n各功能是否可用，以当前宿主环境和已加载组件为准。\r\n";
+inline constexpr wchar_t TextEn[]=
+    L"Disclaimer\r\n"
+    L"CSP Tool PLUS is a free performance and workflow enhancement plugin for CLIP STUDIO PAINT and UDM PAINT.\r\n"
+    L"Using a native plugin may introduce instability, especially on unverified host builds.\r\n"
+    L"This software is provided without warranty. Always test stability and back up projects before production use.\r\n"
+    L"You assume all responsibility for any outcomes arising from using this plugin.\r\n"
+    L"\r\nKey Features\r\n"
+    L"1. Smooth Tonal Adjust & OKLab Layers: Responsive previews for Hue/Saturation/Luminosity, Color Balance, Tone Curve, and custom OKLab Curve / OKLab HSL adjustment layers.\r\n"
+    L"2. Smooth Filters & Smooth Transform: 31 GPU-accelerated smooth filters and live GPU transform previews with frame-budget adaptive sampling and full-quality commit.\r\n"
+    L"3. Apply Effects Group: Applies effects folders to eligible layers below them in the same parent group as a single undo step.\r\n"
+    L"4. Smart Flip & View Cache: Flips the view or canvas in place around Canvas Center, Brush Tip, or Window Center, with configurable hold interval (default 0.3 s, max 1 s, 0 = unlimited).\r\n"
+    L"5. V-HSV Color Space (0.1.25): Perceptually uniform V-HSV picking on the native square wheel and HSV sliders with V/H toggle and 3-decimal input.\r\n"
+    L"6. UI & Workflow: Custom layer labels, custom work-time format with PC idle gating, hideable palette scrollbars, unified color-mixing palette, custom timelapse export, and Navigator Plus (15 FPS live refresh + Grayscale/ICC preview).\r\n"
+    L"7. Brush Optimization (Beta): Independent settings tab (default off) for path catch-up, brush tip cursor follow, CPU parallel / GPU VRAM pipelines, high-quality draw opt, and hover/preview pacing.\r\n"
+    L"8. Settings & Shortcuts: Configure all modules under CSP Tool PLUS → Tool Settings and assign host shortcuts for plugin commands.\r\n"
+    L"\r\nModule availability depends on the current host environment and loaded components.\r\n";
+inline const wchar_t* LocalizedName() noexcept { return UiPick(Name,NameEn); }
+inline const wchar_t* LocalizedTitle() noexcept { return UiPick(Title,TitleEn); }
+inline const wchar_t* LocalizedCredit() noexcept { return UiPick(Credit,CreditEn); }
+inline const wchar_t* LocalizedVersionNotesLabel() noexcept { return UiPick(L"版本说明：",L"Version Notes:"); }
+inline const wchar_t* LocalizedText() noexcept { return UiPick(Text,TextEn); }
 } // namespace AboutContent
 
 namespace NativeAboutHost {
@@ -5409,25 +5764,25 @@ static bool Show(){
         gApi.visible(extraDiagnostics.p.object,0);
         gApi.enabled(extraDiagnostics.p.object,0);
 
-        std::wstring headline=AboutContent::Name;
+        std::wstring headline=AboutContent::LocalizedName();
         headline+=L"\r\n";headline+=AboutContent::Version;
         if(CspProfileV2::HostProfileSession::Instance().DevOverrideActive()){
             headline+=L" [DEV PROFILE OVERRIDE]";
         }
         headline+=L"\r\n";headline+=gHostDisplayName;
         if(!SetText(header,headline,gApi.staticText))return false;
-        if(!SetText(credit,L"版本说明：",gApi.staticText))return false;
+        if(!SetText(credit,AboutContent::LocalizedVersionNotesLabel(),gApi.staticText))return false;
         gApi.visible(credit.p.object,1);
 
         SetInt(body,0,gApi.editable);
-        std::wstring text=AboutContent::Credit;
+        std::wstring text=AboutContent::LocalizedCredit();
         text+=L"\r\n";text+=AboutContent::ProjectUrl;
-        text+=L"\r\n\r\n";text+=AboutContent::Text;
+        text+=L"\r\n\r\n";text+=AboutContent::LocalizedText();
         if(!SetText(body,text,gApi.scrollText))return false;
         SetInt(body,10,gApi.fontSize);
 
         PwString title;
-        if(!title.Set(AboutContent::Title))return false;
+        if(!title.Set(AboutContent::LocalizedTitle()))return false;
         gApi.title(window.p.object,title.bytes);
 
         gApi.center(window.p.object);
@@ -5478,11 +5833,11 @@ static INT_PTR CALLBACK DialogProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         BOOL useDark=GetRValue(s->panel)<128;DwmSetWindowAttribute(h,20,&useDark,sizeof(useDark));
 
         // Shared frame controls (page = -1): close button, left category sidebar, OK/Cancel.
-        ControlAt(h,s,-1,L"BUTTON",L"关闭",BS_OWNERDRAW,IDCLOSE,m.closeX,0,28,24);
+        ControlAt(h,s,-1,L"BUTTON",UiPick(L"关闭",L"Close"),BS_OWNERDRAW,IDCLOSE,m.closeX,0,28,24);
         EnsureSidebarClassRegistered();
         s->sidebar=ControlAt(h,s,-1,kSidebarClass,L"",WS_TABSTOP,SIDEBAR_ID,m.sidebarX,m.sidebarY+24,m.sidebarW,m.pageBodyH,s);
-        ControlAt(h,s,-1,L"BUTTON",L"确定",BS_OWNERDRAW|WS_TABSTOP,IDOK,m.actionX,12+24,m.actionW,25);
-        ControlAt(h,s,-1,L"BUTTON",L"取消",BS_OWNERDRAW|WS_TABSTOP,IDCANCEL,m.actionX,43+24,m.actionW,25);
+        ControlAt(h,s,-1,L"BUTTON",UiPick(L"确定",L"OK"),BS_OWNERDRAW|WS_TABSTOP,IDOK,m.actionX,12+24,m.actionW,25);
+        ControlAt(h,s,-1,L"BUTTON",UiPick(L"取消",L"Cancel"),BS_OWNERDRAW|WS_TABSTOP,IDCANCEL,m.actionX,43+24,m.actionW,25);
 
         PopulateAllSettingsPages(h,s);
 
@@ -5518,7 +5873,7 @@ static INT_PTR CALLBACK DialogProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_COMMAND:{
         if(s->initializing)return TRUE;
         const int id=LOWORD(wp);
-        if(id==IDCANCEL||id==IDCLOSE){EndDialog(h,IDCANCEL);return TRUE;}
+        if(id==IDCANCEL||id==IDCLOSE){CspPlus::UiLanguage::SetMode(s->initialUiLang);EndDialog(h,IDCANCEL);return TRUE;}
         if(id==IDOK){
             if(CommitAllSettingsPages(h,s))EndDialog(h,IDOK);
             return TRUE;
@@ -5526,7 +5881,7 @@ static INT_PTR CALLBACK DialogProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(HandlePageCommand(h,s,wp))return TRUE;
         break;
     }
-    case WM_CLOSE:EndDialog(h,IDCANCEL);return TRUE;
+    case WM_CLOSE:CspPlus::UiLanguage::SetMode(s->initialUiLang);EndDialog(h,IDCANCEL);return TRUE;
     case WM_MOUSEMOVE:
         if(s->activePage==SettingsPage::Tools||s->activePage==SettingsPage::BrushOptimize||s->activePage==SettingsPage::BrushSizeHud){
             if(!s->pageHoverTracked){
@@ -5559,7 +5914,7 @@ static INT_PTR CALLBACK DialogProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_PRINTCLIENT:PaintSettings(h,reinterpret_cast<HDC>(wp),s);return TRUE;
     case WM_PAINT:{PAINTSTRUCT ps;HDC dc=BeginPaint(h,&ps);PaintSettings(h,dc,s);EndPaint(h,&ps);return TRUE;}
     case WM_MEASUREITEM:{
-        if(IsBrushComboBoxId(static_cast<int>(wp))){
+        if(IsOwnerDrawComboBoxId(static_cast<int>(wp))){
             auto* m=reinterpret_cast<MEASUREITEMSTRUCT*>(lp);
             m->itemHeight=static_cast<UINT>((std::max)(16,s->Scale(22)));
             return TRUE;
@@ -5570,7 +5925,7 @@ static INT_PTR CALLBACK DialogProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         auto d=reinterpret_cast<DRAWITEMSTRUCT*>(lp);
         if(wp==PREVIEW_ID)DrawPreview(d,s);
         else if(wp==ID_LL_PREVIEW)DrawLayerLabelPreview(d,&s->llBridge);
-        else if(IsBrushComboBoxId(static_cast<int>(wp)))DrawComboItem(d,s);
+        else if(IsOwnerDrawComboBoxId(static_cast<int>(wp)))DrawComboItem(d,s);
         else {
             DrawButton(d,s);
             if(wp==IDCLOSE){int size=s->Scale(15);RECT r=d->rcItem;int x=(r.right-size)/2,y=(r.bottom-size)/2;DrawResourceGlyph(d->hDC,s,{x,y,x+size,y+size},{0,180,15,195},s->muted,s->caption);}
@@ -5605,6 +5960,8 @@ void ShowSettingsPage(SettingsPage page){
 
     DialogState state{};
     state.activePage=page;
+    state.uiLangDraft=CspPlus::UiLanguage::GetMode();
+    state.initialUiLang=state.uiLangDraft;
     state.featuresLoaded=ReadFunctionSettings(state.features,&state.coreFeaturesLoaded);
     state.initialFeatures=state.features;
     RefreshFilterCategorySlots(&state);
@@ -5641,6 +5998,7 @@ void ShowSettingsPage(SettingsPage page){
     state.onSyncNativeBrushCombo=nullptr;
     state.onSyncNativeEdits=nullptr;
     state.onSetNativeEditText=nullptr;
+    state.onLanguageChanged=nullptr;
     state.controls.clear();
     state.frame.clear();
     for(auto& pixels:state.checks)pixels.clear();
@@ -5649,7 +6007,7 @@ void ShowSettingsPage(SettingsPage page){
     alignas(DWORD) unsigned char bytes[256]{};auto d=reinterpret_cast<DLGTEMPLATE*>(bytes);
     d->style=WS_POPUP|WS_SYSMENU|WS_CLIPCHILDREN;d->dwExtendedStyle=0;d->cx=420;d->cy=280;
     auto words=reinterpret_cast<WORD*>(bytes+sizeof(DLGTEMPLATE));*words++=0;*words++=0;
-    wcscpy_s(reinterpret_cast<wchar_t*>(words),70,L"工具设置 — 清漆层");
+    wcscpy_s(reinterpret_cast<wchar_t*>(words),70,UiPick(L"工具设置 — 清漆层",L"Tool Settings — CSP Tool PLUS"));
     if(DialogBoxIndirectParamW(instance,d,Owner(),DialogProc,reinterpret_cast<LPARAM>(&state))==-1)
         CspIdleLog("Could not create unified 工具设置 dialog.");
 }
@@ -5659,6 +6017,9 @@ bool ShowAboutDialog(){return NativeAboutHost::Show();}
 bool IsNativeSkinReady(){return nativeSkinReady;}
 void InitializeCspPlusSettings(HMODULE self,void* base,const wchar_t* ini,bool prepareT2Defaults){
     instance=self;host=static_cast<unsigned char*>(base);configPath=ini?ini:L"";
+    if(ini&&*ini){
+        CspPlus::UiLanguage::LoadFromIni(ini);
+    }
     if(prepareT2Defaults){
         const bool t2Supported=CspHost::IsCsp515();
         VhsvModule::Prepare(ini,t2Supported);

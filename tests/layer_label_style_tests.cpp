@@ -215,6 +215,21 @@ int main() {
         CHECK(!out.line1BlendWarning && out.line2BlendWarning);
     }
 
+    // 12b. Bilingual field & separator labels (ZhCN / EnUS).
+    {
+        CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::ZhCN);
+        CHECK(std::wstring(FieldDisplayName(Field::Name)) == L"图层名");
+        CHECK(std::wstring(FieldDisplayName(Field::Opacity)) == L"不透明度");
+        CHECK(std::wstring(FieldDisplayName(Field::BlendMode)) == L"混合模式");
+        CHECK(std::wstring(SeparatorLabel(Separator::Space)) == L"空格");
+        CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::EnUS);
+        CHECK(std::wstring(FieldDisplayName(Field::Name)) == L"Layer Name");
+        CHECK(std::wstring(FieldDisplayName(Field::Opacity)) == L"Opacity");
+        CHECK(std::wstring(FieldDisplayName(Field::BlendMode)) == L"Blend Mode");
+        CHECK(std::wstring(SeparatorLabel(Separator::Space)) == L"Space");
+        CspPlus::UiLanguage::ResetForTests();
+    }
+
     // 13. Regression: CSP 5.1.5 places [item+0x70] visually ABOVE [item+0x60].
     //     Verify topLine is always upper, bottomLine is always lower, and singleLine
     //     union is ALWAYS non-empty (fixing swapped rows + blank single-line / both-omit bug).

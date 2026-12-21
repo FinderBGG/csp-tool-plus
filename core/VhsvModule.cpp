@@ -6,6 +6,7 @@
 #include "CanvasFlipModule.h"
 #include "ColorPreviewDebounce.h"
 #include "CspPlus.h"
+#include "UiLanguage.h"
 #include <HostProfile.h>
 #include "bridge/csp_host_table.h"
 #include "loader/native_read_trial.h"
@@ -320,13 +321,14 @@ bool Requested() noexcept {return requested;}
 bool Active() noexcept {return context&&context->wheel;}
 const wchar_t* LastError() noexcept {return error;}
 bool SetEnabled(bool enabled) noexcept {
+    using CspPlus::UiLanguage::Pick;
     error=L"";
     if(!enabled&&!Active())return true;
-    if(!Available()){error=L"当前版本尚未适配 V-HSV。";return false;}
-    if(!ui_thread()||(context&&context->thread!=GetCurrentThreadId())){error=L"请在 CSP 主界面操作 V-HSV 开关。";return false;}
-    if(enabled&&GetModuleHandleW(L"CSP_VHSV_Diagnostic.dll")){error=L"检测到旧独立 V-HSV 组件；请使用新版安装器迁移后重启。";return false;}
+    if(!Available()){error=Pick(L"当前版本尚未适配 V-HSV。",L"V-HSV is not supported on this host build.");return false;}
+    if(!ui_thread()||(context&&context->thread!=GetCurrentThreadId())){error=Pick(L"请在 CSP 主界面操作 V-HSV 开关。",L"Please toggle V-HSV from the host main UI.");return false;}
+    if(enabled&&GetModuleHandleW(L"CSP_VHSV_Diagnostic.dll")){error=Pick(L"检测到旧独立 V-HSV 组件；请使用新版安装器迁移后重启。",L"Legacy standalone V-HSV module detected; please migrate using the new installer and restart.");return false;}
     try {
-        if(!enabled){const bool ok=restore();if(!ok)error=L"V-HSV 恢复未完成，请保存作品并重启 CSP。";return ok;}
+        if(!enabled){const bool ok=restore();if(!ok)error=Pick(L"V-HSV 恢复未完成，请保存作品并重启 CSP。",L"V-HSV restore did not finish cleanly; please save your work and restart the host.");return ok;}
         if(Active())return true;
         SelectionSnapshot before{},after{};
         if(!snapshot(before)||before.active!=0||before.opacity[0]!=0xffffffffu){
@@ -336,7 +338,7 @@ bool SetEnabled(bool enabled) noexcept {
             CspIdleLog("V-HSV enabled preference awaits native color controls; no document required.");return true;
         }
         const auto checked=loader::trial_current_rgb(base(),before,true);
-        if(!checked.succeeded||!checked.selection_unchanged){error=L"原生颜色读取校验失败；当前颜色未修改。";return false;}
+        if(!checked.succeeded||!checked.selection_unchanged){error=Pick(L"原生颜色读取校验失败；当前颜色未修改。",L"Native color read verification failed; current color was not modified.");return false;}
         if(!context){context=new Context;context->thread=GetCurrentThreadId();}
         context->decimals=std::make_unique<loader::NativeDecimalTrial>();
         const bool decimalsOk=context->decimals->begin(base(),true);
@@ -360,11 +362,17 @@ bool SetEnabled(bool enabled) noexcept {
         if(!ok){
             const bool clean=restore();
             if(clean&&awaitingControls)return true;
-            error=clean?L"V-HSV 控件检查未通过，已恢复。请显示 HSV 滑块与方形色环后重试；详见 V-HSV 日志。":L"V-HSV 恢复未完成，请保存作品并重启 CSP，详见 V-HSV 日志。";return false;
+            error=clean?Pick(L"V-HSV 控件检查未通过，已恢复。请显示 HSV 滑块与方形色环后重试；详见 V-HSV 日志。",
+                             L"V-HSV control check failed and was reverted. Show the HSV sliders and square color wheel, then retry (see V-HSV log).")
+                       :Pick(L"V-HSV 恢复未完成，请保存作品并重启 CSP，详见 V-HSV 日志。",
+                             L"V-HSV restore did not complete; please save your work and restart the host (see V-HSV log).");return false;
         }
         return true;
     }catch(...){bool clean=false;try{clean=restore();}catch(...){}
-        error=clean?L"V-HSV 初始化异常，已恢复。请查看 V-HSV 日志。":L"V-HSV 初始化异常，请保存作品并重启 CSP。";return false;}
+        error=clean?Pick(L"V-HSV 初始化异常，已恢复。请查看 V-HSV 日志。",
+                         L"V-HSV initialization error; reverted cleanly. See the V-HSV log.")
+                   :Pick(L"V-HSV 初始化异常，请保存作品并重启 CSP。",
+                         L"V-HSV initialization error; please save your work and restart the host.");return false;}
 }
 void CommitPreference(bool enabled) noexcept {
     requested=enabled;automaticAttempted=!enabled||Active();automaticAttempts=0;retryAt=0;

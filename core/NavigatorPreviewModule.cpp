@@ -6,6 +6,7 @@
 #include "NativeBridge.h"
 #include "NativeSkin.h"
 #include "ScrollbarHideModule.h"
+#include "UiLanguage.h"
 #include <windowsx.h>
 #include <commctrl.h>
 #include <algorithm>
@@ -717,8 +718,12 @@ void UpdateTooltipRegions(TrackedNav& nav) noexcept {
         }
     };
 
-    setTool(1, nav.layout.btnGrayscale,    L"黑白预览（仅导航器；开启时自动关闭颜色配置预览）");
-    setTool(2, nav.layout.btnColorProfile, L"颜色配置预览（仅导航器；开启时自动关闭黑白预览）");
+    setTool(1, nav.layout.btnGrayscale,
+            CspPlus::UiLanguage::Pick(L"黑白预览（仅导航器；开启时自动关闭颜色配置预览）",
+                                      L"Grayscale Preview (Navigator only; disables Color Profile preview)"));
+    setTool(2, nav.layout.btnColorProfile,
+            CspPlus::UiLanguage::Pick(L"颜色配置预览（仅导航器；开启时自动关闭黑白预览）",
+                                      L"Color Profile Preview (Navigator only; disables Grayscale preview)"));
 }
 
 void SyncNavOverlayGeometry(TrackedNav& nav) noexcept;
@@ -1385,14 +1390,15 @@ void OnNavPaletteQueryMenu(void* /*booth*/, void* activeView, void* menu, const 
     if (!IsActiveViewNavigatorPalette(activeView, api)) return;
     if (!EnsureNavLiveMenuCommands(api)) return;
 
+    const bool isEn = CspPlus::UiLanguage::IsEnglish();
     ScrollbarHideModule::PaletteMenuSubItemSpec specs[kLiveRefreshOptionCount]{};
     for (size_t i = 0; i < kLiveRefreshOptionCount; ++i) {
-        specs[i].label = LiveRefreshMenuLabel(kLiveRefreshOptions[i]);
+        specs[i].label = LiveRefreshMenuLabelForLang(kLiveRefreshOptions[i], isEn);
         specs[i].cmdId = gNavLiveCmdIds[i].load(std::memory_order_acquire);
     }
     const uint32_t parentId = gNavLiveSubmenuParentId.load(std::memory_order_acquire);
     const bool prependSep = !ScrollbarHideModule::Active();
-    api->addSubmenu(menu, L"实时显示", parentId, specs, kLiveRefreshOptionCount, prependSep);
+    api->addSubmenu(menu, isEn ? L"Live Refresh" : L"实时显示", parentId, specs, kLiveRefreshOptionCount, prependSep);
 }
 
 bool OnNavPaletteCommandQuery(void* /*booth*/, void* /*activeView*/, uint32_t cmdId, bool* outEnabled, bool* outChecked) {

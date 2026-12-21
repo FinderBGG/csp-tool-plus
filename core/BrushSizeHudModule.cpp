@@ -1490,7 +1490,7 @@ inline void ComputeHudLayout(int dpi, int& outCardW, int& outCardH) noexcept {
     const int padBot   = ScalePx(7, dpi);
     const int rowH     = ScalePx(21, dpi);
     const int rowGap   = ScalePx(4, dpi);
-    const int labelW   = ScalePx(48, dpi);
+    const int labelW   = ScalePx(CspPlus::UiLanguage::IsEnglish() ? 66 : 48, dpi);
     const int labelGap = ScalePx(5, dpi);
     const int trackW   = ScalePx(132, dpi);
     const int valGap   = ScalePx(5, dpi);
@@ -1708,7 +1708,7 @@ inline void RenderHudLayered(HWND hwnd) noexcept {
     HGDIOBJ oldFont = SelectObject(dc, gFontSmall);
     SetTextColor(dc, gTheme.mutedText);
     RECT hdrTitleRc{ cL + ScalePx(8, dpi), cT, cR - ScalePx(8, dpi), cT + headerH };
-    DrawTextW(dc, L"画笔快捷浮窗", -1, &hdrTitleRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+    DrawTextW(dc, CspPlus::UiLanguage::Pick(L"画笔快捷浮窗", L"Brush Quick HUD"), -1, &hdrTitleRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
     // 2. Paint GDI text, Enum4 segments, and +/- snap buttons first; then flush & rasterize
     //    antialiased thick round-capped gray line sliders & snap calibration ticks into the DIB.
@@ -1722,10 +1722,9 @@ inline void RenderHudLayered(HWND hwnd) noexcept {
         SelectObject(dc, gFontMain);
         SetTextColor(dc, (isDrag || isHover) ? gTheme.text : BlendColor(gTheme.text, gTheme.mutedText, 22, 100));
         RECT lblRc = row.labelRect;
-        DrawTextW(dc, spec.label, -1, &lblRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+        DrawTextW(dc, ItemLabel(row.id), -1, &lblRc, DT_LEFT | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
 
         if (spec.kind == ValueKind::Enum4) {
-            static constexpr const wchar_t* kAaLabels[4] = { L"无", L"弱", L"中", L"强" };
             const int curIdx = std::clamp(static_cast<int>(std::lround(row.value)), 0, 3);
             for (int seg = 0; seg < 4; ++seg) {
                 const RECT sr = ComputeEnumSegmentRect(row.trackRect, dpi, seg);
@@ -1740,7 +1739,7 @@ inline void RenderHudLayered(HWND hwnd) noexcept {
                 SelectObject(dc, activeSeg ? gFontBold : gFontMain);
                 SetTextColor(dc, activeSeg ? gTheme.segActiveTxt : gTheme.text);
                 RECT textRc = sr;
-                DrawTextW(dc, kAaLabels[seg], -1, &textRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
+                DrawTextW(dc, AntiAliasLabel(seg), -1, &textRc, DT_CENTER | DT_VCENTER | DT_SINGLELINE | DT_NOPREFIX);
             }
             continue;
         }
