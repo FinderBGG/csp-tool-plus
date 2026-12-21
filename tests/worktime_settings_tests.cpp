@@ -762,12 +762,15 @@ int wmain(int argc,wchar_t** argv){
     CspPlus::UiLanguage::ResetForTests();
     InitializeCspPlus(GetModuleHandleW(nullptr),nullptr,ini);
     CSPPLUS_REQUIRE(CspPlus::UiLanguage::GetMode()==CspPlus::UiLanguage::Mode::EnUS&&CspPlus::UiLanguage::IsEnglish());
+    CSPPLUS_REQUIRE(SaveUiLanguageMode(CspPlus::UiLanguage::Mode::Auto));
+    CspPlus::UiLanguage::ResetForTests();
+    InitializeCspPlus(GetModuleHandleW(nullptr),nullptr,ini);
+    CSPPLUS_REQUIRE(CspPlus::UiLanguage::GetMode()==CspPlus::UiLanguage::Mode::Auto);
+    // Persist ZhCN in the test INI so subsequent InitializeCspPlus() reloads stay deterministic on non-zh OS locales.
     CSPPLUS_REQUIRE(SaveUiLanguageMode(CspPlus::UiLanguage::Mode::ZhCN));
     CspPlus::UiLanguage::ResetForTests();
     InitializeCspPlus(GetModuleHandleW(nullptr),nullptr,ini);
     CSPPLUS_REQUIRE(CspPlus::UiLanguage::GetMode()==CspPlus::UiLanguage::Mode::ZhCN&&!CspPlus::UiLanguage::IsEnglish());
-    CSPPLUS_REQUIRE(SaveUiLanguageMode(CspPlus::UiLanguage::Mode::Auto));
-    CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::ZhCN);
     // Existing detailed mode, invalid values and missing keys must all use one
     // history record. Initialization must not rewrite unrelated preferences.
     for(const wchar_t* legacy:{L"0",L"1",L"invalid"}){

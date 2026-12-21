@@ -302,6 +302,7 @@ static void* MenuTestAddress(uintptr_t rva) {
 }
 
 int main() {
+    CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::ZhCN);
     { const bool _csp_ok = static_cast<bool>(CspHost::Select(Csp515::Hash)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspHost::Select(Csp515::Hash)"); }
     RegisterCommands();
     CSPPLUS_REQUIRE(commandsRegistered);
