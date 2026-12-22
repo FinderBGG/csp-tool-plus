@@ -30,9 +30,9 @@ inline constexpr size_t kMaxFeedBytes = 65536u;
 inline constexpr int kMaxRedirects = 5;
 
 struct VersionTag {
-    int year = 0;
-    int week = 0;
-    char suffix = '\0';
+    int major = 0;
+    int minor = 0;
+    int patch = 0;
 };
 
 struct UpdateManifest {

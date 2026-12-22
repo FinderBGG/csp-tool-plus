@@ -1632,24 +1632,41 @@ DialogLayout ComputeDialogLayout(UINT dpi, bool showOpenBtn, bool showRetryBtn, 
 
 bool ParseVersionTag(std::string_view text, VersionTag& out) noexcept {
     out = {};
-    if (text.size() != 6u) return false;
-    if (text[0] < '0' || text[0] > '9' || text[1] < '0' || text[1] > '9') return false;
-    if (text[2] != 'w') return false;
-    if (text[3] < '0' || text[3] > '9' || text[4] < '0' || text[4] > '9') return false;
-    if (text[5] < 'a' || text[5] > 'z') return false;
-    const int yy = (text[0] - '0') * 10 + (text[1] - '0');
-    const int ww = (text[3] - '0') * 10 + (text[4] - '0');
-    if (ww < 1 || ww > 53) return false;
-    out.year = yy;
-    out.week = ww;
-    out.suffix = text[5];
+    if (text.size() < 5u || text.size() > 17u) return false;
+    auto parsePart = [&](size_t& pos, int& valOut) noexcept -> bool {
+        if (pos >= text.size() || text[pos] < '0' || text[pos] > '9') return false;
+        const size_t start = pos;
+        int acc = 0;
+        while (pos < text.size() && text[pos] >= '0' && text[pos] <= '9') {
+            if (pos - start >= 5u) return false;
+            acc = acc * 10 + (text[pos] - '0');
+            ++pos;
+        }
+        if (pos - start > 1u && text[start] == '0') return false; // reject leading zeros
+        if (acc < 0 || acc > 65535) return false;
+        valOut = acc;
+        return true;
+    };
+    size_t pos = 0;
+    int maj = 0, min = 0, pat = 0;
+    if (!parsePart(pos, maj)) return false;
+    if (pos >= text.size() || text[pos] != '.') return false;
+    ++pos;
+    if (!parsePart(pos, min)) return false;
+    if (pos >= text.size() || text[pos] != '.') return false;
+    ++pos;
+    if (!parsePart(pos, pat)) return false;
+    if (pos != text.size()) return false;
+    out.major = maj;
+    out.minor = min;
+    out.patch = pat;
     return true;
 }
 
 int CompareVersionTags(const VersionTag& a, const VersionTag& b) noexcept {
-    if (a.year != b.year) return (a.year < b.year) ? -1 : 1;
-    if (a.week != b.week) return (a.week < b.week) ? -1 : 1;
-    if (a.suffix != b.suffix) return (a.suffix < b.suffix) ? -1 : 1;
+    if (a.major != b.major) return (a.major < b.major) ? -1 : 1;
+    if (a.minor != b.minor) return (a.minor < b.minor) ? -1 : 1;
+    if (a.patch != b.patch) return (a.patch < b.patch) ? -1 : 1;
     return 0;
 }
 

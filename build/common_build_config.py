@@ -14,7 +14,7 @@ THIRD_PARTY_MINHOOK = REPO_ROOT / "third_party" / "minhook"
 OUT_ROOT = REPO_ROOT / "out"
 VERSION_FILE = REPO_ROOT / "VERSION"
 
-VERSION_TAG_RE = re.compile(r"^(\d{2})w(\d{2})([a-z])$", re.ASCII)
+VERSION_TAG_RE = re.compile(r"^(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})\.(0|[1-9]\d{0,4})$", re.ASCII)
 
 FROZEN_CORE_EXPORTS_20 = frozenset({
     "CSPPlus_Initialize",
@@ -45,18 +45,18 @@ FROZEN_CORE_EXPORTS_22 = FROZEN_CORE_EXPORTS_20 | frozenset({
 })
 
 
-def validate_version_tag(version: str) -> tuple[int, int, str]:
+def validate_version_tag(version: str) -> tuple[int, int, int]:
     if not isinstance(version, str):
         raise ValueError("Version must be a string.")
     m = VERSION_TAG_RE.fullmatch(version.strip())
     if not m:
-        raise ValueError(f"Version '{version}' must match ASCII YYwWWa format (e.g. 26w51c).")
-    yy = int(m.group(1))
-    ww = int(m.group(2))
-    rev = m.group(3)
-    if ww < 1 or ww > 53:
-        raise ValueError(f"Version '{version}' has out-of-range ISO week {ww} (expected 01..53).")
-    return yy, ww, rev
+        raise ValueError(f"Version '{version}' must match semantic version MAJOR.MINOR.PATCH format (e.g. 1.0.0).")
+    major = int(m.group(1))
+    minor = int(m.group(2))
+    patch = int(m.group(3))
+    if major > 65535 or minor > 65535 or patch > 65535:
+        raise ValueError(f"Version '{version}' component exceeds Windows 16-bit FILEVERSION limit (0..65535).")
+    return major, minor, patch
 
 
 def read_repo_version() -> str:

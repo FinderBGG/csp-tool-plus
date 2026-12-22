@@ -101,32 +101,48 @@ public static class UpdateChecker {
         tlsConfigured = true;
     }
 
-    public static bool TryParseVersionTag(string text, out int year, out int week, out char suffix) {
-        year = 0; week = 0; suffix = '\0';
-        if (String.IsNullOrEmpty(text) || text.Length != 6) return false;
-        if (text[0] < '0' || text[0] > '9' || text[1] < '0' || text[1] > '9') return false;
-        if (text[2] != 'w') return false;
-        if (text[3] < '0' || text[3] > '9' || text[4] < '0' || text[4] > '9') return false;
-        if (text[5] < 'a' || text[5] > 'z') return false;
-        int yy = (text[0] - '0') * 10 + (text[1] - '0');
-        int ww = (text[3] - '0') * 10 + (text[4] - '0');
-        if (ww < 1 || ww > 53) return false;
-        year = yy;
-        week = ww;
-        suffix = text[5];
+    static bool TryParseSemVerPart(string s, int start, int len, out int val) {
+        val = 0;
+        if (len <= 0 || len > 5) return false;
+        if (len > 1 && s[start] == '0') return false; // reject leading zeros
+        int acc = 0;
+        for (int i = 0; i < len; i++) {
+            char c = s[start + i];
+            if (c < '0' || c > '9') return false;
+            acc = acc * 10 + (c - '0');
+        }
+        if (acc < 0 || acc > 65535) return false;
+        val = acc;
+        return true;
+    }
+
+    public static bool TryParseVersionTag(string text, out int major, out int minor, out int patch) {
+        major = 0; minor = 0; patch = 0;
+        if (String.IsNullOrEmpty(text) || text.Length < 5 || text.Length > 17) return false;
+        int d1 = text.IndexOf('.');
+        if (d1 <= 0) return false;
+        int d2 = text.IndexOf('.', d1 + 1);
+        if (d2 <= d1 + 1 || d2 >= text.Length - 1) return false;
+        if (text.IndexOf('.', d2 + 1) >= 0) return false;
+        int mj, mn, pt;
+        if (!TryParseSemVerPart(text, 0, d1, out mj)) return false;
+        if (!TryParseSemVerPart(text, d1 + 1, d2 - d1 - 1, out mn)) return false;
+        if (!TryParseSemVerPart(text, d2 + 1, text.Length - d2 - 1, out pt)) return false;
+        major = mj;
+        minor = mn;
+        patch = pt;
         return true;
     }
 
     public static int CompareVersionTags(string a, string b) {
-        int ya, wa, yb, wb;
-        char sa, sb;
-        if (!TryParseVersionTag(a, out ya, out wa, out sa))
+        int mja, mna, pta, mjb, mnb, ptb;
+        if (!TryParseVersionTag(a, out mja, out mna, out pta))
             throw new FormatException("Invalid version tag: " + a);
-        if (!TryParseVersionTag(b, out yb, out wb, out sb))
+        if (!TryParseVersionTag(b, out mjb, out mnb, out ptb))
             throw new FormatException("Invalid version tag: " + b);
-        if (ya != yb) return ya < yb ? -1 : 1;
-        if (wa != wb) return wa < wb ? -1 : 1;
-        if (sa != sb) return sa < sb ? -1 : 1;
+        if (mja != mjb) return mja < mjb ? -1 : 1;
+        if (mna != mnb) return mna < mnb ? -1 : 1;
+        if (pta != ptb) return pta < ptb ? -1 : 1;
         return 0;
     }
 
@@ -235,8 +251,8 @@ public static class UpdateChecker {
             throw new InvalidDataException("Unsupported update channel.");
 
         string ver = GetString(root, "version");
-        int yy, ww; char sf;
-        if (!TryParseVersionTag(ver, out yy, out ww, out sf))
+        int mj, mn, pt;
+        if (!TryParseVersionTag(ver, out mj, out mn, out pt))
             throw new InvalidDataException("Invalid version tag in update manifest.");
 
         string pub = GetString(root, "publishedAt");
@@ -397,8 +413,8 @@ public static class UpdateChecker {
             ReleasePageUrl = ReleasesUrl
         };
 
-        int cy, cw; char cs;
-        if (!TryParseVersionTag(result.CurrentVersion, out cy, out cw, out cs)) {
+        int cmj, cmn, cpt;
+        if (!TryParseVersionTag(result.CurrentVersion, out cmj, out cmn, out cpt)) {
             result.Status = UpdateCheckStatus.Failed;
             result.ErrorDetail = "Invalid local version tag.";
             return result;

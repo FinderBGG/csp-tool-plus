@@ -6,7 +6,7 @@ errors, with unique build_id, git dirty state, source inventory digest, progress
 statuses, and zero stale report reuse), and B08 (single version source from repo VERSION file).
 
 Usage:
-  python -O build_all.py [--version 26w51c] [--skip-gpu-tests]
+  python -O build_all.py [--version 1.0.0] [--skip-gpu-tests]
 """
 from __future__ import annotations
 
@@ -158,7 +158,7 @@ def main() -> None:
 
     try:
         ap = NonExitingArgumentParser()
-        ap.add_argument("--version", default=None, help="Release version tag in YYwWWa format (defaults to VERSION file)")
+        ap.add_argument("--version", default=None, help="Release version in SemVer MAJOR.MINOR.PATCH format (defaults to VERSION file)")
         ap.add_argument("--skip-gpu-tests", action="store_true", help="Skip GPU execution tests (for headless CI runners)")
         args = ap.parse_args()
 

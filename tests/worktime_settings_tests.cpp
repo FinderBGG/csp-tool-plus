@@ -699,8 +699,8 @@ static void CheckFunctionControls(const char* hostHash){
             CSPPLUS_REQUIRE(aboutCredit.find(L"独立洁净核心架构")!=std::wstring::npos);
             CSPPLUS_REQUIRE(aboutVer.find(CSPPLUS_PRODUCT_VERSION_W)!=std::wstring::npos);
             CSPPLUS_REQUIRE(dlgVer.find(CSPPLUS_PRODUCT_VERSION_W)!=std::wstring::npos);
-            CSPPLUS_REQUIRE(aboutVer.find(L"26w50")==std::wstring::npos);
-            CSPPLUS_REQUIRE(dlgVer.find(L"26w50")==std::wstring::npos);
+            CSPPLUS_REQUIRE(aboutVer.find(L"26w50")==std::wstring::npos&&aboutVer.find(L"26w51")==std::wstring::npos);
+            CSPPLUS_REQUIRE(dlgVer.find(L"26w50")==std::wstring::npos&&dlgVer.find(L"26w51")==std::wstring::npos);
             CSPPLUS_REQUIRE(aboutUrl==CSPPLUS_PROJECT_URL_W && !aboutUrl.empty());
             CSPPLUS_REQUIRE(dlgUrl==CSPPLUS_PROJECT_URL_W && !dlgUrl.empty());
             CSPPLUS_REQUIRE(dlgBody.find(L"全量支持 60 FPS")==std::wstring::npos);

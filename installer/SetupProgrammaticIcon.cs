@@ -75,22 +75,94 @@ public static class SetupProgrammaticIcon {
         }
     }
 
-    public static void WriteMultiSizeIco(string outputPath) {
-        int[] sizes = new[] { 16, 24, 32, 48, 64, 256 };
+    public static readonly int[] StandardIcoSizes = new[] { 16, 20, 24, 32, 40, 48, 64, 96, 128, 256 };
+
+    static byte[] EncodeDib32Frame(Bitmap bmp) {
+        int w = bmp.Width;
+        int h = bmp.Height;
+        int xorStride = w * 4;
+        int xorBytes = xorStride * h;
+        int andStride = ((w + 31) / 32) * 4;
+        int andBytes = andStride * h;
+
+        var rect = new Rectangle(0, 0, w, h);
+        var data = bmp.LockBits(rect, ImageLockMode.ReadOnly, PixelFormat.Format32bppArgb);
+        byte[] topDown = new byte[data.Stride * h];
+        try {
+            Marshal.Copy(data.Scan0, topDown, 0, topDown.Length);
+        } finally {
+            bmp.UnlockBits(data);
+        }
+
+        using (var ms = new MemoryStream(40 + xorBytes + andBytes))
+        using (var bw = new BinaryWriter(ms)) {
+            // BITMAPINFOHEADER (40 bytes) — standard uncompressed 32-bpp BGRA icon DIB
+            bw.Write((uint)40);                  // biSize
+            bw.Write((int)w);                    // biWidth
+            bw.Write((int)(h * 2));              // biHeight (XOR + AND masks combined)
+            bw.Write((ushort)1);                 // biPlanes
+            bw.Write((ushort)32);                // biBitCount
+            bw.Write((uint)0);                   // biCompression (BI_RGB)
+            bw.Write((uint)(xorBytes + andBytes)); // biSizeImage
+            bw.Write((int)0);                    // biXPelsPerMeter
+            bw.Write((int)0);                    // biYPelsPerMeter
+            bw.Write((uint)0);                   // biClrUsed
+            bw.Write((uint)0);                   // biClrImportant
+
+            byte[] xorRow = new byte[xorStride];
+            byte[] andBuf = new byte[andBytes];
+            for (int y = h - 1; y >= 0; y--) {
+                int srcRow = y * data.Stride;
+                int andRowOff = (h - 1 - y) * andStride;
+                for (int x = 0; x < w; x++) {
+                    int sp = srcRow + x * 4;
+                    byte b = topDown[sp + 0];
+                    byte g = topDown[sp + 1];
+                    byte r = topDown[sp + 2];
+                    byte a = topDown[sp + 3];
+                    int dp = x * 4;
+                    if (a == 0) {
+                        xorRow[dp + 0] = 0;
+                        xorRow[dp + 1] = 0;
+                        xorRow[dp + 2] = 0;
+                        xorRow[dp + 3] = 0;
+                        andBuf[andRowOff + (x >> 3)] |= (byte)(0x80 >> (x & 7));
+                    } else {
+                        xorRow[dp + 0] = b;
+                        xorRow[dp + 1] = g;
+                        xorRow[dp + 2] = r;
+                        xorRow[dp + 3] = a;
+                    }
+                }
+                bw.Write(xorRow);
+            }
+            bw.Write(andBuf);
+            bw.Flush();
+            return ms.ToArray();
+        }
+    }
+
+    public static byte[] BuildMultiSizeIcoBytes() {
+        int[] sizes = StandardIcoSizes;
         var frames = new List<byte[]>(sizes.Length);
         for (int i = 0; i < sizes.Length; i++) {
-            using (var bmp = RenderBitmap(sizes[i]))
-            using (var ms = new MemoryStream()) {
-                bmp.Save(ms, ImageFormat.Png);
-                frames.Add(ms.ToArray());
+            using (var bmp = RenderBitmap(sizes[i])) {
+                if (sizes[i] >= 256) {
+                    // Per Microsoft Windows Icon spec, only 256x256 is PNG-compressed;
+                    // all smaller sizes (16..128) use uncompressed 32-bpp DIB + 1-bpp AND mask
+                    // for universal Windows Explorer / Shell icon cache compatibility.
+                    using (var ms = new MemoryStream()) {
+                        bmp.Save(ms, ImageFormat.Png);
+                        frames.Add(ms.ToArray());
+                    }
+                } else {
+                    frames.Add(EncodeDib32Frame(bmp));
+                }
             }
         }
 
-        string dir = Path.GetDirectoryName(outputPath);
-        if (!String.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
-
-        using (var fs = new FileStream(outputPath, FileMode.Create, FileAccess.Write, FileShare.None))
-        using (var bw = new BinaryWriter(fs)) {
+        using (var ms = new MemoryStream())
+        using (var bw = new BinaryWriter(ms)) {
             // ICONDIR header (6 bytes)
             bw.Write((ushort)0);
             bw.Write((ushort)1);
@@ -112,6 +184,14 @@ public static class SetupProgrammaticIcon {
             for (int i = 0; i < frames.Count; i++) {
                 bw.Write(frames[i]);
             }
+            bw.Flush();
+            return ms.ToArray();
         }
+    }
+
+    public static void WriteMultiSizeIco(string outputPath) {
+        string dir = Path.GetDirectoryName(outputPath);
+        if (!String.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+        File.WriteAllBytes(outputPath, BuildMultiSizeIcoBytes());
     }
 }

@@ -9,7 +9,7 @@ on:
   workflow_dispatch:
     inputs:
       version:
-        description: 'Release version tag (ASCII YYwWWa format, e.g. 26w51c; leave empty to read VERSION)'
+        description: 'Release version (SemVer MAJOR.MINOR.PATCH, e.g. 1.0.0; leave empty to read VERSION)'
         required: false
         default: ''
 

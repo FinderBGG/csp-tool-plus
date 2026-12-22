@@ -471,6 +471,37 @@ public static class Tests {
                 Check(icon != null && icon.Width > 0 && icon.Height > 0, "L04: Programmatic app icon generated cleanly");
                 Check(brand.IconSource == "programmatic vector", "L04: IconSource must be programmatic vector, got " + brand.IconSource);
             }
+            // Verify multi-size ICO conforms to Windows Explorer spec (16..128 uncompressed 32-bpp DIB + 256 PNG)
+            byte[] icoBytes = SetupProgrammaticIcon.BuildMultiSizeIcoBytes();
+            int icoCount = BitConverter.ToUInt16(icoBytes, 4);
+            Check(icoCount == SetupProgrammaticIcon.StandardIcoSizes.Length, "Multi-size ICO entry count == 10");
+            for (int ii = 0; ii < icoCount; ii++) {
+                int entryOff = 6 + ii * 16;
+                int dim = icoBytes[entryOff] == 0 ? 256 : icoBytes[entryOff];
+                int dataLen = BitConverter.ToInt32(icoBytes, entryOff + 8);
+                int dataOff = BitConverter.ToInt32(icoBytes, entryOff + 12);
+                Check(dim == SetupProgrammaticIcon.StandardIcoSizes[ii], "ICO entry size match at " + ii);
+                if (dim >= 256) {
+                    Check(icoBytes[dataOff] == 0x89 && icoBytes[dataOff + 1] == 0x50 && icoBytes[dataOff + 2] == 0x4E && icoBytes[dataOff + 3] == 0x47,
+                        "256x256 ICO frame must be PNG");
+                } else {
+                    int biSize = BitConverter.ToInt32(icoBytes, dataOff);
+                    int biW = BitConverter.ToInt32(icoBytes, dataOff + 4);
+                    int biH = BitConverter.ToInt32(icoBytes, dataOff + 8);
+                    int biBpp = BitConverter.ToUInt16(icoBytes, dataOff + 14);
+                    int biComp = BitConverter.ToInt32(icoBytes, dataOff + 16);
+                    Check(biSize == 40 && biW == dim && biH == dim * 2 && biBpp == 32 && biComp == 0 && dataLen > 40,
+                        dim + "x" + dim + " ICO frame must be uncompressed 32-bpp DIB + AND mask");
+                }
+            }
+            using (var icoMs = new MemoryStream(icoBytes))
+            using (var parsedIco = new Icon(icoMs, 48, 48)) {
+                Check(parsedIco.Width == 48 && parsedIco.Height == 48, "Multi-size ICO loads cleanly at 48x48");
+            }
+            using (var rBmp = SetupProgrammaticIcon.RenderBitmap(64)) {
+                Check(rBmp.GetPixel(0, 0).A == 0, "Programmatic icon corner is transparent");
+                Check(rBmp.GetPixel(42, 32).R > 200 && rBmp.GetPixel(42, 32).G > 200 && rBmp.GetPixel(42, 32).B > 200, "Programmatic icon '+' center is white");
+            }
             string notices = SetupBrand.Notices();
             Check(notices.Contains("MinHook") && notices.Contains("Tsuda Kageyu") && notices.Contains("ok_color") && notices.Length > 1000, "Embedded third-party notices decoded");
             Check(!notices.Contains("MM" + "mmmoko") && !notices.Contains("Sk" + "ia") && !notices.Contains("dui" + "lib") && !notices.Contains("SD" + "L3"),
@@ -619,7 +650,7 @@ public static class Tests {
 
             using (var about = SetupTextDialog.CreateAbout(palette,
                 () => "CSP Tool PLUS · " + SetupLang.T("关于", "About"),
-                () => "CSP Tool PLUS\r\n清漆层 26w51c（统一安装器 · 内置笔刷优化）\r\n\r\n" + SetupBrand.Notices(AppLanguage.ZhCN))) {
+                () => "CSP Tool PLUS\r\n清漆层 " + PackageIdentity.Version + "（统一安装器 · 内置笔刷优化）\r\n\r\n" + SetupBrand.Notices(AppLanguage.ZhCN))) {
                 Check(!about.ShowInTaskbar, "AboutDialog must not show in taskbar");
                 Check(about.LangSwitchButton != null && IsExplicitlyVisible(about.LangSwitchButton), "AboutDialog has bottom-left language switch");
                 about.CreateControl();
@@ -1393,16 +1424,21 @@ public static class Tests {
         });
 
         RunTest("27_UpdateChecker_VersionParseSecurityAndFallback", () => {
-            int y, w; char sf;
-            Check(UpdateChecker.TryParseVersionTag("26w51c", out y, out w, out sf) && y == 26 && w == 51 && sf == 'c', "valid version parse");
-            Check(!UpdateChecker.TryParseVersionTag("26w00a", out y, out w, out sf), "week 00 rejected");
-            Check(!UpdateChecker.TryParseVersionTag("26w54a", out y, out w, out sf), "week 54 rejected");
-            Check(!UpdateChecker.TryParseVersionTag("v26w51c", out y, out w, out sf), "v prefix rejected");
-            Check(!UpdateChecker.TryParseVersionTag("26w51A", out y, out w, out sf), "uppercase suffix rejected");
-            Check(UpdateChecker.CompareVersionTags("26w51b", "26w51c") < 0, "26w51b < 26w51c");
-            Check(UpdateChecker.CompareVersionTags("26w51c", "26w51c") == 0, "26w51c == 26w51c");
-            Check(UpdateChecker.CompareVersionTags("26w51c", "26w52a") < 0, "26w51c < 26w52a");
-            Check(UpdateChecker.CompareVersionTags("27w01a", "26w53z") > 0, "27w01a > 26w53z");
+            int mj, mn, pt;
+            Check(UpdateChecker.TryParseVersionTag("1.0.0", out mj, out mn, out pt) && mj == 1 && mn == 0 && pt == 0, "valid semver parse");
+            Check(UpdateChecker.TryParseVersionTag("1.10.2", out mj, out mn, out pt) && mj == 1 && mn == 10 && pt == 2, "multi-digit semver parse");
+            Check(!UpdateChecker.TryParseVersionTag("v1.0.0", out mj, out mn, out pt), "v prefix rejected");
+            Check(!UpdateChecker.TryParseVersionTag("1.0", out mj, out mn, out pt), "two-part version rejected");
+            Check(!UpdateChecker.TryParseVersionTag("1.0.0.0", out mj, out mn, out pt), "four-part version rejected");
+            Check(!UpdateChecker.TryParseVersionTag("01.0.0", out mj, out mn, out pt), "leading zero rejected");
+            Check(!UpdateChecker.TryParseVersionTag("1.0.0-beta", out mj, out mn, out pt), "prerelease suffix rejected");
+            Check(!UpdateChecker.TryParseVersionTag("65536.0.0", out mj, out mn, out pt), "out-of-range component rejected");
+            Check(!UpdateChecker.TryParseVersionTag("26w51c", out mj, out mn, out pt), "legacy snapshot tag rejected");
+            Check(UpdateChecker.CompareVersionTags("0.9.5", "1.0.0") < 0, "0.9.5 < 1.0.0");
+            Check(UpdateChecker.CompareVersionTags("1.0.0", "1.0.0") == 0, "1.0.0 == 1.0.0");
+            Check(UpdateChecker.CompareVersionTags("1.0.0", "1.0.1") < 0, "1.0.0 < 1.0.1");
+            Check(UpdateChecker.CompareVersionTags("1.2.0", "1.10.0") < 0, "1.2.0 < 1.10.0");
+            Check(UpdateChecker.CompareVersionTags("2.0.0", "1.99.99") > 0, "2.0.0 > 1.99.99");
 
             // Strict URL allowlist checks (HTTPS-only, zero HTTP downgrade, zero spoofed hosts, zero telemetry query)
             Check(UpdateChecker.IsAllowedFeedUrl(UpdateChecker.PrimaryFeedUrl), "primary feed allowed");
@@ -1417,7 +1453,7 @@ public static class Tests {
             Check(UpdateChecker.IsAllowedFeedUrl("http://127.0.0.1:8080/latest.json", true), "loopback allowed in test");
 
             Check(UpdateChecker.IsAllowedReleasePageUrl(UpdateChecker.ReleasesUrl), "releases url allowed");
-            Check(UpdateChecker.IsAllowedReleasePageUrl("https://github.com/FinderBGG/csp-tool-plus/releases/tag/v26w52a"), "release tag url allowed");
+            Check(UpdateChecker.IsAllowedReleasePageUrl("https://github.com/FinderBGG/csp-tool-plus/releases/tag/v1.1.0"), "release tag url allowed");
             Check(!UpdateChecker.IsAllowedReleasePageUrl("file:///C:/Windows/System32/cmd.exe"), "file scheme blocked");
             Check(!UpdateChecker.IsAllowedReleasePageUrl("https://evil.example/releases"), "evil release page blocked");
 
@@ -1425,20 +1461,20 @@ public static class Tests {
             string hostSha1 = "7bc7853a7d059cf523db43dafbf533db8b2c8904f79eec1a4096093a3552dab7";
             string sampleJson =
                 "{" +
-                "\"schemaVersion\":1,\"channel\":\"stable\",\"version\":\"26w52a\",\"publishedAt\":\"2026-12-25T10:00:00Z\"," +
-                "\"releasePageUrl\":\"https://github.com/FinderBGG/csp-tool-plus/releases/tag/v26w52a\"," +
-                "\"asset\":{\"fileName\":\"CSP Tool PLUS-26w52a-Setup.exe\",\"size\":4684288,\"sha256\":\"" + validSha + "\"," +
-                "\"urls\":[\"https://github.com/FinderBGG/csp-tool-plus/releases/download/v26w52a/CSP%20Tool%20PLUS-26w52a-Setup.exe\"]}," +
+                "\"schemaVersion\":1,\"channel\":\"stable\",\"version\":\"1.1.0\",\"publishedAt\":\"2026-12-25T10:00:00Z\"," +
+                "\"releasePageUrl\":\"https://github.com/FinderBGG/csp-tool-plus/releases/tag/v1.1.0\"," +
+                "\"asset\":{\"fileName\":\"CSP Tool PLUS-1.1.0-Setup.exe\",\"size\":4684288,\"sha256\":\"" + validSha + "\"," +
+                "\"urls\":[\"https://github.com/FinderBGG/csp-tool-plus/releases/download/v1.1.0/CSP.Tool.PLUS-1.1.0-Setup.exe\"]}," +
                 "\"notes\":{\"zh-CN\":\"中文更新说明\",\"en-US\":\"English release notes\"}," +
                 "\"supportedHostSha256\":[\"" + hostSha1 + "\"]" +
                 "}";
 
             // Reject malformed / malicious manifests
             bool threw = false;
-            try { UpdateChecker.ParseManifest(sampleJson.Replace("CSP Tool PLUS-26w52a-Setup.exe", "../evil-Setup.exe")); } catch { threw = true; }
+            try { UpdateChecker.ParseManifest(sampleJson.Replace("CSP Tool PLUS-1.1.0-Setup.exe", "../evil-Setup.exe")); } catch { threw = true; }
             Check(threw, "path traversal fileName rejected");
             threw = false;
-            try { UpdateChecker.ParseManifest(sampleJson.Replace("https://github.com/FinderBGG/csp-tool-plus/releases/tag/v26w52a", "https://evil.example/tag")); } catch { threw = true; }
+            try { UpdateChecker.ParseManifest(sampleJson.Replace("https://github.com/FinderBGG/csp-tool-plus/releases/tag/v1.1.0", "https://evil.example/tag")); } catch { threw = true; }
             Check(threw, "untrusted releasePageUrl rejected");
             threw = false;
             try { UpdateChecker.ParseManifest(sampleJson.Replace("\"schemaVersion\":1", "\"schemaVersion\":9")); } catch { threw = true; }
@@ -1447,7 +1483,7 @@ public static class Tests {
             // Endpoint fallback: primary fails -> secondary succeeds + local host hash match
             int fetchCount = 0;
             var res = UpdateChecker.CheckForUpdates(
-                "26w51c",
+                "1.0.0",
                 hostSha1,
                 UpdateChecker.DefaultFeedUrls(),
                 url => {
@@ -1456,18 +1492,18 @@ public static class Tests {
                     return sampleJson;
                 });
             Check(fetchCount == 2, "primary failed and fell back to secondary");
-            Check(res.Status == UpdateCheckStatus.UpdateAvailable && res.LatestVersion == "26w52a", "update available detected");
+            Check(res.Status == UpdateCheckStatus.UpdateAvailable && res.LatestVersion == "1.1.0", "update available detected");
             Check(res.SourceFeedUrl == UpdateChecker.FallbackFeedUrl, "source feed recorded");
             Check(res.CurrentHostKnown && res.CurrentHostSupportedInLatest, "local host hash matched in manifest");
 
-            var upToDate = UpdateChecker.CheckForUpdates("26w52a", new string('0', 64), new[] { UpdateChecker.PrimaryFeedUrl }, u => sampleJson);
+            var upToDate = UpdateChecker.CheckForUpdates("1.1.0", new string('0', 64), new[] { UpdateChecker.PrimaryFeedUrl }, u => sampleJson);
             Check(upToDate.Status == UpdateCheckStatus.UpToDate && upToDate.CurrentHostKnown && !upToDate.CurrentHostSupportedInLatest, "up to date + unsupported host detected");
 
-            var localNewer = UpdateChecker.CheckForUpdates("27w01a", null, new[] { UpdateChecker.PrimaryFeedUrl }, u => sampleJson);
+            var localNewer = UpdateChecker.CheckForUpdates("2.0.0", null, new[] { UpdateChecker.PrimaryFeedUrl }, u => sampleJson);
             Check(localNewer.Status == UpdateCheckStatus.LocalNewer, "local newer detected");
 
             int evilCalls = 0;
-            var blocked = UpdateChecker.CheckForUpdates("26w51c", null, new[] { "https://evil.example/latest.json" }, u => { evilCalls++; return sampleJson; });
+            var blocked = UpdateChecker.CheckForUpdates("1.0.0", null, new[] { "https://evil.example/latest.json" }, u => { evilCalls++; return sampleJson; });
             Check(blocked.Status == UpdateCheckStatus.Failed && evilCalls == 0, "untrusted feed blocked before network fetch");
         });
 
@@ -1494,9 +1530,9 @@ public static class Tests {
 
             string manifestGood =
                 "{" +
-                "\"schemaVersion\":1,\"channel\":\"stable\",\"version\":\"26w52a\",\"publishedAt\":\"2026-12-25T10:00:00Z\"," +
-                "\"releasePageUrl\":\"https://github.com/FinderBGG/csp-tool-plus/releases/tag/v26w52a\"," +
-                "\"asset\":{\"fileName\":\"CSP Tool PLUS-26w52a-Setup.exe\",\"size\":" + goodPayload.Length + ",\"sha256\":\"" + goodSha + "\"," +
+                "\"schemaVersion\":1,\"channel\":\"stable\",\"version\":\"1.1.0\",\"publishedAt\":\"2026-12-25T10:00:00Z\"," +
+                "\"releasePageUrl\":\"https://github.com/FinderBGG/csp-tool-plus/releases/tag/v1.1.0\"," +
+                "\"asset\":{\"fileName\":\"CSP Tool PLUS-1.1.0-Setup.exe\",\"size\":" + goodPayload.Length + ",\"sha256\":\"" + goodSha + "\"," +
                 "\"urls\":[\"" + baseUrl + "/good.exe\"]}," +
                 "\"notes\":{\"zh-CN\":\"测试说明\",\"en-US\":\"Test notes\"}," +
                 "\"supportedHostSha256\":[]" +
@@ -1542,7 +1578,7 @@ public static class Tests {
 
             try {
                 // 1) Live loopback latest.json fetch + manifest parse
-                var checkRes = UpdateChecker.CheckForUpdates("26w51c", null, new[] { baseUrl + "/latest.json" }, null, true);
+                var checkRes = UpdateChecker.CheckForUpdates("1.0.0", null, new[] { baseUrl + "/latest.json" }, null, true);
                 Check(checkRes.Status == UpdateCheckStatus.UpdateAvailable && checkRes.Manifest != null, "loopback latest.json fetch succeeded");
 
                 // 2) Live loopback download + exact SHA-256 verification
@@ -1586,7 +1622,7 @@ public static class Tests {
                     using (var updDlg = SetupTextDialog.CreateUpdatePrompt(
                         SetupPalette.ModernDark("test"),
                         "CSP Tool PLUS · " + SetupLang.T("发现新版本", "Update Available"),
-                        "Version 26w52a\r\nNotes line 1\r\nNotes line 2",
+                        "Version 1.1.0\r\nNotes line 1\r\nNotes line 2",
                         true,
                         SetupLang.T("下载并启动新版", "Download & Launch"),
                         SetupLang.CancelLabel,

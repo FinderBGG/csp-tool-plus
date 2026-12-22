@@ -20,9 +20,20 @@
    - CLI: `Setup.exe --check --json "<path-to-host.exe>"`
 3. **Test on a copy of a project** (including save, close, and reopen) before relying on any new build in production.
 
-### 2. How Compatibility Matching Works
+### 2. Tested Supported Host Versions & Compatibility Matching
 
-- **Exact Executable SHA-256 Matching**: Compatibility is determined strictly by the host executable's SHA-256 digest matched against bundled Profile v2 definitions (`profiles/index.json`). Per project policy, a static list of specific host version numbers is intentionally omitted from public documentation and installer UI — a version string alone cannot identify a supported binary because regional, packed, and patched builds have distinct hashes.
+The following **standard (unpacked) Windows x64** host builds have been verified with bundled Profile v2 definitions:
+
+| Host Software | Tested Version (Unpacked) | Architecture |
+| --- | --- | --- |
+| **CLIP STUDIO PAINT** | `5.2.1` | Windows x64 |
+| **CLIP STUDIO PAINT** | `5.2.0` | Windows x64 |
+| **CLIP STUDIO PAINT** | `5.1.5` | Windows x64 |
+| **UDM PAINT PRO** (优动漫 PAINT PRO) | `4.0.5` | Windows x64 |
+
+> **Note**: Packed/obfuscated builds are not listed above. Final compatibility is always determined strictly by exact executable SHA-256 matching in the installer.
+
+- **Exact Executable SHA-256 Matching**: Compatibility is determined strictly by the host executable's SHA-256 digest matched against bundled Profile v2 definitions (`profiles/index.json`). Even for the versions listed above, regional, packed, or modified builds can have distinct hashes, so always run **Check Compatibility** (the installer UI shows whether your specific executable is supported or unsupported).
 - **Default Unsupported-Host Protection**: If the selected executable's SHA-256 does not match a bundled profile, **Setup blocks installation by default without modifying any files** (GUI shows `Unsupported` and requires explicit confirmation for experimental trial; CLI returns exit code `1` with `outcome: "BlockedUnsupported"` unless `--allow-unsupported-trial` is explicitly passed).
 - **Per-Module Runtime Guards**: Even on a supported host, individual modules verify expected code/data byte guards at startup and safely decline or degrade via CrashGuard SafeMode if an invariant does not match.
 
@@ -165,7 +176,7 @@ Outputs are written exclusively under `out/` (git-ignored) and summarized in `ou
 
 ### Release Hosting & Automated Tag Publishing
 
-Pushing an annotated or lightweight `v<version>` tag (matching [`VERSION`](VERSION), e.g., `v26w52a`) triggers `.github/workflows/build.yml` to run the full clean build and pre-package gates, verify `SHA256SUMS.txt` + `latest.json`, publish the GitHub Release (attaching `Setup.exe`, `latest.json`, `SHA256SUMS.txt`, `manifest.json`, and legal files), and optionally publish the static `latest.json` mirror to GitHub Pages. Both the installer and the in-host `CSP Tool PLUS → Check for Updates...` menu check `releases/latest/download/latest.json` first and fall back to GitHub Pages with zero GitHub API rate limits.
+Pushing an annotated or lightweight `v<version>` tag (matching [`VERSION`](VERSION) in SemVer `MAJOR.MINOR.PATCH` format, e.g., `v1.0.0` or `v1.1.0`) triggers `.github/workflows/build.yml` to run the full clean build and pre-package gates, verify `SHA256SUMS.txt` + `latest.json`, publish the GitHub Release (attaching `Setup.exe`, `latest.json`, `SHA256SUMS.txt`, `manifest.json`, and legal files), and optionally publish the static `latest.json` mirror to GitHub Pages. Both the installer and the in-host `CSP Tool PLUS → Check for Updates...` menu check `releases/latest/download/latest.json` first and fall back to GitHub Pages with zero GitHub API rate limits.
 
 ### Optional Environment Variables
 

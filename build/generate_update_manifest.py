@@ -219,9 +219,9 @@ def run_self_test() -> None:
         rel_mf = tdp / "manifest.json"
         rel_mf.write_text(
             json.dumps({
-                "version": "26w52a",
+                "version": "1.1.0",
                 "created_utc": "2026-12-25T10:00:00+00:00",
-                "installer_name": "CSP Tool PLUS-26w52a-Setup.exe",
+                "installer_name": "CSP Tool PLUS-1.1.0-Setup.exe",
                 "installer_bytes": 4684288,
                 "installer_sha256": "a" * 64,
             }),
@@ -235,8 +235,8 @@ def run_self_test() -> None:
             mirror_base_url="https://dl.example.com/releases",
         )
         require(len(doc["asset"]["urls"]) == 2, "Expected mirror + canonical URL")
-        require(doc["asset"]["urls"][0] == "https://dl.example.com/releases/v26w52a/CSP%20Tool%20PLUS-26w52a-Setup.exe", "Mirror URL mismatch")
-        require(doc["asset"]["urls"][1] == f"{GITHUB_REPO_URL}/releases/download/v26w52a/CSP.Tool.PLUS-26w52a-Setup.exe", "Canonical GitHub asset URL mismatch")
+        require(doc["asset"]["urls"][0] == "https://dl.example.com/releases/v1.1.0/CSP%20Tool%20PLUS-1.1.0-Setup.exe", "Mirror URL mismatch")
+        require(doc["asset"]["urls"][1] == f"{GITHUB_REPO_URL}/releases/download/v1.1.0/CSP.Tool.PLUS-1.1.0-Setup.exe", "Canonical GitHub asset URL mismatch")
         verify_update_manifest(out_feed, rel_mf)
 
         rejected = False

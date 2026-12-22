@@ -20,9 +20,20 @@
    - 命令行：`Setup.exe --check --json "<宿主主程序路径>"`
 3. **先在作品副本上试画验证**（包含保存、关闭并重新打开工程），确认稳定后再用于正式生产项目。
 
-### 2. 兼容性匹配原理
+### 2. 实测支持的宿主版本与兼容性匹配
 
-- **主程序 SHA-256 精确匹配**：兼容性严格依据目标主程序可执行文件的 SHA-256 摘要，与内置 Profile v2 配置清单（`profiles/index.json`）逐位比对。本项目按策略不在公开文档与安装器界面中罗列具体宿主版本号列表——地区版、加壳版与补丁版即使版本号相近，二进制哈希仍各不相同，唯一可靠依据是安装器检查结果。
+以下 **标准未加壳 Windows x64** 宿主版本已经过实机验证并内置完整 Profile v2 配置（不含加壳版）：
+
+| 宿主软件 | 实测支持版本（标准未加壳） | 架构 |
+| --- | --- | --- |
+| **CLIP STUDIO PAINT** | `5.2.1` | Windows x64 |
+| **CLIP STUDIO PAINT** | `5.2.0` | Windows x64 |
+| **CLIP STUDIO PAINT** | `5.1.5` | Windows x64 |
+| **优动漫 PAINT PRO（UDM PRO）** | `4.0.5` | Windows x64 |
+
+> **说明**：以上列表仅涵盖标准未加壳版本（不包含加壳版）。实际能否安装仍以安装器对目标主程序的 SHA-256 精确核验结果为准。
+
+- **主程序 SHA-256 精确匹配**：兼容性严格依据目标主程序可执行文件的 SHA-256 摘要，与内置 Profile v2 配置清单（`profiles/index.json`）逐位比对。即使版本号与上表一致，地区版、加壳版或经修改的二进制哈希仍可能不同，请始终以安装器 **检查兼容性** 的实测结果为准（安装器界面仅简洁提示“支持”或“不支持”）。
 - **未适配宿主默认拦截保护**：若所选主程序的 SHA-256 未命中内置 Profile，**安装器默认阻止安装且不改动任何文件**（图形界面显示“不支持”，仅在用户显式确认后才允许实验性试用；命令行默认返回退出码 `1` 与 `outcome: "BlockedUnsupported"`，除非显式传入 `--allow-unsupported-trial`）。
 - **分模块运行期字节守卫**：即便在已适配宿主上，各模块启动时仍会逐项校验代码与数据字节守卫；如检测到偏移或签名不匹配，或触发连续崩溃保护（CrashGuard SafeMode），该模块会自动停用或安全降级，不影响其余模块与宿主稳定性。
 
@@ -165,7 +176,7 @@ python -O build_all.py --skip-gpu-tests
 
 ### 发布托管与自动打 Tag 发版
 
-推送与 [`VERSION`](VERSION) 一致的 `v<version>` 标签（例如 `v26w52a`）将自动触发 `.github/workflows/build.yml`，执行干净全量构建与全部发布门禁、校验 `SHA256SUMS.txt` 与 `latest.json`、发布 GitHub Release（附带 `Setup.exe`、`latest.json`、`SHA256SUMS.txt`、`manifest.json` 及法律文本），并可选同步静态 `latest.json` 到 GitHub Pages。安装器与宿主内 `清漆层 → 检查更新` 均优先访问 `releases/latest/download/latest.json`，失败时自动回退 GitHub Pages，不受 GitHub API 频率限制。
+推送与 [`VERSION`](VERSION) 一致的语义化 `v<version>` 标签（`MAJOR.MINOR.PATCH` 格式，例如 `v1.0.0` 或 `v1.1.0`）将自动触发 `.github/workflows/build.yml`，执行干净全量构建与全部发布门禁、校验 `SHA256SUMS.txt` 与 `latest.json`、发布 GitHub Release（附带 `Setup.exe`、`latest.json`、`SHA256SUMS.txt`、`manifest.json` 及法律文本），并可选同步静态 `latest.json` 到 GitHub Pages。安装器与宿主内 `清漆层 → 检查更新` 均优先访问 `releases/latest/download/latest.json`，失败时自动回退 GitHub Pages，不受 GitHub API 频率限制。
 
 ### 可选环境变量
 

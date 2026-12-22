@@ -5,12 +5,12 @@
  * Ownership: Integrator / Release Gate (Wave 0 micro-contract).
  *
  * Product version defaults to the repository VERSION file value and may be
- * overridden by build scripts / CI via /DCSPPLUS_PRODUCT_VERSION="26w51c".
+ * overridden by build scripts / CI via /DCSPPLUS_PRODUCT_VERSION="1.0.0".
  * Trial startup receipt protocol ID is intentionally decoupled from product version.
  */
 
 #ifndef CSPPLUS_PRODUCT_VERSION
-#define CSPPLUS_PRODUCT_VERSION "26w51c"
+#define CSPPLUS_PRODUCT_VERSION "1.0.0"
 #endif
 
 #define CSPPLUS_WSTRINGIFY_IMPL(x) L##x

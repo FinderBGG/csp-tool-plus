@@ -1,4 +1,15 @@
-# CSP Tool PLUS 26w51c — Initial Clean Release
+# CSP Tool PLUS 1.0.0 — Initial Release
+
+## Tested Supported Host Versions (Standard Unpacked Windows x64)
+
+- **CLIP STUDIO PAINT 5.2.1** (Windows x64, standard unpacked)
+- **CLIP STUDIO PAINT 5.2.0** (Windows x64, standard unpacked)
+- **CLIP STUDIO PAINT 5.1.5** (Windows x64, standard unpacked)
+- **UDM PAINT PRO 4.0.5** (优动漫 PAINT PRO 4.0.5, Windows x64, standard unpacked)
+
+> Packed builds are not included in the list above. Final compatibility is always determined strictly by exact executable SHA-256 matching via Setup's **Check Compatibility**.
+
+---
 
 ## Highlights
 
@@ -8,7 +19,7 @@
 
 ### 2. Global Bilingual (English / Simplified Chinese) Plugin & Installer UI
 - **In-Host Language Switcher**: New global **Language / 界面语言** selector (`System (Auto)` / `简体中文` / `English`, saved to `[UI] Language` in `CSPMOD-Idle.ini`) inside **Tool Settings → Global Switches** with instant live preview across Settings (both native host Preferences and Win32 fallback), About, Check for Updates, Brush Quick HUD, Layer Labels, Navigator, Timelapse, V-HSV, and plugin menus.
-- **Multi-DPI Zero-Clipping Layout**: Bilingual UI verified across `96–240 DPI` in C++ unit tests and `100%–250%` DPI in the WinForms installer, paired with a 100% programmatic vector application icon (zero external `.ico` files) and cross-linked bilingual documentation (`README.md` / `README.zh-CN.md`).
+- **Multi-DPI Zero-Clipping Layout & Windows-Spec Explorer Icon**: Bilingual UI verified across `96–240 DPI` in C++ unit tests and `100%–250%` DPI in the WinForms installer, paired with a 100% programmatic vector application icon embedded as a 10-size Windows-spec `.ico` (`16/20/24/32/40/48/64/96/128 px` uncompressed 32-bpp DIB + AND mask, plus `256 px` PNG) and cross-linked bilingual documentation (`README.md` / `README.zh-CN.md`).
 
 ### 3. Transactional Installer Hardening & Safe Recovery
 - **Single-Transaction Atomic Upgrades & Rollback**: Journaled upgrades (`CSPPlus-pending.json`) retire outdated files from earlier releases while preserving original pre-install baselines, user settings (`CSPMOD-Idle.ini`), and logs. Post-commit cleanup errors are explicitly distinguished (`committed_post_error`) rather than misreported as rollbacks.
@@ -24,7 +35,7 @@
 
 ## Included Release Assets
 
-- `CSP Tool PLUS-26w51c-Setup.exe` — Unified Windows x64 installer (GUI + CLI)
+- `CSP Tool PLUS-1.0.0-Setup.exe` — Unified Windows x64 installer (GUI + CLI)
 - `latest.json` — Sanitized static update manifest for automated update checking
 - `SHA256SUMS.txt` — Canonical LF SHA-256 checksums for release verification
 - `manifest.json` — Sanitized component manifest (hashes, sizes, and test summary)
@@ -36,12 +47,12 @@
 
 1. **Verify integrity (optional, recommended)**:
    ```powershell
-   certutil -hashfile "CSP Tool PLUS-26w51c-Setup.exe" SHA256
+   certutil -hashfile "CSP Tool PLUS-1.0.0-Setup.exe" SHA256
    ```
    Compare the output against `SHA256SUMS.txt`.
 2. **Save all open artwork and close your host application completely.**
 3. **Run a read-only compatibility check first**:
-   - GUI: Open `CSP Tool PLUS-26w51c-Setup.exe`, select your host executable, and click **Check Compatibility**.
+   - GUI: Open `CSP Tool PLUS-1.0.0-Setup.exe`, select your host executable, and click **Check Compatibility**.
    - CLI: `Setup.exe --check --json "<path-to-host.exe>"`
    - Compatibility is verified strictly by exact executable SHA-256 match; unsupported hosts are blocked by default without modifying files.
 4. **Test on copied project files** (including save, close, and reopen) before using in production.

@@ -3,7 +3,7 @@
 Hardened for:
   - B01: Delegates profile verification to build/check_profiles.py (canonical LF + SHA-256)
   - B04: Explicit RuntimeError checks everywhere (zero Python `assert`; safe under `python -O`)
-  - B08: Single version source from repo VERSION file (validated ASCII YYwWWa)
+  - B08: Single version source from repo VERSION file (validated SemVer MAJOR.MINOR.PATCH)
   - I06: Enables <longPathAware>true</longPathAware> in embedded application manifest
   - S01: Public out/release/manifest.json is strictly sanitized (0 local paths, 0 discovered hosts)
          and scanned for absolute path / username leaks; local debug evidence stays in out/installer-work/
@@ -22,6 +22,7 @@ import json
 import os
 import re
 import shutil
+import struct
 import subprocess
 import sys
 import tempfile
@@ -397,17 +398,67 @@ def pe_audit_components(dll_map: dict[str, Path], expected_core_exports: frozens
     return report
 
 
+def verify_exe_win32_icon(exe_path: Path) -> None:
+    """Verify Setup.exe embeds a Windows-spec multi-size RT_GROUP_ICON (16..128 32-bpp DIB + 256 PNG)."""
+    expected_sizes = (16, 20, 24, 32, 40, 48, 64, 96, 128, 256)
+    pe = pefile.PE(str(exe_path))
+    try:
+        require(hasattr(pe, "DIRECTORY_ENTRY_RESOURCE"), f"{exe_path.name} missing PE resource directory")
+        rt_icons: dict[int, bytes] = {}
+        group_data: bytes | None = None
+        for rt in pe.DIRECTORY_ENTRY_RESOURCE.entries:
+            rt_name = pefile.RESOURCE_TYPE.get(rt.struct.Id, str(rt.struct.Id))
+            if rt_name == "RT_ICON":
+                for e in rt.directory.entries:
+                    lang = e.directory.entries[0]
+                    rt_icons[int(e.id)] = pe.get_data(lang.data.struct.OffsetToData, lang.data.struct.Size)
+            elif rt_name == "RT_GROUP_ICON" and group_data is None:
+                e = rt.directory.entries[0]
+                lang = e.directory.entries[0]
+                group_data = pe.get_data(lang.data.struct.OffsetToData, lang.data.struct.Size)
+    finally:
+        pe.close()
+
+    require(group_data is not None and len(group_data) >= 6, f"{exe_path.name} missing RT_GROUP_ICON")
+    rsv, typ, cnt = struct.unpack_from("<HHH", group_data, 0)
+    require(rsv == 0 and typ == 1 and cnt == len(expected_sizes),
+            f"{exe_path.name} RT_GROUP_ICON header mismatch: rsv={rsv} typ={typ} count={cnt}")
+    found_sizes: list[int] = []
+    for i in range(cnt):
+        w, h, _cc, _res, planes, bpp, bsize, nid = struct.unpack_from("<BBBBHHIH", group_data, 6 + i * 14)
+        dim_w = 256 if w == 0 else w
+        dim_h = 256 if h == 0 else h
+        require(dim_w == dim_h and planes == 1 and bpp == 32,
+                f"{exe_path.name} icon entry {i} invalid dimensions/bpp: {dim_w}x{dim_h} planes={planes} bpp={bpp}")
+        payload = rt_icons.get(nid)
+        require(payload is not None and len(payload) == bsize,
+                f"{exe_path.name} missing or truncated RT_ICON id={nid}")
+        if dim_w >= 256:
+            require(payload[:8] == b"\x89PNG\r\n\x1a\n",
+                    f"{exe_path.name} 256x256 RT_ICON id={nid} must be PNG")
+        else:
+            require(len(payload) >= 40, f"{exe_path.name} {dim_w}x{dim_w} RT_ICON too small")
+            bi_size, bi_w, bi_h, bi_planes, bi_bpp, bi_comp = struct.unpack_from("<IiiHHI", payload, 0)
+            require(
+                bi_size == 40 and bi_w == dim_w and bi_h == dim_w * 2 and bi_planes == 1 and bi_bpp == 32 and bi_comp == 0,
+                f"{exe_path.name} {dim_w}x{dim_w} RT_ICON must be uncompressed 32-bpp DIB (got size={bi_size} {bi_w}x{bi_h} bpp={bi_bpp} comp={bi_comp})",
+            )
+        found_sizes.append(dim_w)
+    require(tuple(found_sizes) == expected_sizes,
+            f"{exe_path.name} icon sizes mismatch: {found_sizes} != {list(expected_sizes)}")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--version", default=None, help="Snapshot version (ASCII YYwWWa; defaults to VERSION file)")
+    parser.add_argument("--version", default=None, help="Release version (SemVer MAJOR.MINOR.PATCH; defaults to VERSION file)")
     parser.add_argument("--out-dir", type=Path, default=cfg.OUT_ROOT / "installer-work")
     parser.add_argument("--deliver-dir", type=Path, default=cfg.OUT_ROOT / "release")
     parser.add_argument("--sync-assets", action="store_true", help="Also sync generated notice .gz copies into installer/assets/")
     args = parser.parse_args()
 
     version = cfg.read_repo_version() if args.version is None else args.version.strip()
-    yy, ww, rev = cfg.validate_version_tag(version)
-    file_version = f"{yy}.{ww}.{ord(rev) - ord('a') + 1}.0"
+    major, minor, patch = cfg.validate_version_tag(version)
+    file_version = f"{major}.{minor}.{patch}.0"
 
     out = args.out_dir.resolve()
     out.mkdir(parents=True, exist_ok=True)
@@ -653,6 +704,8 @@ def main() -> None:
         if r.returncode != 0:
             raise RuntimeError(f"csc failed ({label}):\n{(r.stdout + r.stderr).decode('utf-8', errors='replace')}")
 
+    verify_exe_win32_icon(setup_exe)
+
     temp_dir = Path(tempfile.mkdtemp(prefix="toolplus-v2-tests-"))
     try:
         tr = subprocess.run([str(tests_exe), str(temp_dir)], cwd=str(out), capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=300)
@@ -674,6 +727,9 @@ def main() -> None:
         shutil.rmtree(disc_dir, ignore_errors=True)
 
     deliver.mkdir(parents=True, exist_ok=True)
+    for stale_setup in deliver.glob(f"{product}-*-Setup.exe"):
+        if stale_setup.name != setup_exe.name:
+            stale_setup.unlink(missing_ok=True)
     deliver_exe = deliver / setup_exe.name
     shutil.copy2(setup_exe, deliver_exe)
     # L01: Export authoritative LICENSE, NOTICE, THIRD_PARTY_NOTICES.md alongside release Setup.exe
