@@ -28,8 +28,10 @@ struct ResolvedTargets {
     uint32_t rvaAdjLayerDispatcher = 0;
 
     // CanvasView 10ms -> 1ms progressive refresh path during Adjustment Layer modal
-    // Either UDM dispatch helper (rvaUdmCanvasDispatch) OR CSP 5.x PWCanvasView vtable slot
+    // UDM 4.x 3-arg helper (rvaUdmCanvasDispatch), CSP 5.0/5.1 4-arg helper (rvaCspCanvasDispatch4),
+    // OR CSP 5.2+ PWCanvasView vtable slot (rvaCanvasViewVtable + canvasRequestSlotOffset)
     uint32_t rvaUdmCanvasDispatch = 0;
+    uint32_t rvaCspCanvasDispatch4 = 0;
     uint32_t rvaCanvasViewVtable = 0;
     uint32_t canvasRequestSlotOffset = 0;
 
@@ -38,7 +40,8 @@ struct ResolvedTargets {
                rvaGradientParamImm50 != 0 ||
                rvaColorTransferParamImm50 != 0 ||
                (rvaAdjLayerDispatcher != 0 &&
-                (rvaUdmCanvasDispatch != 0 || (rvaCanvasViewVtable != 0 && canvasRequestSlotOffset != 0)));
+                (rvaUdmCanvasDispatch != 0 || rvaCspCanvasDispatch4 != 0 ||
+                 (rvaCanvasViewVtable != 0 && canvasRequestSlotOffset != 0)));
     }
 };
 

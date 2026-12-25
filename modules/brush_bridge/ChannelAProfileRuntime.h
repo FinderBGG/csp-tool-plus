@@ -823,6 +823,11 @@ inline bool IsCsp501() noexcept {
     return IsCsp() && ver.size() >= 5 && ver.substr(0, 5) == "5.0.1";
 }
 
+inline bool IsCsp50x() noexcept {
+    const auto ver = CspPlus::CspPlusAddresses::ProductVersion();
+    return IsCsp() && ver.size() >= 4 && ver.substr(0, 4) == "5.0.";
+}
+
 inline bool IsUdm405() noexcept {
     return IsUdm();
 }

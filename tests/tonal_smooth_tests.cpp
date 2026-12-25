@@ -65,19 +65,49 @@ static bool LoadPeImageMapped(const wchar_t* path, std::vector<uint8_t>& outImg)
     return true;
 }
 
+static bool ReadPeFileVersion(const std::vector<uint8_t>& img, uint16_t& majorOut, uint16_t& minorOut) {
+    if (img.size() < sizeof(IMAGE_DOS_HEADER)) return false;
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(img.data());
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || static_cast<size_t>(dos->e_lfanew) + sizeof(IMAGE_NT_HEADERS64) > img.size()) {
+        return false;
+    }
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(img.data() + dos->e_lfanew);
+    const auto& rsrcDir = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_RESOURCE];
+    if (rsrcDir.VirtualAddress == 0 || rsrcDir.Size < sizeof(VS_FIXEDFILEINFO) ||
+        static_cast<size_t>(rsrcDir.VirtualAddress) + rsrcDir.Size > img.size()) {
+        return false;
+    }
+    const uint8_t* base = img.data() + rsrcDir.VirtualAddress;
+    const size_t limit = rsrcDir.Size - sizeof(VS_FIXEDFILEINFO);
+    for (size_t off = 0; off <= limit; off += 4) {
+        VS_FIXEDFILEINFO fi{};
+        std::memcpy(&fi, base + off, sizeof(fi));
+        if (fi.dwSignature == 0xFEEF04BDu && fi.dwStrucVersion == 0x00010000u) {
+            majorOut = static_cast<uint16_t>((fi.dwFileVersionMS >> 16) & 0xFFFFu);
+            minorOut = static_cast<uint16_t>(fi.dwFileVersionMS & 0xFFFFu);
+            return true;
+        }
+    }
+    return false;
+}
+
 static void TestDualHostDecoderIfPresent() {
     struct HostSpec {
         const char* label;
         const wchar_t* path;
-        bool expectUdmDispatch;
+        bool forceV2Dispatch;
     };
     const HostSpec hosts[] = {
         { "UDM 4.0.5", L"E:\\Unicorn\\UDMPaint\\UDMPaintPRO.exe", true },
-        { "CSP 5.2.1", L"C:\\Program Files\\CELSYS\\CLIP STUDIO 1.5\\CLIP STUDIO PAINT\\CLIPStudioPaint.exe", false },
+        { "CSP",       L"C:\\Program Files\\CELSYS\\CLIP STUDIO 1.5\\CLIP STUDIO PAINT\\CLIPStudioPaint.exe", false },
     };
     for (const auto& h : hosts) {
         std::vector<uint8_t> img;
         if (!LoadPeImageMapped(h.path, img)) continue;
+        uint16_t maj = 0, min = 0;
+        const bool haveVer = ReadPeFileVersion(img, maj, min);
+        const bool isUdm = h.forceV2Dispatch;
+        const bool isCsp50x51x = !isUdm && haveVer && maj == 5u && min < 2u;
         TonalSmoothModule::ResolvedTargets t{};
         const bool ok = TonalSmoothModule::ResolveHostTargets(img.data(), t);
         CSPPLUS_REQUIRE(ok);
@@ -92,8 +122,10 @@ static void TestDualHostDecoderIfPresent() {
         CSPPLUS_REQUIRE(t.rvaColorTransferParamImm50 != 0 && img[t.rvaColorTransferParamImm50] == 0x32u);
         CSPPLUS_REQUIRE(t.rvaColorTransferFrameImm50 != 0 && img[t.rvaColorTransferFrameImm50] == 0x32u);
         CSPPLUS_REQUIRE(t.rvaAdjLayerDispatcher != 0);
-        if (h.expectUdmDispatch) {
+        if (isUdm) {
             CSPPLUS_REQUIRE(t.rvaUdmCanvasDispatch != 0);
+        } else if (isCsp50x51x) {
+            CSPPLUS_REQUIRE(t.rvaCspCanvasDispatch4 != 0);
         } else {
             CSPPLUS_REQUIRE(t.rvaCanvasViewVtable != 0 && t.canvasRequestSlotOffset == 0x3c0u);
         }

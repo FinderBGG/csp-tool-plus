@@ -293,9 +293,10 @@ bool ShowPrepared() {
     gApi.enabled(diagnostics.p.object, 0);
     if (gApi.resourceOnly) {
         gApi.find(window.p.object, &extraDiagnostics.p, idBase + 10u);
-        if (!extraDiagnostics.p.object) return false;
-        gApi.visible(extraDiagnostics.p.object, 0);
-        gApi.enabled(extraDiagnostics.p.object, 0);
+        if (extraDiagnostics.p.object) {
+            gApi.visible(extraDiagnostics.p.object, 0);
+            gApi.enabled(extraDiagnostics.p.object, 0);
+        }
     }
 
     std::wstring headline = ToolPlusAboutContent::LocalizedName();

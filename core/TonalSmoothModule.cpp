@@ -180,11 +180,15 @@ using AdjLayerDispFn = int64_t(*)(void* a, void* b, int32_t c);
 static AdjLayerDispFn g_origAdjLayerDisp = nullptr;
 static thread_local int tl_adjLayerModalDepth = 0;
 
-// UDM 4.0.5 CanvasView dispatch helper
+// UDM 4.0.5 3-arg CanvasView dispatch helper
 using UdmCanvasDispatchFn = void(*)(void* viewShared, void* memberFn, void* duration);
 static UdmCanvasDispatchFn g_origUdmCanvasDispatch = nullptr;
 
-// CSP 5.2.1 PWCanvasView vtable slot hook
+// CSP 5.0.x / 5.1.x 4-arg CanvasView dispatch helper (rect in r8, duration in r9)
+using CspCanvasDispatch4Fn = void(*)(void* viewShared, void* memberFn, void* rect, void* duration);
+static CspCanvasDispatch4Fn g_origCspCanvasDispatch4 = nullptr;
+
+// CSP 5.2+ PWCanvasView vtable slot hook
 using CspCanvasRequestV4Fn = void(*)(void* view, void* rect, void* duration, int32_t resetMode);
 static void**               g_cspCanvasVtableSlot = nullptr;
 static CspCanvasRequestV4Fn g_origCspCanvasRequestV4 = nullptr;
@@ -317,6 +321,21 @@ static void HookUdmCanvasDispatch(void* viewShared, void* memberFn, void* durati
         }
     }
     g_origUdmCanvasDispatch(viewShared, memberFn, duration);
+}
+
+static void HookCspCanvasDispatch4(void* viewShared, void* memberFn, void* rect, void* duration) {
+    if (!g_origCspCanvasDispatch4) return;
+    if (tl_adjLayerModalDepth > 0 && g_enabled.load(std::memory_order_acquire) &&
+        !g_shuttingDown.load(std::memory_order_acquire) && duration) {
+        auto* nsPtr = reinterpret_cast<int64_t*>(static_cast<uint8_t*>(duration) + 8);
+        if (*nsPtr == 10000000LL) {
+            *nsPtr = 1000000LL;
+            g_origCspCanvasDispatch4(viewShared, memberFn, rect, duration);
+            *nsPtr = 10000000LL;
+            return;
+        }
+    }
+    g_origCspCanvasDispatch4(viewShared, memberFn, rect, duration);
 }
 
 static void HookCspCanvasRequestV4(void* view, void* rect, void* duration, int32_t resetMode) {
@@ -524,10 +543,14 @@ bool ResolveHostTargets(const uint8_t* imgBase, ResolvedTargets& out) noexcept {
         static constexpr uint8_t kUdmDispatchCall[] = {
             0x4c, 0x8d, 0x44, 0x24, 0x40, 0x48, 0x8d, 0x54, 0x24, 0x30, 0x48, 0x8d, 0x4c, 0x24, 0x20, 0xe8
         };
+        static constexpr uint8_t kCspDispatch4Call[] = {
+            0x4c, 0x8d, 0x4c, 0x24, 0x40, 0x4c, 0x8b, 0xc7, 0x48, 0x8d, 0x54, 0x24, 0x30, 0x48, 0x8d, 0x4c, 0x24, 0x20, 0xe8
+        };
         static constexpr uint8_t kCspV4ThunkCall[] = {
             0x45, 0x33, 0xc9, 0x4c, 0x8d, 0x44, 0x24, 0x40, 0x48, 0x8b, 0xd3, 0x48, 0x8b, 0xc8, 0xe8
         };
         uint32_t udmDisp = 0;
+        uint32_t cspDisp4 = 0;
         uint32_t cspSlotOff = 0;
         for (size_t i = 16; i + 0x80 < tSz; ++i) {
             if (t[i] != 0xe8) continue;
@@ -537,6 +560,10 @@ bool ResolveHostTargets(const uint8_t* imgBase, ResolvedTargets& out) noexcept {
             if (const uint8_t* ku = FindBytes(post, 0x70, kUdmDispatchCall, sizeof(kUdmDispatchCall))) {
                 const uint32_t target = DecodeRel32Target(pe, ku + sizeof(kUdmDispatchCall), 4);
                 if (target != 0 && (udmDisp == 0 || udmDisp == target)) udmDisp = target;
+            }
+            if (const uint8_t* k4 = FindBytes(post, 0x70, kCspDispatch4Call, sizeof(kCspDispatch4Call))) {
+                const uint32_t target = DecodeRel32Target(pe, k4 + sizeof(kCspDispatch4Call), 4);
+                if (target != 0 && (cspDisp4 == 0 || cspDisp4 == target)) cspDisp4 = target;
             }
             if (const uint8_t* kc = FindBytes(post, 0x70, kCspV4ThunkCall, sizeof(kCspV4ThunkCall))) {
                 const uint32_t thunk = DecodeRel32Target(pe, kc + sizeof(kCspV4ThunkCall), 4);
@@ -554,6 +581,8 @@ bool ResolveHostTargets(const uint8_t* imgBase, ResolvedTargets& out) noexcept {
         }
         if (udmDisp != 0) {
             out.rvaUdmCanvasDispatch = udmDisp;
+        } else if (cspDisp4 != 0) {
+            out.rvaCspCanvasDispatch4 = cspDisp4;
         } else if (cspSlotOff != 0) {
             if (void** cvVt = FindVtableByRtti(pe, ".?AVPWCanvasView@Planeswalker@@")) {
                 out.rvaCanvasViewVtable = pe.RvaOf(reinterpret_cast<const uint8_t*>(cvVt));
@@ -626,7 +655,8 @@ bool Initialize(unsigned char* hostBase, const wchar_t* iniPath) noexcept {
     // 3. Adjustment Layer Modal Dispatcher + CanvasView 10ms -> 1ms speedup
     bool adjCanvasOk = false;
     if (targets.rvaAdjLayerDispatcher != 0 &&
-        (targets.rvaUdmCanvasDispatch != 0 || (targets.rvaCanvasViewVtable != 0 && targets.canvasRequestSlotOffset != 0))) {
+        (targets.rvaUdmCanvasDispatch != 0 || targets.rvaCspCanvasDispatch4 != 0 ||
+         (targets.rvaCanvasViewVtable != 0 && targets.canvasRequestSlotOffset != 0))) {
         uint8_t* dispFn = hostBase + targets.rvaAdjLayerDispatcher;
         uint8_t dispOrig[15]{};
         std::memcpy(dispOrig, dispFn, sizeof(dispOrig));
@@ -636,6 +666,11 @@ bool Initialize(unsigned char* hostBase, const wchar_t* iniPath) noexcept {
                 uint8_t cvOrig[15]{};
                 std::memcpy(cvOrig, cvFn, sizeof(cvOrig));
                 adjCanvasOk = InstallNativeHook(cvFn, reinterpret_cast<void*>(HookUdmCanvasDispatch), cvOrig, sizeof(cvOrig), &g_origUdmCanvasDispatch);
+            } else if (targets.rvaCspCanvasDispatch4 != 0) {
+                uint8_t* cvFn = hostBase + targets.rvaCspCanvasDispatch4;
+                uint8_t cvOrig[15]{};
+                std::memcpy(cvOrig, cvFn, sizeof(cvOrig));
+                adjCanvasOk = InstallNativeHook(cvFn, reinterpret_cast<void*>(HookCspCanvasDispatch4), cvOrig, sizeof(cvOrig), &g_origCspCanvasDispatch4);
             } else {
                 auto** slot = reinterpret_cast<void**>(hostBase + targets.rvaCanvasViewVtable + targets.canvasRequestSlotOffset);
                 DWORD oldProt = 0;

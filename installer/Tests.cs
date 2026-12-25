@@ -173,8 +173,8 @@ public static class Tests {
             Check(Engine.Manifest.PluginAbiVersion == 2, "PluginAbiVersion == 2");
             Check(Engine.Manifest.IncludesBrushLab, "IncludesBrushLab == true");
             Check(Engine.CoreComponentNames.Length == 35, "35 core DLLs (4 clean base + 31 smooth filters)");
-            Check(Engine.Manifest.Profiles.Count == 5, "5 embedded host profiles");
-            Check(Engine.Names.Length == 41, "41 managed payload files (35 DLL + index + 5 profiles)");
+            Check(Engine.Manifest.Profiles.Count == 6, "6 embedded host profiles");
+            Check(Engine.Names.Length == 42, "42 managed payload files (35 DLL + index + 6 profiles)");
             Check(Engine.Data.ContainsKey("CSPPlusCore.dll"), "CSPPlusCore.dll bundled");
             Check(Engine.Data.ContainsKey("SmoothFilter_NativePasses.dll"), "SmoothFilter_NativePasses.dll bundled");
             Check(Engine.Data.ContainsKey("PlugIn/PAINT/AA_CSPPlusLoader.dll") && Engine.Data.ContainsKey("PlugIn/PAINT/SmoothFilter_GaussBlur.dll"),
@@ -187,6 +187,7 @@ public static class Tests {
                 "4363ae9de259378fd1618da93ac90a7da4fcdbf6867b2dc52ded73c321ca33c0", // CSP 5.2.0
                 "6a80a8ff77f1b58cfbab73af6b7b3319706e0a6cbbbc44e87f09845ff5a31946", // CSP 5.1.5
                 "fa35039c92af8472fd77de789a0f978c41a0946f9e707e945fdf37b3d69544ee", // CSP 5.1.0 packed
+                "11a8ceab708dfac1efea4b85d9febc52a7de8a5e8c37de59cc17dc53b93e0b89", // CSP 5.0.4
                 "818f40a8ac56e0cb21ce4c1a58baa9c217f6ee4494ae15813ca61be23b5185ab"  // UDM 4.0.5
             };
             foreach (string s in expectedShas) {
@@ -195,6 +196,8 @@ public static class Tests {
                 Check(prof != null && !prof.Experimental && prof.ModulesVerified == prof.ModulesTotal, "Verified profile: " + s);
             }
             Check(Engine.Profile("fa35039c92af8472fd77de789a0f978c41a0946f9e707e945fdf37b3d69544ee").IsPacked, "CSP 5.1.0 isPacked=true");
+            var p504 = Engine.Profile("11a8ceab708dfac1efea4b85d9febc52a7de8a5e8c37de59cc17dc53b93e0b89");
+            Check(p504 != null && !p504.IsPacked && p504.Family == "csp_ex" && p504.ModulesTotal == 24 && p504.ModulesVerified == 24, "CSP 5.0.4 unpacked 24/24");
             Check(Engine.Profile("818f40a8ac56e0cb21ce4c1a58baa9c217f6ee4494ae15813ca61be23b5185ab").Family == "udm_pro", "UDM family=udm_pro");
         });
 
@@ -202,9 +205,9 @@ public static class Tests {
             string dir = MakeHostDir(work, "t2-fresh", "UDMPaintPRO.exe", 0x11);
             var r1 = new Report("install", Path.Combine(dir, "UDMPaintPRO.exe"), Path.Combine(work, "r2"));
             string msg1 = Engine.InstallFiles(dir, r1, () => { }, "UDMPaintPRO.exe", true);
-            Check(msg1.Contains("41 个核心组件与配置已写入"), "Install message mentions 41 files");
+            Check(msg1.Contains("42 个核心组件与配置已写入"), "Install message mentions 42 files");
             Check(msg1.Contains("不支持当前主程序"), "Unknown synthetic PE reported as unsupported");
-            foreach (string forbidden in new[] { "5.2.1", "5.2.0", "5.1.5", "5.1.0", "4.0.5", "CLIP STUDIO PAINT", "UDM 4" })
+            foreach (string forbidden in new[] { "5.2.1", "5.2.0", "5.1.5", "5.1.0", "5.0.4", "4.0.5", "CLIP STUDIO PAINT", "UDM 4" })
                 Check(!msg1.Contains(forbidden), "Install message must not reveal concrete version list: " + forbidden);
             foreach (string n in Engine.Names)
                 Check(File.Exists(Engine.Safe(dir, n)), "Installed file exists: " + n);
@@ -511,7 +514,7 @@ public static class Tests {
         });
 
         RunTest("11_ReadOnlySupportCheck_HidesSpecificVersionNames", () => {
-            string[] forbiddenTokens = { "5.2.1", "5.2.0", "5.1.5", "5.1.0", "4.0.5", "CLIP STUDIO PAINT", "UDM 4" };
+            string[] forbiddenTokens = { "5.2.1", "5.2.0", "5.1.5", "5.1.0", "5.0.4", "4.0.5", "CLIP STUDIO PAINT", "UDM 4" };
             string envHosts = Environment.GetEnvironmentVariable("CSPPLUS_TEST_REAL_HOSTS") ?? "";
             string[] realHosts = envHosts.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries);
             int checkedReal = 0;
@@ -691,7 +694,7 @@ public static class Tests {
 
             // 3. English Runner & Engine messages hide concrete version names
             SetupLang.Current = AppLanguage.En;
-            string[] forbiddenTokens = { "5.2.1", "5.2.0", "5.1.5", "5.1.0", "4.0.5", "CLIP STUDIO PAINT", "UDM 4" };
+            string[] forbiddenTokens = { "5.2.1", "5.2.0", "5.1.5", "5.1.0", "5.0.4", "4.0.5", "CLIP STUDIO PAINT", "UDM 4" };
             string enDir = MakeHostDir(work, "t13-en", "UnknownPaint.exe", 0xA1);
             string enExe = Path.Combine(enDir, "UnknownPaint.exe");
             string enCheckMsg;
@@ -702,7 +705,7 @@ public static class Tests {
 
             string enInstallMsg = Engine.InstallFiles(enDir, new Report("install", enExe, Path.Combine(work, "r13-en")), () => { }, "UnknownPaint.exe", true);
             Check(enInstallMsg.Contains("Compatibility: This host application is not supported"), "English install compatibility line: " + enInstallMsg);
-            Check(enInstallMsg.Contains("All 41 core components and runtime profiles have been installed"), "English install count line: " + enInstallMsg);
+            Check(enInstallMsg.Contains("All 42 core components and runtime profiles have been installed"), "English install count line: " + enInstallMsg);
             string enUninstallMsg = Engine.Uninstall(enExe, new Report("uninstall", enExe, Path.Combine(work, "r13-en")));
             Check(enUninstallMsg.Contains("Restored to pre-install state."), "English uninstall message: " + enUninstallMsg);
 

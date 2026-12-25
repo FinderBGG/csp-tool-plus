@@ -5,6 +5,7 @@
 - **CLIP STUDIO PAINT 5.2.1** (Windows x64, standard unpacked)
 - **CLIP STUDIO PAINT 5.2.0** (Windows x64, standard unpacked)
 - **CLIP STUDIO PAINT 5.1.5** (Windows x64, standard unpacked)
+- **CLIP STUDIO PAINT 5.0.4** (Windows x64, standard unpacked)
 - **UDM PAINT PRO 4.0.5** (优动漫 PAINT PRO 4.0.5, Windows x64, standard unpacked)
 
 > Packed builds are not included in the list above. Final compatibility is always determined strictly by exact executable SHA-256 matching via Setup's **Check Compatibility**.
@@ -19,7 +20,7 @@
 
 ### 2. Global Bilingual (English / Simplified Chinese) Plugin & Installer UI
 - **In-Host Language Switcher**: New global **Language / 界面语言** selector (`System (Auto)` / `简体中文` / `English`, saved to `[UI] Language` in `CSPMOD-Idle.ini`) inside **Tool Settings → Global Switches** with instant live preview across Settings (both native host Preferences and Win32 fallback), About, Check for Updates, Brush Quick HUD, Layer Labels, Navigator, Timelapse, V-HSV, and plugin menus.
-- **Multi-DPI Zero-Clipping Layout & Windows-Spec Explorer Icon**: Bilingual UI verified across `96–240 DPI` in C++ unit tests and `100%–250%` DPI in the WinForms installer, paired with a 100% programmatic vector application icon embedded as a 10-size Windows-spec `.ico` (`16/20/24/32/40/48/64/96/128 px` uncompressed 32-bpp DIB + AND mask, plus `256 px` PNG) and cross-linked bilingual documentation (`README.md` / `README.zh-CN.md`).
+- **Multi-DPI Zero-Clipping Layout & Windows-Spec Explorer Icon**: Bilingual UI verified across `96–240 DPI` in C++ unit tests and `100%–250%` DPI in the WinForms installer, paired with a 100% programmatic vector application icon embedded as a 10-size Windows-spec `.ico` (`16/20/24/32/40/48/64/96/128 px` uncompressed 32-bpp DIB + AND mask, plus `256 px` PNG) and cross-linked bilingual documentation (`README.md` / `README.zh-CN.md` and `docs/DEVELOPMENT.md` / `docs/DEVELOPMENT.zh-CN.md`).
 
 ### 3. Transactional Installer Hardening & Safe Recovery
 - **Single-Transaction Atomic Upgrades & Rollback**: Journaled upgrades (`CSPPlus-pending.json`) retire outdated files from earlier releases while preserving original pre-install baselines, user settings (`CSPMOD-Idle.ini`), and logs. Post-commit cleanup errors are explicitly distinguished (`committed_post_error`) rather than misreported as rollbacks.

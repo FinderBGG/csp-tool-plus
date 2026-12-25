@@ -5756,13 +5756,15 @@ static bool Show(){
         gApi.find(window.p.object,&body.p,gDialogResId+5u);
         gApi.find(window.p.object,&diagnostics.p,gDialogResId+7u);
         gApi.find(window.p.object,&extraDiagnostics.p,gDialogResId+9u);
-        if(!header.p.object||!credit.p.object||!body.p.object||!diagnostics.p.object||!extraDiagnostics.p.object){
+        if(!header.p.object||!credit.p.object||!body.p.object||!diagnostics.p.object){
             return false;
         }
         gApi.visible(diagnostics.p.object,0);
         gApi.enabled(diagnostics.p.object,0);
-        gApi.visible(extraDiagnostics.p.object,0);
-        gApi.enabled(extraDiagnostics.p.object,0);
+        if(extraDiagnostics.p.object){
+            gApi.visible(extraDiagnostics.p.object,0);
+            gApi.enabled(extraDiagnostics.p.object,0);
+        }
 
         std::wstring headline=AboutContent::LocalizedName();
         headline+=L"\r\n";headline+=AboutContent::Version;

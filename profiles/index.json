@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
   "pluginAbiVersion": 2,
-  "generatedAt": "2026-12-14T01:10:53Z",
-  "profileCount": 5,
+  "generatedAt": "2026-12-25T07:39:46Z",
+  "profileCount": 6,
   "profiles": [
     {
       "sha256": "7bc7853a7d059cf523db43dafbf533db8b2c8904f79eec1a4096093a3552dab7",
@@ -86,6 +86,27 @@
       "channelBModules": "19/19",
       "dataRefsCount": 46,
       "guardsCount": 503,
+      "crossChannelCollisions": 0
+    },
+    {
+      "sha256": "11a8ceab708dfac1efea4b85d9febc52a7de8a5e8c37de59cc17dc53b93e0b89",
+      "file": "11a8ceab708dfac1efea4b85d9febc52a7de8a5e8c37de59cc17dc53b93e0b89.json",
+      "fileSize": 158083,
+      "fileSha256": "f4db5efd77d4b1e6cca91ce93dbc8dc7f577ed370becf33ca0c50996e6da3fbb",
+      "profileRevision": 3,
+      "minPluginAbi": 2,
+      "maxPluginAbi": 2,
+      "family": "csp_ex",
+      "version": "5.0.4.0",
+      "displayName": "CLIP STUDIO PAINT 5.0.4",
+      "isPacked": false,
+      "generatedAt": "2026-12-25T07:39:46Z",
+      "modulesTotal": 24,
+      "modulesVerified": 24,
+      "channelAModules": "4/4",
+      "channelBModules": "20/20",
+      "dataRefsCount": 46,
+      "guardsCount": 522,
       "crossChannelCollisions": 0
     },
     {

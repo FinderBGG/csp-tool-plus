@@ -35,7 +35,7 @@ unsigned TranslateDialogId(unsigned baseId) noexcept {
 }
 
 int NativeDurationPresetCount() noexcept {
-    return (ChannelAClean::IsUdm() || ChannelAClean::IsCsp501()) ? 3 : 6;
+    return (ChannelAClean::IsUdm() || ChannelAClean::IsCsp50x()) ? 3 : 6;
 }
 
 template <class T>
