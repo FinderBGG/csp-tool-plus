@@ -4,7 +4,7 @@
 
 # CSP Tool PLUS（清漆层）
 
-**简体中文** · [English](README.md)
+**简体中文** · [English](README.en-US.md)
 
 面向 **CLIP STUDIO PAINT** 与 **优动漫 PAINT PRO** 的非官方 Windows 性能与体验增强插件
 
