@@ -36,7 +36,7 @@ python -O build_all.py
 
 ## 安装器命令行
 
-在 PowerShell 中粘贴安装器和绘图软件主程序的完整路径。以下示例只检查兼容性和安装状态，不安装或卸载插件。指定 `--output` 或发生错误时会写出本地诊断记录。
+在 PowerShell 中粘贴安装器和绘图软件主程序的完整路径。以下示例只检查兼容性和安装状态。指定 `--output` 目录或出错时可能保存本地诊断记录。
 
 ```powershell
 $setup = (Read-Host '安装器 .exe 路径').Trim('"')
@@ -46,20 +46,20 @@ $app = (Read-Host '绘图软件主程序 .exe 路径').Trim('"')
 
 检查 `supportState`、`dependenciesOk`、`verification` 和 `pendingActionRequired`。退出码为 0 只代表检查执行成功（包括检测到不支持版本的情况）。反馈版本问题时可提供 `packageVersion` 和 `hostSha256`，先移除输出中的个人路径。
 
-按需在同一会话中选择一条命令。恢复或卸载前请退出绘图软件，并确认 `$app` 指向原安装目标。
+按需在同一会话中选择一条命令。**请勿依次执行整张表。** 恢复或卸载前，先退出绘图软件并确认 `$app` 是原目标。`pendingActionRequired` 也可能表示安装事务中断，须结合 `verification` 和 `trialNotice` 判断。发现 `CSPPlus-pending.json` 时先恢复原安装或卸载操作。
 
 | 命令 | 用途 |
 | --- | --- |
-| `& $setup --check-update --json $app` | 手动联网检查更新，在本地比对兼容性（`$app` 可省略）。 |
+| `& $setup --check-update --json $app` | 手动检查版本。只有 `currentHostKnown` 为真时，`currentHostSupportedInLatest` 才能说明该主程序是否匹配。省略 `$app` 只查版本。 |
 | `& $setup --report $app` | 导出诊断包。分享前仍需手动检查路径和作品名，不要公开 `--full-unredacted` 输出。 |
 | `& $setup --resume-monitor $app` | 重新启动 2 小时的验证监测。 |
 | `& $setup --confirm-keep $app` | 保留当前安装并结束待验证提示。这个操作不能替代实际试画。 |
-| `& $setup --restore-trial $app` | 回滚待验证的升级。初次安装时移除插件并还原原文件。 |
+| `& $setup --restore-trial $app` | 回滚待验证的升级；首次安装待验证时移除插件。若存在未完成事务（`CSPPlus-pending.json`）或安装已验证/确认保留，将拒绝执行（此时请改用常规卸载）。 |
 | `& $setup --uninstall $app` | 常规卸载，恢复首次安装前的文件。 |
 
 安装器按主程序 SHA-256 选择配置。未匹配时默认拒绝安装。`--allow-unsupported-trial` 仅用于明确选择未支持版本试装，不能赋予版本兼容性。受保护目录可能触发 Windows 权限提示。如安装器无法以普通用户身份启动绘图软件，请手动打开。
 
-安装或卸载过程中断时，请保留 `CSPPlus-pending.json`、`CSPPlus-install.json` 和 `CSPPlus-backups`，关闭绘图软件后重新执行原操作。安装器会检查事务与备份。收到备份损坏提示时请保留现场和日志。用户设置位于 `CSPMOD-Idle.ini`（仅在文件不存在时由安装器写入初始默认配置；无配置文件时，代码中的笔刷优化默认关闭）。
+安装或卸载中断时，保留 `CSPPlus-pending.json`、`CSPPlus-install.json` 和 `CSPPlus-backups`，关闭绘图软件后重新执行原操作。若提示备份损坏，请保留现场和日志。安装器仅在缺少 `CSPMOD-Idle.ini` 时写入初始设置。新配置默认开启笔刷优化、笔尖跟随和 CPU 加速，未指定的 GPU 开关继承 CPU 设置，路径补画默认关闭。没有 INI 时，代码默认关闭这些选项。
 
 ## 源码导览
 
@@ -79,9 +79,11 @@ $app = (Read-Host '绘图软件主程序 .exe 路径').Trim('"')
 | `VCVARS64_BAT`、`FXC_EXE`、`CSC_EXE` | 指定对应工具的路径。 |
 | `CSPPLUS_UDM_MSVCP140` | 指向旧版 `msvcp140.dll`，额外核对运行库符号。 |
 | `CSPPLUS_TEST_REAL_HOSTS` | 用分号分隔绘图软件主程序路径，供安装器测试执行兼容性检查。 |
-| `CSPPLUS_MIRROR_BASE_URL` | 生成 `latest.json` 时附加 HTTPS 下载镜像。 |
+| `CSPPLUS_MIRROR_BASE_URL` | 在 `latest.json` 中添加候选 HTTPS 下载地址。安装器仅尝试符合 `IsAllowedAssetUrl` 规则的地址，普通第三方域名会跳过。 |
 | `CSPPLUS_DUAL_FILTER_MENU` | 运行时设为 `1` 可并排显示 `滤镜++` 菜单供开发对照。 |
 
-[Windows 工作流](../.github/workflows/build.yml)在 CI 中跳过硬件 GPU 测试。与 `VERSION` 一致的 `v<主版本>.<次版本>.<修订号>` 标签会触发发布流程，校验摘要和更新清单后上传到 GitHub Releases。更新检查优先读取发布页的 `latest.json`，可选的 GitHub Pages 镜像单独部署。
+[Windows 工作流](../.github/workflows/build.yml)在 CI 中跳过 GPU 硬件测试。与 `VERSION` 匹配的 `v<主版本>.<次版本>.<修订号>` 标签推送会触发发布。根目录 [RELEASE_NOTES.md](../RELEASE_NOTES.md) 的首行 `# 标题` 会作为发布标题，其余内容作为正文，并在发布时自动注入当次构建的安装包字节数与 SHA-256，同时提取中英摘要写入 `latest.json`。工作流先核验摘要及更新清单，再上传并检查安装包地址。GitHub Pages 单独部署，需独立检查结果。
+
+**版本和下载名**　两端更新器按版本号判断更新。更换已发布的安装包时请递增版本并使用新标签。GitHub 下载文件名用点号替换空格，`SHA256SUMS.txt` 中仍是构建时的空格版。校验时对实际下载文件计算摘要，匹配对应条目的值。
 
 提交前请检查本次测试结果，不要提交 `out/` 下的生成文件。发布材料需保留 [LICENSE](../LICENSE)、[NOTICE](../NOTICE) 和[第三方声明](../THIRD_PARTY_NOTICES.md)。另见 [MinHook 本地修改](../third_party/minhook/LOCAL_MODIFICATIONS.md)及[资产来源记录](../PROVENANCE.md)。

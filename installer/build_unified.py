@@ -761,13 +761,14 @@ def main() -> None:
     assert_sanitized_public_manifest(public_manifest_text)
     (deliver / "manifest.json").write_bytes(public_manifest_text.encode("utf-8"))
 
-    # Generate & verify static public update feed (latest.json) from manifest.json + profiles/index.json
+    # Generate & verify static public update feed (latest.json) from manifest.json + profiles/index.json + RELEASE_NOTES.md
     latest_json_path = deliver / "latest.json"
     generate_update_manifest.build_update_manifest(
         release_manifest_path=deliver / "manifest.json",
         profiles_index_path=index_path,
         output_path=latest_json_path,
         mirror_base_url=os.environ.get("CSPPLUS_MIRROR_BASE_URL", "").strip() or None,
+        release_notes_path=REPO / "RELEASE_NOTES.md",
     )
     generate_update_manifest.verify_update_manifest(latest_json_path, deliver / "manifest.json")
 

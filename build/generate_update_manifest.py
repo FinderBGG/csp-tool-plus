@@ -33,6 +33,68 @@ MAX_FEED_BYTES = 32768
 DEFAULT_NOTES_ZH = "包含最新兼容性、稳定性与性能优化。更新前请先保存作品并退出主程序，详见发布页说明。"
 DEFAULT_NOTES_EN = "Includes the latest compatibility, stability, and performance updates. Save your work and close the host application before updating; see the release page for details."
 
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]+\)")
+_MD_EMPH_RE = re.compile(r"(\*\*|__|`|\*)")
+
+
+def _strip_markdown_inline(text: str) -> str:
+    s = _MD_LINK_RE.sub(r"\1", text)
+    s = _MD_EMPH_RE.sub("", s)
+    s = re.sub(r"\s+", " ", s).strip()
+    return s
+
+
+def extract_release_notes_summary(release_notes_path: pathlib.Path | None) -> tuple[str | None, str | None]:
+    """Extract concise plain-text zh-CN / en-US update summaries from RELEASE_NOTES.md.
+
+    Priority:
+      1. Explicit hidden comments: `<!-- update-notes-zh: ... -->` / `<!-- update-notes-en: ... -->`
+      2. First plain paragraph under `## 简体中文` and `## English` headings.
+    """
+    if release_notes_path is None or not release_notes_path.is_file():
+        return None, None
+    text = release_notes_path.read_text(encoding="utf-8")
+
+    zh_m = re.search(r"<!--\s*update-notes-zh:\s*(.+?)\s*-->", text)
+    en_m = re.search(r"<!--\s*update-notes-en:\s*(.+?)\s*-->", text)
+    zh_note = _strip_markdown_inline(zh_m.group(1)) if zh_m else None
+    en_note = _strip_markdown_inline(en_m.group(1)) if en_m else None
+
+    if zh_note and en_note:
+        return zh_note, en_note
+
+    section: str | None = None
+    para_lines: dict[str, list[str]] = {"zh": [], "en": []}
+    done: set[str] = set()
+    for raw in text.splitlines():
+        line = raw.strip()
+        if line.startswith("## "):
+            heading = line[3:].strip()
+            if heading == "简体中文":
+                section = "zh"
+            elif heading.lower() == "english":
+                section = "en"
+            else:
+                section = None
+            continue
+        if section is None or section in done:
+            continue
+        if not line:
+            if para_lines[section]:
+                done.add(section)
+            continue
+        if line.startswith(("<!--", "-", "*", "#", "<", "|", ">")):
+            if para_lines[section]:
+                done.add(section)
+            continue
+        para_lines[section].append(line)
+
+    if not zh_note and para_lines["zh"]:
+        zh_note = _strip_markdown_inline(" ".join(para_lines["zh"]))
+    if not en_note and para_lines["en"]:
+        en_note = _strip_markdown_inline(" ".join(para_lines["en"]))
+    return zh_note or None, en_note or None
+
 
 def require(cond: bool, msg: str) -> None:
     if not cond:
@@ -121,6 +183,7 @@ def build_update_manifest(
     notes_en: str | None = None,
     mirror_base_url: str | None = None,
     published_at: str | None = None,
+    release_notes_path: pathlib.Path | None = None,
 ) -> dict:
     require(release_manifest_path.is_file(), f"Missing release manifest: {release_manifest_path}")
     require(profiles_index_path.is_file(), f"Missing profiles index: {profiles_index_path}")
@@ -166,6 +229,10 @@ def build_update_manifest(
             dt = datetime.datetime.now(datetime.timezone.utc)
         pub_utc = dt.strftime("%Y-%m-%dT%H:%M:%SZ")
 
+    extracted_zh, extracted_en = extract_release_notes_summary(release_notes_path)
+    final_notes_zh = (notes_zh or "").strip() or extracted_zh or DEFAULT_NOTES_ZH
+    final_notes_en = (notes_en or "").strip() or extracted_en or DEFAULT_NOTES_EN
+
     doc = {
         "schemaVersion": 1,
         "channel": "stable",
@@ -179,8 +246,8 @@ def build_update_manifest(
             "urls": urls,
         },
         "notes": {
-            "zh-CN": (notes_zh or "").strip() or DEFAULT_NOTES_ZH,
-            "en-US": (notes_en or "").strip() or DEFAULT_NOTES_EN,
+            "zh-CN": final_notes_zh,
+            "en-US": final_notes_en,
         },
         "supportedHostSha256": host_hashes,
     }
@@ -255,12 +322,31 @@ def run_self_test() -> None:
             rejected = True
         require(rejected, "Untrusted releasePageUrl must be rejected")
 
+        sample_notes = tdp / "RELEASE_NOTES.md"
+        sample_notes.write_text(
+            "# CSP Tool PLUS 1.1.0 — Test\n\n"
+            "## 简体中文\n\n"
+            "本次更新加入 **CSP 5.0.4** 兼容配置与更安全的回滚保护。\n\n"
+            "## English\n\n"
+            "Adds **CSP 5.0.4** support and safer rollback checks.\n",
+            encoding="utf-8",
+        )
+        doc_from_notes = build_update_manifest(
+            rel_mf,
+            REPO_ROOT / "profiles" / "index.json",
+            out_feed,
+            release_notes_path=sample_notes,
+        )
+        require("CSP 5.0.4" in doc_from_notes["notes"]["zh-CN"] and "**" not in doc_from_notes["notes"]["zh-CN"], "Expected stripped zh-CN release summary")
+        require("CSP 5.0.4" in doc_from_notes["notes"]["en-US"] and "**" not in doc_from_notes["notes"]["en-US"], "Expected stripped en-US release summary")
+
 
 def main() -> None:
     ap = argparse.ArgumentParser(description="Generate or verify CSP Tool PLUS latest.json update feed.")
     ap.add_argument("--manifest", type=pathlib.Path, default=cfg.OUT_ROOT / "release" / "manifest.json")
     ap.add_argument("--profiles-index", type=pathlib.Path, default=REPO_ROOT / "profiles" / "index.json")
     ap.add_argument("--output", type=pathlib.Path, default=cfg.OUT_ROOT / "release" / "latest.json")
+    ap.add_argument("--release-notes", type=pathlib.Path, default=REPO_ROOT / "RELEASE_NOTES.md")
     ap.add_argument("--notes-zh", default=None)
     ap.add_argument("--notes-en", default=None)
     ap.add_argument("--mirror-base-url", default=os.environ.get("CSPPLUS_MIRROR_BASE_URL", ""))
@@ -285,6 +371,7 @@ def main() -> None:
         notes_zh=args.notes_zh,
         notes_en=args.notes_en,
         mirror_base_url=args.mirror_base_url or None,
+        release_notes_path=args.release_notes,
     )
     print(
         f"[UPDATE FEED GENERATED] {args.output} | version={doc['version']} | "

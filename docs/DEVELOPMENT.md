@@ -36,7 +36,7 @@ The [build script](../build_all.py) checks compatibility profiles, builds the lo
 
 ## Installer command line
 
-Paste the full paths to the installer and drawing app when prompted in PowerShell. This check reports compatibility and installation status. It may write local diagnostics when `--output` is set or on error. It leaves the plug-in installation unchanged.
+Paste the full installer and app executable paths in PowerShell. This example checks compatibility and installation status. Setup may save local diagnostics when you provide an `--output` directory or an error occurs.
 
 ```powershell
 $setup = (Read-Host 'Path to the installer .exe').Trim('"')
@@ -46,20 +46,20 @@ $app = (Read-Host 'Path to the drawing app .exe').Trim('"')
 
 Check `supportState`, `dependenciesOk`, `verification`, and `pendingActionRequired`. Exit code 0 means the check ran successfully (including when a build is unsupported). For compatibility reports, include `packageVersion` and `hostSha256` after removing personal paths from the output.
 
-Choose the command that matches your situation. Before restoring or uninstalling, close the drawing app and confirm that `$app` points to the original installation target.
+Choose the one command you need in the same session. **Do not run the table as a sequence.** Before restoring or uninstalling, close the app and check the target path. An interrupted transaction can also set `pendingActionRequired`. Check `verification` and `trialNotice`. If `CSPPlus-pending.json` exists, recover the original install or uninstall first.
 
 | Command | Purpose |
 | --- | --- |
-| `& $setup --check-update --json $app` | Check for updates online and compare compatibility locally (`$app` is optional). |
+| `& $setup --check-update --json $app` | Check for updates. Read `currentHostSupportedInLatest` only when `currentHostKnown` is true. Omit `$app` to check the version alone. |
 | `& $setup --report $app` | Export diagnostics. Inspect paths and project names before sharing. Keep `--full-unredacted` output private. |
 | `& $setup --resume-monitor $app` | Restart the two-hour verification window. |
 | `& $setup --confirm-keep $app` | Keep the installation and dismiss the pending prompt. You still need to test the plug-in in the app. |
-| `& $setup --restore-trial $app` | Roll back a pending upgrade to the previous version. For a first install, remove the plug-in and restore the original files. |
+| `& $setup --restore-trial $app` | Roll back a pending upgrade, or remove the plug-in for a pending first install. Refuses when an interrupted transaction (`CSPPlus-pending.json`) exists or when the installation is already verified or confirmed (use `--uninstall` instead). |
 | `& $setup --uninstall $app` | Uninstall and restore the files that were present before the first installation. |
 
 Setup selects a profile by the executable’s SHA-256 hash and blocks unknown builds by default. The `--allow-unsupported-trial` option explicitly opts into a trial installation on an unsupported build. The app remains unsupported. Protected folders may require Windows elevation. If Setup cannot launch the app as a standard user, open it manually.
 
-After an interrupted install or uninstall, keep `CSPPlus-pending.json`, `CSPPlus-install.json`, and `CSPPlus-backups` in place. Close the app and repeat the original action so Setup can check the transaction and backups. If it reports a damaged backup, keep the files and logs for diagnosis. Personal settings live in `CSPMOD-Idle.ini` (Setup writes default settings only when no `CSPMOD-Idle.ini` exists; without an INI file, Brush Optimization defaults off in code).
+After an interrupted installation or removal, keep `CSPPlus-pending.json`, `CSPPlus-install.json` and `CSPPlus-backups`. Close the app and repeat the original action. Keep files and logs if Setup reports a damaged backup. Setup creates `CSPMOD-Idle.ini` only when absent. It enables brush optimization, tracking and CPU acceleration. An unspecified GPU switch inherits the CPU setting. Catch-up is off. Without an INI, those options default to off in code.
 
 ## Source map
 
@@ -79,9 +79,11 @@ After an interrupted install or uninstall, keep `CSPPlus-pending.json`, `CSPPlus
 | `VCVARS64_BAT`, `FXC_EXE`, `CSC_EXE` | Override the path to the corresponding tool. |
 | `CSPPLUS_UDM_MSVCP140` | Point to a legacy `msvcp140.dll` for additional runtime symbol checks. |
 | `CSPPLUS_TEST_REAL_HOSTS` | Supply a semicolon-separated list of app executables for installer compatibility checks. |
-| `CSPPLUS_MIRROR_BASE_URL` | Add an HTTPS download mirror when generating `latest.json`. |
+| `CSPPLUS_MIRROR_BASE_URL` | Add a candidate HTTPS asset URL to `latest.json`. Setup skips domains that do not pass `IsAllowedAssetUrl`, including arbitrary third-party mirrors. |
 | `CSPPLUS_DUAL_FILTER_MENU` | Set to `1` at runtime to show a side-by-side `Filter++` menu for developer comparison. |
 
-The [Windows workflow](../.github/workflows/build.yml) skips hardware GPU tests in CI. A `v<major>.<minor>.<patch>` tag matching `VERSION` triggers the release workflow. It checks the hashes and update manifest before uploading to GitHub Releases. Update checks look for `latest.json` on the release page first. The optional GitHub Pages mirror deploys separately.
+The [Windows workflow](../.github/workflows/build.yml) skips hardware GPU tests in CI. Pushing a `v<major>.<minor>.<patch>` tag matching `VERSION` triggers publishing. An initial `# heading` on the first line of [RELEASE_NOTES.md](../RELEASE_NOTES.md) becomes the title, while the remaining text becomes the body with live build size and SHA-256 injected at publish time (and plain-text bilingual highlights synced into `latest.json`). The workflow checks the hashes and feed before upload, then checks the installer URL. Verify the optional GitHub Pages deployment separately.
+
+**Versions and filenames**　Both update checkers compare version numbers. Use a higher version and a new tag for a changed installer. GitHub converts spaces in this download name to dots. `SHA256SUMS.txt` retains the build filename with spaces. Hash the downloaded file and compare the value with the matching entry.
 
 Review the current test results before submitting changes and keep generated files under `out/` out of version control. Include [LICENSE](../LICENSE), [NOTICE](../NOTICE), and [third-party notices](../THIRD_PARTY_NOTICES.md) with releases. See also the [local MinHook changes](../third_party/minhook/LOCAL_MODIFICATIONS.md) and [asset provenance](../PROVENANCE.md).

@@ -1207,16 +1207,52 @@ public static class Tests {
                 Check(kept.ExitCode == 0 && !Engine.ReadReceipt(dir).TrialPending && Engine.ReadReceipt(dir).TrialState == "confirmed_by_user",
                     "I05: confirm-keep clears pending state");
 
-                // Case F: Restore trial from expired upgrade returns previous version cleanly.
+                // Case E2: restore-trial MUST refuse an already confirmed-kept installation and leave files intact.
+                var restoreConfirmed = Runner.RunDetailed("restore-trial", exe, Path.Combine(work, "r21"), false, true, id);
+                Check(restoreConfirmed.ExitCode != 0 && File.Exists(Engine.Safe(dir, Engine.ReceiptName)) &&
+                      File.Exists(Engine.Safe(dir, "CSPPlusCore.dll")),
+                    "I05: restore-trial refuses confirmed_by_user installation");
+
+                // Case E3: restore-trial MUST also refuse a verified installation and leave files intact.
+                var recVer = Engine.ReadReceipt(dir);
+                recVer.TrialPending = false;
+                recVer.TrialState = "verified";
+                File.WriteAllText(Engine.Safe(dir, Engine.ReceiptName), Engine.Json.Serialize(recVer));
+                var restoreVerified = Runner.RunDetailed("restore-trial", exe, Path.Combine(work, "r21"), false, true, id);
+                Check(restoreVerified.ExitCode != 0 && File.Exists(Engine.Safe(dir, Engine.ReceiptName)) &&
+                      File.Exists(Engine.Safe(dir, "CSPPlusCore.dll")),
+                    "I05: restore-trial refuses verified installation");
+
+                // Case F: Restore trial from pending upgrade returns previous version cleanly.
                 string dirUp = MakeHostDir(work, "t21-up", "Sample.exe", 0xD5);
                 string exeUp = Path.Combine(dirUp, "Sample.exe");
                 Engine.InstallFiles(dirUp, new Report("install", exeUp, Path.Combine(work, "r21")), () => { }, "Sample.exe", true);
                 string v1Id = Engine.ReadReceipt(dirUp).InstallationId;
                 Engine.InstallFiles(dirUp, new Report("install", exeUp, Path.Combine(work, "r21")), () => { }, "Sample.exe", true);
                 string v2Id = Engine.ReadReceipt(dirUp).InstallationId;
+
+                // Case F0: restore-trial MUST refuse when an interrupted CSPPlus-pending.json transaction exists.
+                string pendingMarker = Engine.Safe(dirUp, Engine.PendingName);
+                File.WriteAllText(pendingMarker, "{\"operation\":\"install\"}");
+                var restoreWithPendingTx = Runner.RunDetailed("restore-trial", exeUp, Path.Combine(work, "r21"), false, true, v2Id);
+                Check(restoreWithPendingTx.ExitCode != 0 && File.Exists(pendingMarker) &&
+                      Engine.ReadReceipt(dirUp).InstallationId == v2Id,
+                    "I05: restore-trial refuses interrupted transaction (CSPPlus-pending.json)");
+                File.Delete(pendingMarker);
+
                 var restored = Runner.RunDetailed("restore-trial", exeUp, Path.Combine(work, "r21"), false, true, v2Id);
                 Check(restored.ExitCode == 0 && Engine.ReadReceipt(dirUp).InstallationId == v1Id,
                     "I05: restore-trial rolls upgrade back to previous generation");
+
+                // Case G: Restore trial on a pending first install cleanly removes the plug-in.
+                string dirFirst = MakeHostDir(work, "t21-first", "Sample.exe", 0xD8);
+                string exeFirst = Path.Combine(dirFirst, "Sample.exe");
+                Engine.InstallFiles(dirFirst, new Report("install", exeFirst, Path.Combine(work, "r21")), () => { }, "Sample.exe", true);
+                string firstId = Engine.ReadReceipt(dirFirst).InstallationId;
+                var restoredFirst = Runner.RunDetailed("restore-trial", exeFirst, Path.Combine(work, "r21"), false, true, firstId);
+                Check(restoredFirst.ExitCode == 0 && !File.Exists(Engine.Safe(dirFirst, Engine.ReceiptName)) &&
+                      !File.Exists(Engine.Safe(dirFirst, "CSPPlusCore.dll")),
+                    "I05: restore-trial on pending first install cleanly removes plug-in");
             } finally {
                 Engine.TestMonitorStarter = null;
                 TrialMonitor.TestMonitorAliveOverride = null;

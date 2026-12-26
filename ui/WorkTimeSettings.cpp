@@ -582,7 +582,7 @@ static constexpr SidebarTabEntry kVisibleSidebarTabs[]={
     {SettingsPage::Tools,        L"全局开关",          L"Global Switches"},
     {SettingsPage::LayerLabel,   L"图层描述排列",      L"Layer Labels"},
     {SettingsPage::WorkTime,     L"工作时间格式",      L"Work Time"},
-    {SettingsPage::BrushOptimize,L"笔刷优化（实验性）",L"Brush Opt (Beta)"},
+    {SettingsPage::BrushOptimize,L"笔刷优化",L"Brush Optimization"},
     {SettingsPage::BrushSizeHud, L"画笔浮窗",          L"Brush Quick HUD"},
 };
 static constexpr int kVisibleSidebarTabCount=static_cast<int>(_countof(kVisibleSidebarTabs));
@@ -1611,7 +1611,7 @@ static const wchar_t* TightControlLabelText(const DialogState* s,int id){
     case ID_LL_HIDE_NORMAL_BLEND:return UiPick(L"混合模式为“正常”时省略",L"Omit Normal blend");
     case ENABLE_ID:return UiPick(L"开启自定义格式",L"Enable custom format");
     case ID_HIST_SKIP_ROTATE_FLIP:return UiPick(L"不记录“旋转/翻转画布”",L"Skip \"Rotate/Flip Canvas\" in History");
-    case ID_BRUSH_MASTER:return UiPick(L"开启笔刷优化（实验性）",L"Enable Brush Optimization (Beta)");
+    case ID_BRUSH_MASTER:return UiPick(L"开启笔刷优化",L"Enable Brush Optimization");
     case ID_BRUSH_CATCHUP:return UiPick(L"路径补画（鼠标/数位笔）",L"Path Catch-up (Mouse / Pen)");
     case ID_BRUSH_TIP_CURSOR:return UiPick(L"笔尖跟随（保留原生轮廓）",L"Brush Tip Cursor Follow (Native Outline)");
     case ID_BRUSH_OWNED_CPU:return UiPick(L"CPU 并行加速",L"CPU Parallel Pool");
@@ -2084,12 +2084,12 @@ static const wchar_t* ToolsOptionDescription(int id){
     switch(id){
     case FEATURE_FIRST:
         return UiPick(
-            L"色调调整流畅化：统一加速全部色调校正项（亮度/对比度、色相/饱和度/明度、色调分离、色阶修正、色调曲线、色彩平衡、二值化、渐变映射、颜色参考）的直接调整与新建/编辑调整图层实时预览响应，同时支持 Lab 调整图层。",
-            L"Smooth Tonal Adjust: Accelerates live previews for all tonal corrections (Brightness/Contrast, HSL, Posterization, Level, Tone Curve, Color Balance, Binarization, Gradient Map, Color Match) and adjustment layers, plus OKLab layers.");
+            L"色调调整流畅化：统一加速全部色调校正项（亮度/对比度、色相/饱和度/明度、色调分离、色阶修正、色调曲线、色彩平衡、二值化、渐变映射、颜色参考）的直接调整与调整图层实时预览响应。",
+            L"Smooth Tonal Adjust: Accelerates live previews for tonal corrections (Brightness/Contrast, HSL, Posterization, Level, Tone Curve, Color Balance, Binarization, Gradient Map, Color Match) and adjustment layers.");
     case FEATURE_FIRST+6:
         return UiPick(
-            L"流畅变形：优化自由变换与网格变形拖动时的预览刷新；在支持的显示条件下提供更顺滑的拖动视觉效果，确认后恢复原生渲染。",
-            L"Smooth Transform: Uses GPU-accelerated preview refresh while dragging Free Transform or Mesh Transform, restoring native rendering upon commit or cancel.");
+            L"流畅变形：优化缩放/旋转与自由变换拖动时的预览刷新（GPU 透视预览仅限 CLIP STUDIO PAINT）；在支持的显示条件下提供更顺滑的拖动视觉效果，确认或取消后恢复原生渲染。",
+            L"Smooth Transform: Accelerates live preview refresh while dragging Scale/Rotate and Free Transform (GPU perspective preview is CLIP STUDIO PAINT only), restoring native rendering upon commit or cancel.");
     case FEATURE_FIRST+10:
         return UiPick(
             L"隐藏面板滚动条：隐藏指定面板的冗余滚动条以节省画面空间，鼠标滚轮仍可正常滚动；可在面板右键菜单中按需切换各面板。",
@@ -2108,8 +2108,8 @@ static const wchar_t* ToolsOptionDescription(int id){
             L"V-HSV Color Space (0.1.25): Provides perceptually uniform V-HSV picking on the native square wheel and HSV sliders. Toggle V/H on the wheel anytime.");
     case FEATURE_FIRST+11:
         return UiPick(
-            L"混色操作统一：统一「混色」面板与主画布的快捷键及工具操作习惯，支持在混色区直接撤销、吸色与快捷切换工具。",
-            L"Unified Mix Palette: Aligns Color Mixing palette shortcuts and tool gestures with the main canvas, enabling direct undo, eyedropper, and tool switching.");
+            L"混色操作统一：指针悬停在「混色」面板时，可直接使用撤销、重做、清除、填充与缩放视图等常用快捷键。",
+            L"Unified Mix Palette: Hover over the Color Mixing palette to use undo, redo, clear, fill, and view zoom shortcuts directly.");
     case FEATURE_FIRST+12:
         return UiPick(
             L"混合模式悬停预览：在图层混合模式下拉菜单中鼠标悬停各选项时，画布实时预览对应混合模式效果，不污染撤销历史。",
@@ -2148,7 +2148,7 @@ static const wchar_t* ToolsOptionDescription(int id){
     case STATIC_FILTER5_ID:
     case STATIC_FILTER6_ID:
         return UiPick(
-            L"流畅滤镜：组件加载状态只读显示；安装流畅滤镜组件后，将按原生「滤镜」子菜单结构归类到「滤镜++」并支持 GPU 加速实时预览。",
+            L"流畅滤镜：组件加载状态只读显示；安装流畅滤镜组件后，默认整合到原生「滤镜」菜单并支持 GPU 加速实时预览。",
             L"Smooth Filters: Read-only load status. When installed, GPU-accelerated smooth filters integrate into the Filter menu with real-time drag preview.");
     default:
         return UiPick(
@@ -5502,13 +5502,13 @@ inline constexpr wchar_t Text[]=
     L"清漆层不提供任何保证。使用者必须在用于实际项目之前，自行验证相关功能的稳定性并备份工程。\r\n"
     L"任何因使用清漆层造成的后果，包括程序崩溃导致的进度丢失或其他潜在风险，均由使用者承担。\r\n"
     L"\r\n功能介绍\r\n"
-    L"1. 流畅调色与 OKLab 调整图层：优化色相／饱和度／明度、色彩平衡、色调曲线等调色和调整图层预览，并支持创建 OKLab 曲线与 OKLab 色相/饱和度/明度调整图层。\r\n"
-    L"2. 流畅滤镜与流畅变形：31 项 GPU 加速流畅滤镜与流畅变形实时拖动预览（大半径或高分辨率交互预览时可按帧预算自适应采样，确认后恢复完整质量或原生渲染；实际帧率与视觉偏差因硬件、画布尺寸与参数而异）。\r\n"
-    L"3. 应用后期组：将后期效果应用于同一父组内、后期组下方的可处理图层；一次操作合并为一条历史记录。逐层处理与整体合成的结果可能存在差异。\r\n"
+    L"1. 流畅调色：优化色相／饱和度／明度、色彩平衡、色调曲线、色阶修正等调色和调整图层实时预览响应（保留对既有 OKLab 调整图层的读取兼容）。\r\n"
+    L"2. 流畅滤镜与流畅变形：31 项 GPU 加速流畅滤镜（默认整合到原生「滤镜」菜单）与缩放/旋转、自由变换实时拖动预览（GPU 透视预览仅限 CLIP STUDIO PAINT；大半径或高分辨率预览时可按帧预算自适应采样，确认或取消后恢复完整画质或原生渲染）。\r\n"
+    L"3. 应用后期组：将未锁定的非空后期组效果应用于同一父组内、后期组下方的可处理图层（含未锁定子文件夹），完成后隐藏并锁定原组，合并为单条历史记录。逐层处理与整体合成的结果可能存在差异。\r\n"
     L"4. 智能翻转与视图缓存：翻转视图或整张画布时保持画面原位不跳回居中，可在「清漆层」菜单切换“以画布中心翻转”、“以笔尖位置翻转”或“以窗口中心翻转”；内置视图翻转缓存与可调长按间隔（默认 0.3 s，上限 1 s，0 为不限频）。\r\n"
     L"5. V-HSV 色彩空间（模块 0.1.25）：在原生方形色环与 HSV 滑块上提供感官更均匀的 V-HSV 选色模式，可通过色环上的 V/H 按钮随时切回原生 HSV，支持三位小数输入并保留 PaintPalette 兼容通信。\r\n"
-    L"6. 界面与效率增强：支持自定义图层描述排列、自定义工作时间格式（手机助手连接时以电脑输入判断空闲）、隐藏指定面板滚动条、统一混色面板操作、缩时摄影自定义导出，以及导航器增强（实时显示默认 15 FPS 与互斥黑白/颜色配置预览）。\r\n"
-    L"7. 笔刷优化（实验性）：在工具设置中独立分页管理，默认关闭，可按需开启路径补画、笔尖跟随、CPU 并行加速 / GPU 显存加速、高品质绘制加速、行尾批次优化与悬停/预览优化。\r\n"
+    L"6. 界面与效率增强：支持自定义图层描述排列、自定义工作时间格式（手机助手连接时以电脑输入判断空闲）、隐藏指定面板滚动条、混色面板快捷操作、缩时摄影自定义导出，以及导航器增强（实时显示默认 15 FPS 与互斥黑白/颜色配置预览）。\r\n"
+    L"7. 笔刷优化：在工具设置中独立分页管理，支持笔尖跟随、CPU 并行加速 / GPU 显存加速、可选路径补画、高品质绘制加速、行尾批次优化与悬停/预览优化；安装器新建配置时默认开启跟随与加速（路径补画关闭），已有配置会保留。\r\n"
     L"8. 设置与快捷键：在「清漆层 → 工具设置」中按需配置各分页并查看悬浮说明，可在宿主快捷键设置中为清漆层命令分配快捷键。\r\n"
     L"\r\n各功能是否可用，以当前宿主环境和已加载组件为准。\r\n";
 inline constexpr wchar_t TextEn[]=
@@ -5518,13 +5518,13 @@ inline constexpr wchar_t TextEn[]=
     L"This software is provided without warranty. Always test stability and back up projects before production use.\r\n"
     L"You assume all responsibility for any outcomes arising from using this plugin.\r\n"
     L"\r\nKey Features\r\n"
-    L"1. Smooth Tonal Adjust & OKLab Layers: Responsive previews for Hue/Saturation/Luminosity, Color Balance, Tone Curve, and custom OKLab Curve / OKLab HSL adjustment layers.\r\n"
-    L"2. Smooth Filters & Smooth Transform: 31 GPU-accelerated smooth filters and live GPU transform previews with frame-budget adaptive sampling and full-quality commit.\r\n"
-    L"3. Apply Effects Group: Applies effects folders to eligible layers below them in the same parent group as a single undo step.\r\n"
+    L"1. Smooth Tonal Adjust: Responsive previews for Hue/Saturation/Luminosity, Color Balance, Tone Curve, Levels, and adjustment layers (retains read compatibility for existing OKLab layers).\r\n"
+    L"2. Smooth Filters & Smooth Transform: 31 GPU-accelerated smooth filters (integrated into the native Filter menu by default) and live GPU previews for Scale/Rotate and Free Transform (GPU perspective preview is CLIP STUDIO PAINT only), restoring full quality on confirm or cancel.\r\n"
+    L"3. Apply Effects Group: Applies an unlocked, nonempty effects folder to eligible layers below it in the same parent group (including unlocked subfolders), hides and locks the source folder, and records a single undo step.\r\n"
     L"4. Smart Flip & View Cache: Flips the view or canvas in place around Canvas Center, Brush Tip, or Window Center, with configurable hold interval (default 0.3 s, max 1 s, 0 = unlimited).\r\n"
     L"5. V-HSV Color Space (0.1.25): Perceptually uniform V-HSV picking on the native square wheel and HSV sliders with V/H toggle and 3-decimal input.\r\n"
-    L"6. UI & Workflow: Custom layer labels, custom work-time format with PC idle gating, hideable palette scrollbars, unified color-mixing palette, custom timelapse export, and Navigator Plus (15 FPS live refresh + Grayscale/ICC preview).\r\n"
-    L"7. Brush Optimization (Beta): Independent settings tab (default off) for path catch-up, brush tip cursor follow, CPU parallel / GPU VRAM pipelines, high-quality draw opt, and hover/preview pacing.\r\n"
+    L"6. UI & Workflow: Custom layer labels, custom work-time format with PC idle gating, hideable palette scrollbars, Color Mixing palette shortcuts, custom timelapse export, and Navigator Plus (15 FPS live refresh + Grayscale/ICC preview).\r\n"
+    L"7. Brush Optimization: Independent settings tab for brush tip cursor follow, CPU parallel / GPU VRAM pipelines, optional stroke catch-up, high-quality draw opt, and hover/preview pacing; fresh Setup installs pre-enable tracking and acceleration (catch-up off) while preserving existing settings.\r\n"
     L"8. Settings & Shortcuts: Configure all modules under CSP Tool PLUS → Tool Settings and assign host shortcuts for plugin commands.\r\n"
     L"\r\nModule availability depends on the current host environment and loaded components.\r\n";
 inline const wchar_t* LocalizedName() noexcept { return UiPick(Name,NameEn); }

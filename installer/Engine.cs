@@ -1754,11 +1754,19 @@ public static class Engine {
         exe = NormalizeExecutable(exe);
         string root = Root(exe);
         using (LockTarget(root)) {
+            if (File.Exists(Safe(root, PendingName)))
+                throw new IOException(SetupLang.T(
+                    "检测到未完成的安装或卸载事务（CSPPlus-pending.json）。请先关闭主程序并重新执行上次安装或卸载以完成恢复。",
+                    "An interrupted install or uninstall transaction (CSPPlus-pending.json) is present. Close the host app and repeat the original install or uninstall first."));
             var r = ReadReceipt(root);
             MatchReceiptTarget(exe, r);
             string actualId = InstallationIdentity(r);
             if (!String.IsNullOrEmpty(expectedInstallationId) && !String.Equals(actualId, expectedInstallationId, StringComparison.OrdinalIgnoreCase))
                 throw new IOException(SetupLang.T("安装代次不匹配，停止还原旧代次。", "Installation generation mismatch; refused to restore a different generation."));
+            if (!r.TrialPending)
+                throw new IOException(SetupLang.T(
+                    "当前安装已完成验证或已确认保留，不能执行试装回滚。如需移除插件，请使用常规卸载（--uninstall）。",
+                    "This installation is already verified or confirmed kept and cannot be rolled back with --restore-trial. Use regular uninstall (--uninstall) to remove the plug-in."));
             Closed(exe);
             return RollbackTrialOrUninstall(root, report, () => Closed(exe), actualId);
         }

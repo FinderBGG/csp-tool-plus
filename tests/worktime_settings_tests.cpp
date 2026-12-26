@@ -454,7 +454,7 @@ static void CheckFunctionControls(const char* hostHash){
         CSPPLUS_REQUIRE(m.pageBodyX==m.sidebarX+m.sidebarW+8&&m.pageBodyW==464&&m.pageOffsetX==m.pageBodyX-10);
         CSPPLUS_REQUIRE(m.actionX>m.pageBodyX+m.pageBodyW&&m.actionX+m.actionW<m.windowW);
         CSPPLUS_REQUIRE(m.closeX+28==m.windowW&&m.pageBodyY+m.pageBodyH+34<=m.windowH);
-        CSPPLUS_REQUIRE(std::wstring(kSidebarLabels[0])==L"全局开关"&&std::wstring(kSidebarLabels[1])==L"图层描述排列"&&std::wstring(kSidebarLabels[2])==L"工作时间格式"&&std::wstring(kSidebarLabels[3])==L"笔刷优化（实验性）"&&std::wstring(kSidebarLabels[4])==L"画笔浮窗");
+        CSPPLUS_REQUIRE(std::wstring(kSidebarLabels[0])==L"全局开关"&&std::wstring(kSidebarLabels[1])==L"图层描述排列"&&std::wstring(kSidebarLabels[2])==L"工作时间格式"&&std::wstring(kSidebarLabels[3])==L"笔刷优化"&&std::wstring(kSidebarLabels[4])==L"画笔浮窗");
         CSPPLUS_REQUIRE(SidebarIndexForPage(SettingsPage::History)==-1);
         CSPPLUS_REQUIRE(SidebarIndexForPage(SettingsPage::BrushOptimize)==3&&PageForSidebarIndex(3)==SettingsPage::BrushOptimize);
         CSPPLUS_REQUIRE(SidebarIndexForPage(SettingsPage::BrushSizeHud)==4&&PageForSidebarIndex(4)==SettingsPage::BrushSizeHud);
@@ -466,7 +466,7 @@ static void CheckFunctionControls(const char* hostHash){
                 SIZE text{};{ const bool _csp_ok = static_cast<bool>(GetTextExtentPoint32W(sdc,kSidebarLabels[i],lstrlenW(kSidebarLabels[i]),&text)); CSPPLUS_REQUIRE_MSG(_csp_ok, "GetTextExtentPoint32W(sdc,kSidebarLabels[i],lstrlenW(kSidebarLabels[i]),&text)"); }
                 CSPPLUS_REQUIRE(text.cx+MulDiv(20,dpi,96)<=MulDiv(m.sidebarW,dpi,96)&&text.cy<=MulDiv(28,dpi,96));
             }
-            for(const wchar_t* lbl:{L"不记录“旋转/翻转画布”",L"开启笔刷优化（实验性）",L"路径补画（鼠标/数位笔）",L"笔尖着色（修饰键预览）",L"湿混色风格增强（自然媒介）",L"1 帧预测笔帽与起笔防尖刺",L"笔尖跟随（保留原生轮廓）",L"GPU 显存加速",L"CPU 并行加速",L"大素材滤波采样（近似）"}){
+            for(const wchar_t* lbl:{L"不记录“旋转/翻转画布”",L"开启笔刷优化",L"路径补画（鼠标/数位笔）",L"笔尖着色（修饰键预览）",L"湿混色风格增强（自然媒介）",L"1 帧预测笔帽与起笔防尖刺",L"笔尖跟随（保留原生轮廓）",L"GPU 显存加速",L"CPU 并行加速",L"大素材滤波采样（近似）"}){
                 SIZE chk{};{ const bool _csp_ok = static_cast<bool>(GetTextExtentPoint32W(sdc,lbl,lstrlenW(lbl),&chk)); CSPPLUS_REQUIRE_MSG(_csp_ok, "GetTextExtentPoint32W(sdc,lbl,lstrlenW(lbl),&chk)"); }
                 CSPPLUS_REQUIRE(chk.cx+MulDiv(20,dpi,96)<=MulDiv(236,dpi,96)&&chk.cy<=MulDiv(24,dpi,96));
             }
@@ -707,7 +707,15 @@ static void CheckFunctionControls(const char* hostHash){
             CSPPLUS_REQUIRE(dlgBody.find(L"精准一致")==std::wstring::npos);
             CSPPLUS_REQUIRE(aboutBody.find(L"默认 0.3 s")!=std::wstring::npos&&aboutBody.find(L"上限 1 s")!=std::wstring::npos);
             CSPPLUS_REQUIRE(aboutBody.find(L"图层描述排列")!=std::wstring::npos&&aboutBody.find(L"工作时间格式")!=std::wstring::npos);
-            CSPPLUS_REQUIRE(aboutBody.find(L"笔刷优化（实验性")!=std::wstring::npos);
+            CSPPLUS_REQUIRE(aboutBody.find(L"笔刷优化")!=std::wstring::npos);
+            // Regression guard: keep About & Settings tooltips aligned with published behavior.
+            CSPPLUS_REQUIRE(aboutBody.find(L"支持创建 OKLab")==std::wstring::npos);
+            CSPPLUS_REQUIRE(aboutBody.find(L"默认关闭")==std::wstring::npos);
+            CSPPLUS_REQUIRE(dlgBody.find(L"实验功能默认关闭")==std::wstring::npos);
+            CSPPLUS_REQUIRE(dlgBody.find(L"滤镜++")==std::wstring::npos);
+            CSPPLUS_REQUIRE(std::wstring(ToolsOptionDescription(FEATURE_FIRST+6)).find(L"网格变形")==std::wstring::npos);
+            CSPPLUS_REQUIRE(std::wstring(ToolsOptionDescription(FEATURE_FIRST+11)).find(L"吸色")==std::wstring::npos);
+            CSPPLUS_REQUIRE(std::wstring(ToolsOptionDescription(STATIC_FILTER6_ID)).find(L"滤镜++")==std::wstring::npos);
             // Verify English About content switches cleanly and contains zero third-party app names
             CspPlus::UiLanguage::SetMode(CspPlus::UiLanguage::Mode::EnUS);
             const std::wstring aboutTitleEn(AboutContent::LocalizedTitle());
