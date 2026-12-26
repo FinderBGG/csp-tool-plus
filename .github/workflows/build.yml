@@ -200,6 +200,7 @@ jobs:
             BODY_FILE="/tmp/release_body.md"
           fi
 
+          REPO_ROOT="$PWD"
           cd "$REL_DIR"
           SETUP_EXE=(CSP\ Tool\ PLUS-*-Setup.exe)
           if [ "${#SETUP_EXE[@]}" -ne 1 ]; then
@@ -207,39 +208,7 @@ jobs:
             exit 1
           fi
           if [ -n "$BODY_FILE" ]; then
-            python3 - "$BODY_FILE" "${SETUP_EXE[0]}" "$TAG_NAME" <<'PYEOF'
-import hashlib, pathlib, re, sys
-body_path = pathlib.Path(sys.argv[1])
-setup_path = pathlib.Path(sys.argv[2])
-tag = sys.argv[3]
-size_bytes = setup_path.stat().st_size
-size_mib = size_bytes / (1024 * 1024)
-sha256 = hashlib.sha256(setup_path.read_bytes()).hexdigest()
-text = body_path.read_text(encoding="utf-8")
-if "{{" in text or "}}" in text:
-    raise SystemExit("Unresolved template placeholder found in RELEASE_NOTES.md")
-text = re.sub(
-    r"<!--\s*ci:size-mib:start\s*-->.*?<!--\s*ci:size-mib:end\s*-->",
-    f" · {size_mib:.2f} MiB",
-    text,
-    flags=re.S,
-)
-checksum_block = (
-    f"本次安装包为 {size_bytes:,} 字节。若 SHA-256 与下方不同，请先停止安装并重新核对来源。\n\n"
-    f"Expected size is {size_bytes:,} bytes. If the SHA-256 differs from the value below, stop and check the download source.\n\n"
-    f"```text\n{sha256}\n```\n\n"
-    f"GitHub 下载名用点号分隔，[SHA256SUMS.txt](https://github.com/FinderBGG/csp-tool-plus/releases/download/{tag}/SHA256SUMS.txt) 中对应的文件名为空格版 `{setup_path.name}`。\n\n"
-    f"The browser download uses dots. [SHA256SUMS.txt](https://github.com/FinderBGG/csp-tool-plus/releases/download/{tag}/SHA256SUMS.txt) lists the same installer with spaces in its name (`{setup_path.name}`)."
-)
-text = re.sub(
-    r"<!--\s*ci:checksum-block:start\s*-->.*?<!--\s*ci:checksum-block:end\s*-->",
-    checksum_block,
-    text,
-    flags=re.S,
-)
-body_path.write_text(text, encoding="utf-8")
-print(f"Prepared release body ({len(text)} chars) with live build size={size_bytes} B ({size_mib:.2f} MiB) sha256={sha256}")
-PYEOF
+            python3 "$REPO_ROOT/build/prepare_release_notes.py" "$BODY_FILE" "${SETUP_EXE[0]}" "$TAG_NAME"
           fi
           ASSETS=(
             "${SETUP_EXE[0]}"
