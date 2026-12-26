@@ -1,6 +1,6 @@
 <div align="center">
 
-<img src="assets/branding/csp-tool-plus-icon.png" alt="CSP Tool PLUS" width="144" height="144" />
+<img src="assets/branding/csp-tool-plus-logo.png" alt="CSP Tool PLUS" width="144" height="144" />
 
 # CSP Tool PLUS（清漆层）
 

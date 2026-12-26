@@ -471,8 +471,8 @@ public static class Tests {
             Check(brand.Brand == "UNIFIED", "Brand is UNIFIED");
             Check(brand.ProductName == "CSP Tool PLUS", "ProductName is CSP Tool PLUS");
             using (var icon = brand.LoadIcon()) {
-                Check(icon != null && icon.Width > 0 && icon.Height > 0, "L04: Brand app icon loaded cleanly");
-                Check(brand.IconSource == "embedded brand png", "L04: IconSource must be embedded brand png, got " + brand.IconSource);
+                Check(icon != null && icon.Width > 0 && icon.Height > 0, "L04: Programmatic app icon generated cleanly");
+                Check(brand.IconSource == "programmatic vector", "L04: IconSource must be programmatic vector, got " + brand.IconSource);
             }
             // Verify multi-size ICO conforms to Windows Explorer spec (16..128 uncompressed 32-bpp DIB + 256 PNG)
             byte[] icoBytes = SetupProgrammaticIcon.BuildMultiSizeIcoBytes();
@@ -502,17 +502,8 @@ public static class Tests {
                 Check(parsedIco.Width == 48 && parsedIco.Height == 48, "Multi-size ICO loads cleanly at 48x48");
             }
             using (var rBmp = SetupProgrammaticIcon.RenderBitmap(64)) {
-                Check(rBmp.GetPixel(0, 0).A == 0, "Brand icon corner is transparent");
-                Check(rBmp.GetPixel(32, 32).A == 255, "Brand icon interior is opaque");
-                int saturated = 0;
-                for (int y = 8; y < 56; y += 2) {
-                    for (int x = 8; x < 56; x += 2) {
-                        var px = rBmp.GetPixel(x, y);
-                        int spread = Math.Max(px.R, Math.Max(px.G, px.B)) - Math.Min(px.R, Math.Min(px.G, px.B));
-                        if (px.A > 200 && spread > 60) saturated++;
-                    }
-                }
-                Check(saturated > 60, "Brand icon contains vibrant artwork pixels (count=" + saturated + ")");
+                Check(rBmp.GetPixel(0, 0).A == 0, "Programmatic icon corner is transparent");
+                Check(rBmp.GetPixel(42, 32).R > 200 && rBmp.GetPixel(42, 32).G > 200 && rBmp.GetPixel(42, 32).B > 200, "Programmatic icon '+' center is white");
             }
             string notices = SetupBrand.Notices();
             Check(notices.Contains("MinHook") && notices.Contains("Tsuda Kageyu") && notices.Contains("ok_color") && notices.Length > 1000, "Embedded third-party notices decoded");

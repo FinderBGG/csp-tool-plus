@@ -641,10 +641,8 @@ def main() -> None:
     csc = cfg.find_csc()
     require(csc.is_file(), f"Missing csc.exe: {csc}")
 
-    # L04: Generate build-time multi-resolution .ico from the repository's transparent brand PNG
-    # (assets/branding/csp-tool-plus-icon.png -> out/installer-work/setup-programmatic.ico; zero .ico in repo).
-    brand_icon_png = REPO / "assets" / "branding" / "csp-tool-plus-icon.png"
-    require(brand_icon_png.is_file(), f"Missing brand icon PNG: {brand_icon_png}")
+    # L04: Generate build-time multi-resolution .ico directly from original programmatic vector code
+    # (SetupProgrammaticIcon.cs -> out/installer-work/setup-programmatic.ico; zero external .ico in repo).
     gen_ico_cs = out / "GenProgrammaticIco.cs"
     gen_ico_cs.write_text(
         "public static class GenProgrammaticIco {\n"
@@ -660,9 +658,7 @@ def main() -> None:
     ico_build = subprocess.run(
         [
             str(csc), "/nologo", "/optimize+", "/platform:x64", "/utf8output",
-            "/target:exe", "/r:System.Drawing.dll",
-            f"/resource:{brand_icon_png},brand-icon.png",
-            f"/out:{gen_ico_exe}",
+            "/target:exe", "/r:System.Drawing.dll", f"/out:{gen_ico_exe}",
             str(SRC / "SetupProgrammaticIcon.cs"), str(gen_ico_cs),
         ],
         capture_output=True,
@@ -671,14 +667,13 @@ def main() -> None:
         raise RuntimeError(f"csc failed (gen_ico):\n{(ico_build.stdout + ico_build.stderr).decode('utf-8', errors='replace')}")
     ico_run = subprocess.run([str(gen_ico_exe), str(generated_ico)], capture_output=True, text=True, timeout=30)
     require(ico_run.returncode == 0 and generated_ico.is_file() and generated_ico.stat().st_size > 200,
-            f"Brand .ico generation failed: {ico_run.stdout}\n{ico_run.stderr}")
+            f"Programmatic .ico generation failed: {ico_run.stdout}\n{ico_run.stderr}")
 
     common = [
         str(csc), "/nologo", "/optimize+", "/platform:x64", "/utf8output",
         f"/resource:{payload_zip},payload.zip",
         f"/resource:{notices_zh},third-party-notices.gz",
         f"/resource:{notices_en},third-party-notices-en.gz",
-        f"/resource:{brand_icon_png},brand-icon.png",
     ] + [
         f"/r:{ref}"
         for ref in [

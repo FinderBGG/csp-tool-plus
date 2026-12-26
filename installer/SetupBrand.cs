@@ -30,7 +30,7 @@ public sealed class SetupBrand {
     public Icon LoadIcon() {
         try {
             Icon icon = SetupProgrammaticIcon.CreateIcon(64);
-            IconSource = SetupProgrammaticIcon.HasEmbeddedBrandPng() ? "embedded brand png" : "programmatic vector";
+            IconSource = "programmatic vector";
             return icon;
         } catch {
             return null;
