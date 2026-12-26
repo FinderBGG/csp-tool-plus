@@ -1,10 +1,24 @@
+<div align="center">
+
+<img src="assets/branding/csp-tool-plus-icon.png" alt="CSP Tool PLUS" width="144" height="144" />
+
 # CSP Tool PLUS（清漆层）
 
-[English](README.md) · **简体中文**
+**简体中文** · [English](README.md)
 
-清漆层是一款适用于 **CLIP STUDIO PAINT** 和 **优动漫 PAINT PRO** 的非官方 Windows 插件。你可以拖动滑块预览滤镜效果，围绕笔尖翻转画布，或给多个图层批量应用后期效果。
+面向 **CLIP STUDIO PAINT** 与 **优动漫 PAINT PRO** 的非官方 Windows 性能与体验增强插件
 
-**[下载安装器](https://github.com/FinderBGG/csp-tool-plus/releases/latest)** · [兼容与安装](#兼容与安装) · [更新与卸载](#更新与卸载) · [常见问题](#常见问题) · [开发指南](docs/DEVELOPMENT.zh-CN.md)
+[![release](https://img.shields.io/github/v/release/FinderBGG/csp-tool-plus?style=flat&label=release&color=2ea043)](https://github.com/FinderBGG/csp-tool-plus/releases/latest)
+[![stars](https://img.shields.io/github/stars/FinderBGG/csp-tool-plus?style=social)](https://github.com/FinderBGG/csp-tool-plus/stargazers)
+[![downloads](https://img.shields.io/github/downloads/FinderBGG/csp-tool-plus/total?style=flat&label=downloads&color=2ea043)](https://github.com/FinderBGG/csp-tool-plus/releases)
+![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0e8a9c?style=flat)
+[![license](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-4c566a?style=flat)](LICENSE)
+
+拖动滑块实时预览 GPU 滤镜，围绕笔尖翻转画布，加速调色变形与笔刷响应，或给多个图层批量应用后期效果。
+
+[下载最新版](https://github.com/FinderBGG/csp-tool-plus/releases/latest) · [功能概览](#当前发布主要功能) · [兼容与安装](#兼容与安装) · [更新与卸载](#更新与卸载) · [常见问题](#常见问题) · [开发指南](docs/DEVELOPMENT.zh-CN.md)
+
+</div>
 
 ## 当前发布主要功能
 
@@ -26,7 +40,7 @@
 
 ## 兼容与安装
 
-清漆层适用于 **Windows 10 / 11（64 位）**。下表列出 1.0.0 的标准未加壳版本兼容范围。不同版本可用的功能有所不同。
+清漆层适用于 **Windows 10 / 11（64 位）**。下表列出 1.0.0 的标准版兼容范围。不同版本可用的功能有所不同。
 
 | 绘图软件 | 标准版兼容列表 |
 | --- | --- |

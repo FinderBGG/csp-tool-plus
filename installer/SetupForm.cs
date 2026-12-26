@@ -426,7 +426,8 @@ public sealed class SetupForm : SetupWindow {
         if (ownedIcon != null) Icon = ownedIcon;
 
         logo = new PictureBox { SizeMode = PictureBoxSizeMode.Zoom, BackColor = Palette.Window };
-        if (ownedIcon != null) { ownedLogo = ownedIcon.ToBitmap(); logo.Image = ownedLogo; }
+        ownedLogo = brand.LoadLogoBitmap(128) ?? (ownedIcon != null ? ownedIcon.ToBitmap() : null);
+        if (ownedLogo != null) logo.Image = ownedLogo;
 
         titleLabel = new Label { Text = brand.ProductName, ForeColor = Palette.Text, BackColor = Palette.Window, UseMnemonic = false };
         subtitleLabel = new Label {

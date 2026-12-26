@@ -1,10 +1,24 @@
+<div align="center">
+
+<img src="assets/branding/csp-tool-plus-icon.png" alt="CSP Tool PLUS" width="144" height="144" />
+
 # CSP Tool PLUS
 
-**English** · [简体中文](README.zh-CN.md)
+[简体中文](README.zh-CN.md) · **English**
 
-CSP Tool PLUS is an unofficial Windows plug-in for **CLIP STUDIO PAINT** and **UDM PAINT PRO**. Preview filters as you drag a slider, flip the canvas around your brush tip, or apply a group of effects to several layers in one step.
+Unofficial Windows Performance & Workflow Enhancement Plug-in for **CLIP STUDIO PAINT** and **UDM PAINT PRO**
 
-**[Download the installer](https://github.com/FinderBGG/csp-tool-plus/releases/latest)** · [Compatibility and installation](#compatibility-and-installation) · [Update or uninstall](#update-or-uninstall) · [FAQ](#faq) · [Developer guide](docs/DEVELOPMENT.md)
+[![release](https://img.shields.io/github/v/release/FinderBGG/csp-tool-plus?style=flat&label=release&color=2ea043)](https://github.com/FinderBGG/csp-tool-plus/releases/latest)
+[![stars](https://img.shields.io/github/stars/FinderBGG/csp-tool-plus?style=social)](https://github.com/FinderBGG/csp-tool-plus/stargazers)
+[![downloads](https://img.shields.io/github/downloads/FinderBGG/csp-tool-plus/total?style=flat&label=downloads&color=2ea043)](https://github.com/FinderBGG/csp-tool-plus/releases)
+![platform](https://img.shields.io/badge/platform-Windows%2010%2F11%20x64-0e8a9c?style=flat)
+[![license](https://img.shields.io/badge/license-PolyForm--Noncommercial--1.0.0-4c566a?style=flat)](LICENSE)
+
+Preview GPU filters live as you drag, flip the canvas around your brush tip, accelerate tonal adjustments, transforms, and brushes, or apply an effects group to multiple layers in one step.
+
+[Download Latest](https://github.com/FinderBGG/csp-tool-plus/releases/latest) · [Features](#current-release-features) · [Compatibility & Install](#compatibility-and-installation) · [Update & Uninstall](#update-or-uninstall) · [FAQ](#faq) · [Developer Guide](docs/DEVELOPMENT.md)
+
+</div>
 
 ## Current release features
 
@@ -26,7 +40,7 @@ CSP Tool PLUS is an unofficial Windows plug-in for **CLIP STUDIO PAINT** and **U
 
 ## Compatibility and installation
 
-CSP Tool PLUS runs on **64-bit Windows 10 and 11**. Version 1.0.0 includes profiles for the standard unpacked builds below. Feature availability varies by build.
+CSP Tool PLUS runs on **64-bit Windows 10 and 11**. Version 1.0.0 includes profiles for the standard builds below. Feature availability varies by build.
 
 | Drawing app | Standard builds with profiles |
 | --- | --- |

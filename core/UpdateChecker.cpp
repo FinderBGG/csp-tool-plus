@@ -4,6 +4,7 @@
 
 #include "UpdateChecker.h"
 
+#include "BrandIcon64.h"
 #include "CspPlusCoreApi.h"
 #include "CspPlusVersion.h"
 #include "HostProfileV2Loader.h"
@@ -915,13 +916,31 @@ void ApplyCheckResultToDialog(UpdateDialogState* st, const CheckResult& res) {
     InvalidateRect(st->hwnd, nullptr, FALSE);
 }
 
-// Draw the programmatic C+ squircle emblem matching installer/SetupProgrammaticIcon.cs
+// Draw the brand squircle icon matching assets/branding/csp-tool-plus-icon.png (fallback to vector badge).
 void DrawProgrammaticCPlusBadgeD2D(ID2D1DCRenderTarget* rt, ID2D1Factory* factory, const RECT& rc) noexcept {
     if (!rt || !factory) return;
     const float x = static_cast<float>(rc.left);
     const float y = static_cast<float>(rc.top);
     const float side = static_cast<float>((std::min)(rc.right - rc.left, rc.bottom - rc.top));
     if (side < 8.0f) return;
+
+    ID2D1Bitmap* brandBmp = nullptr;
+    const D2D1_BITMAP_PROPERTIES bmpProps = D2D1::BitmapProperties(
+        D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM, D2D1_ALPHA_MODE_PREMULTIPLIED));
+    if (SUCCEEDED(rt->CreateBitmap(
+            D2D1::SizeU(CspPlusBrandIcon::kWidth, CspPlusBrandIcon::kHeight),
+            CspPlusBrandIcon::kBgra64,
+            CspPlusBrandIcon::kWidth * 4u,
+            &bmpProps,
+            &brandBmp)) && brandBmp) {
+        rt->DrawBitmap(
+            brandBmp,
+            D2D1::RectF(x, y, x + side, y + side),
+            1.0f,
+            D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
+        brandBmp->Release();
+        return;
+    }
 
     const float rad = side * 0.24f;
     const D2D1_ROUNDED_RECT sq = D2D1::RoundedRect(D2D1::RectF(x, y, x + side, y + side), rad, rad);

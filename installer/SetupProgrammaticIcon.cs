@@ -4,15 +4,60 @@ using System.Drawing;
 using System.Drawing.Drawing2D;
 using System.Drawing.Imaging;
 using System.IO;
+using System.Reflection;
 using System.Runtime.InteropServices;
 
-// L04: 100% original programmatic geometric app badge drawn in code (zero external .ico assets).
+// L04: Brand app icon renderer backed by the repository's embedded transparent PNG asset
+// (assets/branding/csp-tool-plus-icon.png -> resource "brand-icon.png"), with programmatic fallback.
 // Shared by SetupBrand (runtime window/header icon) and build_unified.py (build-time /win32icon).
 public static class SetupProgrammaticIcon {
     [DllImport("user32.dll"), DefaultDllImportSearchPaths(DllImportSearchPath.System32)]
     static extern bool DestroyIcon(IntPtr icon);
 
+    public const string BrandPngResourceName = "brand-icon.png";
+
+    static byte[] TryReadEmbeddedBrandPngBytes() {
+        try {
+            using (var stream = Assembly.GetExecutingAssembly().GetManifestResourceStream(BrandPngResourceName)) {
+                if (stream == null || stream.Length < 64 || stream.Length > 4 * 1024 * 1024) return null;
+                using (var ms = new MemoryStream((int)stream.Length)) {
+                    stream.CopyTo(ms);
+                    return ms.ToArray();
+                }
+            }
+        } catch {
+            return null;
+        }
+    }
+
+    public static bool HasEmbeddedBrandPng() {
+        return TryReadEmbeddedBrandPngBytes() != null;
+    }
+
     public static Bitmap RenderBitmap(int size) {
+        byte[] pngBytes = TryReadEmbeddedBrandPngBytes();
+        if (pngBytes != null) {
+            using (var ms = new MemoryStream(pngBytes))
+            using (var src = new Bitmap(ms)) {
+                var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
+                using (var g = Graphics.FromImage(bmp)) {
+                    g.SmoothingMode = SmoothingMode.HighQuality;
+                    g.PixelOffsetMode = PixelOffsetMode.HighQuality;
+                    g.InterpolationMode = InterpolationMode.HighQualityBicubic;
+                    g.CompositingQuality = CompositingQuality.HighQuality;
+                    g.Clear(Color.Transparent);
+                    using (var ia = new ImageAttributes()) {
+                        ia.SetWrapMode(WrapMode.TileFlipXY);
+                        g.DrawImage(src, new Rectangle(0, 0, size, size), 0, 0, src.Width, src.Height, GraphicsUnit.Pixel, ia);
+                    }
+                }
+                return bmp;
+            }
+        }
+        return RenderProgrammaticFallback(size);
+    }
+
+    static Bitmap RenderProgrammaticFallback(int size) {
         var bmp = new Bitmap(size, size, PixelFormat.Format32bppArgb);
         using (var g = Graphics.FromImage(bmp)) {
             g.SmoothingMode = SmoothingMode.AntiAlias;
