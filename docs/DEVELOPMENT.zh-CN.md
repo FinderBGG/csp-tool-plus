@@ -1,6 +1,6 @@
 # 清漆层开发指南
 
-[返回中文首页](../README.zh-CN.md) · [English](DEVELOPMENT.md) · [安装器命令行](#安装器命令行) · [测试与报告](#测试与报告) · [源码导览](#源码导览)
+[返回中文首页](../README.md) · [English](DEVELOPMENT.md) · [安装器命令行](#安装器命令行) · [测试与报告](#测试与报告) · [源码导览](#源码导览)
 
 只想安装插件？请用[发布页](https://github.com/FinderBGG/csp-tool-plus/releases/latest)的安装器。以下构建步骤供开发和测试使用。
 

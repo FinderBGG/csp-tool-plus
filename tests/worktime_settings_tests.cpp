@@ -330,7 +330,7 @@ static void CheckFunctionControls(const char* hostHash){
             0,FEATURE_FIRST,FEATURE_FIRST+3,FEATURE_FIRST+4,
             FEATURE_FIRST+6,FEATURE_FIRST+7,FEATURE_FIRST+9,FEATURE_FIRST+10,FEATURE_FIRST+11,
             FEATURE_FIRST+12,FEATURE_FIRST+13,FEATURE_FIRST+14,FEATURE_FIRST+15,
-            STATIC_FLIP_HOLD_LABEL_ID,ID_UI_LANG_LABEL,ID_UI_LANG_COMBO,STATIC_FILTER1_ID,STATIC_FILTER2_ID,STATIC_FILTER3_ID,STATIC_FILTER4_ID,STATIC_FILTER5_ID,STATIC_FILTER6_ID
+            STATIC_FLIP_HOLD_LABEL_ID,STATIC_FILTER1_ID,STATIC_FILTER2_ID,STATIC_FILTER3_ID,STATIC_FILTER4_ID,STATIC_FILTER5_ID,STATIC_FILTER6_ID
         };
         for(int tid:toolsTipIds){
             verifyTipFits(STATIC_TOOLS_TIP_ID,ToolsOptionDescription(tid));
@@ -518,10 +518,8 @@ static void CheckFunctionControls(const char* hostHash){
                 }
                 for(int i=0;i<3;++i){
                     const wchar_t* c3=LocalizedNaturalComboItems()[i];
-                    const wchar_t* c4=LocalizedUiLangComboItems()[i];
-                    SIZE s3{},s4{};
+                    SIZE s3{};
                     CSPPLUS_REQUIRE(GetTextExtentPoint32W(sdc,c3,lstrlenW(c3),&s3)&&s3.cx+MulDiv(34,dpi,96)<=MulDiv(154,dpi,96));
-                    CSPPLUS_REQUIRE(GetTextExtentPoint32W(sdc,c4,lstrlenW(c4),&s4)&&s4.cx+MulDiv(34,dpi,96)<=MulDiv(136,dpi,96));
                 }
                 SIZE enHoldLbl{},enHoldUnit{};
                 const wchar_t* hl=TightControlLabelText(nullptr,STATIC_FLIP_HOLD_LABEL_ID);
@@ -547,9 +545,7 @@ static void CheckFunctionControls(const char* hostHash){
             { const bool _csp_ok = static_cast<bool>(ComputePageControlRect(&ds,FORMAT_ID,rFmt)&&ComputePageControlRect(&ds,DEFAULT_ID,rDef)); CSPPLUS_REQUIRE_MSG(_csp_ok, "ComputePageControlRect(&ds,FORMAT_ID,rFmt)&&ComputePageControlRect(&ds,DEFAULT_ID,rDef)"); }
             CSPPLUS_REQUIRE(rFmt.right<rDef.left&&rDef.right<=sz.first);
             { const bool _csp_ok = static_cast<bool>(ComputePageControlRect(&ds,ERROR_ID,rErr)&&rErr.bottom<=sz.second); CSPPLUS_REQUIRE_MSG(_csp_ok, "ComputePageControlRect(&ds,ERROR_ID,rErr)&&rErr.bottom<=sz.second"); }
-            RECT rLangLbl{},rLangCombo{};
-            CSPPLUS_REQUIRE(ComputePageControlRect(&ds,ID_UI_LANG_LABEL,rLangLbl)&&ComputePageControlRect(&ds,ID_UI_LANG_COMBO,rLangCombo));
-            CSPPLUS_REQUIRE(rErr.right<rLangLbl.left&&rLangLbl.right<rLangCombo.left&&rLangCombo.right<=sz.first&&rLangCombo.bottom<=sz.second);
+            CSPPLUS_REQUIRE(rErr.right==ds.pageMetrics.groupX+ds.pageMetrics.groupW);
             { const bool _csp_ok = static_cast<bool>(ComputePageControlRect(&ds,ID_HIST_SKIP_ROTATE_FLIP,rHistChk)&&ComputePageControlRect(&ds,ID_HIST_TIP,rHistTip)&&ComputePageControlRect(&ds,ID_HIST_STATUS,rHistStat)); CSPPLUS_REQUIRE_MSG(_csp_ok, "ComputePageControlRect(&ds,ID_HIST_SKIP_ROTATE_FLIP,rHistChk)&&ComputePageControlRect(&ds,ID_HIST_TIP,rHistTip)&&ComputePageControlRect(&ds,ID_HIST_STATUS,rHistStat)"); }
             CSPPLUS_REQUIRE(rHistChk.bottom<rHistTip.top&&rHistTip.bottom<rHistStat.top&&rHistStat.bottom<=sz.second&&rHistChk.right<=sz.first&&rHistTip.right<=sz.first);
             // Verify Page 4 (笔刷优化（实验性） — 方案 A) master switch, dependency-indented sub-options & ComboBoxes never overlap or overflow at any pane size.
@@ -638,7 +634,7 @@ static void CheckFunctionControls(const char* hostHash){
             gTestLoadedFilterCategories.clear();
             ds.filterSlots.clear();
             CSPPLUS_REQUIRE(rToolsTip.top>=ds.functionLayout.tipGroupY+19+ds.pageMetrics.yShift&&rToolsTip.bottom<=ds.functionLayout.tipGroupY+ds.functionLayout.tipGroupH+ds.pageMetrics.yShift);
-            CSPPLUS_REQUIRE(rToolsTip.bottom<rErr.top&&rToolsTip.bottom<rLangCombo.top);
+            CSPPLUS_REQUIRE(rToolsTip.bottom<rErr.top);
             for(size_t i=0;i<ds.functionLayout.count;++i){
                 RECT ri{};{ const bool _csp_ok = static_cast<bool>(ComputePageControlRect(&ds,ds.functionLayout.controls[i].id,ri)); CSPPLUS_REQUIRE_MSG(_csp_ok, "ComputePageControlRect(&ds,ds.functionLayout.controls[i].id,ri)"); }
                 CSPPLUS_REQUIRE(ri.left>=ds.pageMetrics.innerX&&ri.right<=ds.pageMetrics.innerX+ds.pageMetrics.innerW);
@@ -765,20 +761,16 @@ int wmain(int argc,wchar_t** argv){
     { const bool _csp_ok = static_cast<bool>(WritePrivateProfileStringW(L"Other",L"Keep",L"yes",ini)); CSPPLUS_REQUIRE_MSG(_csp_ok, "WritePrivateProfileStringW(L\"Other\",L\"Keep\",L\"yes\",ini)"); }
     InitializeCspPlus(GetModuleHandleW(nullptr),nullptr,ini);
     CSPPLUS_REQUIRE(!GetDetailedEffectsHistory());
-    // Global UI language INI persistence round-trip
-    CSPPLUS_REQUIRE(SaveUiLanguageMode(CspPlus::UiLanguage::Mode::EnUS));
+    // Plugin follows host application language automatically (ignores legacy [UI] Language INI key).
+    WritePrivateProfileStringW(L"UI",L"Language",L"en-US",ini);
     CspPlus::UiLanguage::ResetForTests();
+    CspPlus::UiLanguage::SetHostDetectedLangId(0x0804u);
     InitializeCspPlus(GetModuleHandleW(nullptr),nullptr,ini);
-    CSPPLUS_REQUIRE(CspPlus::UiLanguage::GetMode()==CspPlus::UiLanguage::Mode::EnUS&&CspPlus::UiLanguage::IsEnglish());
-    CSPPLUS_REQUIRE(SaveUiLanguageMode(CspPlus::UiLanguage::Mode::Auto));
-    CspPlus::UiLanguage::ResetForTests();
-    InitializeCspPlus(GetModuleHandleW(nullptr),nullptr,ini);
-    CSPPLUS_REQUIRE(CspPlus::UiLanguage::GetMode()==CspPlus::UiLanguage::Mode::Auto);
-    // Persist ZhCN in the test INI so subsequent InitializeCspPlus() reloads stay deterministic on non-zh OS locales.
-    CSPPLUS_REQUIRE(SaveUiLanguageMode(CspPlus::UiLanguage::Mode::ZhCN));
-    CspPlus::UiLanguage::ResetForTests();
-    InitializeCspPlus(GetModuleHandleW(nullptr),nullptr,ini);
-    CSPPLUS_REQUIRE(CspPlus::UiLanguage::GetMode()==CspPlus::UiLanguage::Mode::ZhCN&&!CspPlus::UiLanguage::IsEnglish());
+    CSPPLUS_REQUIRE(CspPlus::UiLanguage::GetMode()==CspPlus::UiLanguage::Mode::Auto&&!CspPlus::UiLanguage::IsEnglish());
+    CspPlus::UiLanguage::SetHostDetectedLangId(0x0409u);
+    CSPPLUS_REQUIRE(CspPlus::UiLanguage::IsEnglish());
+    // Restore deterministic zh-CN host detection for subsequent string assertions on non-zh OS locales.
+    CspPlus::UiLanguage::SetHostDetectedLangId(0x0804u);
     // Existing detailed mode, invalid values and missing keys must all use one
     // history record. Initialization must not rewrite unrelated preferences.
     for(const wchar_t* legacy:{L"0",L"1",L"invalid"}){

@@ -1,6 +1,6 @@
 # CSP Tool PLUS developer guide
 
-[Back to README](../README.md) · [简体中文](DEVELOPMENT.zh-CN.md) · [Installer command line](#installer-command-line) · [Tests and reports](#tests-and-reports) · [Source map](#source-map)
+[Back to README (English)](../README.en-US.md) · [简体中文](DEVELOPMENT.zh-CN.md) · [Installer command line](#installer-command-line) · [Tests and reports](#tests-and-reports) · [Source map](#source-map)
 
 If you just want to use the plug-in, get the [release installer](https://github.com/FinderBGG/csp-tool-plus/releases/latest). The build steps below are for development and testing.
 

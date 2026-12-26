@@ -1545,9 +1545,47 @@ static NativeShared MakePlusMenu(bool includeSeparators){
     Append(menu.object,MakeItem(ABOUT_ID,Pick(L"关于清漆层",L"About CSP Tool PLUS")));
     return menu;
 }
+static void SyncHostLanguageFromMenuBar(void* root,unsigned helpItemId){
+    if(!root)return;
+    if(CspHost::IsUdm405()){
+        CspPlus::UiLanguage::SetHostIsUdm(true);
+        CspPlus::UiLanguage::SetHostDetectedLangId(0x0804u);
+        return;
+    }
+    const int count=Count(root);
+    auto begin=Begin(root);
+    if(!begin||count<1||count>80)return;
+    LANGID detected=0u;
+    for(int i=0;i<count;++i){
+        auto item=begin[i].object;if(!item)continue;
+        if(*reinterpret_cast<unsigned*>(Bytes(item)+menuBinding.offItemId)==helpItemId){
+            const std::wstring t=Title(item);
+            detected=CspPlus::UiLanguage::DetectLangIdFromHostMenuTitle(t.c_str(),true);
+            if(detected!=0u)break;
+        }
+    }
+    if(detected==0u){
+        for(int i=0;i<count;++i){
+            auto item=begin[i].object;if(!item)continue;
+            const std::wstring t=Title(item);
+            detected=CspPlus::UiLanguage::DetectLangIdFromHostMenuTitle(t.c_str(),false);
+            if(detected!=0u)break;
+        }
+    }
+    if(detected!=0u&&detected!=CspPlus::UiLanguage::GetHostDetectedLangId()){
+        CspPlus::UiLanguage::SetHostDetectedLangId(detected);
+        char line[160];
+        sprintf_s(line,"Host UI language detected from menu bar: 0x%04x (%s).",
+            static_cast<unsigned>(detected),
+            PRIMARYLANGID(detected)==LANG_CHINESE?"zh-CN":"en-US");
+        CspIdleLog(line);
+    }
+}
 static void AddMenu(void* root){
     if(!root)return;
     int count=Count(root);if(count<1||count>80)return;
+    const unsigned helpItemId=menuBindingExplicit?menuBinding.helpItemId:(CspHost::IsUdm405()?0x000d0160u:0x000d0164u);
+    SyncHostLanguageFromMenuBar(root,helpItemId);
     // CSP/UDM loads each top-level menu bar entry in its own PWMenu chunk
     // (or all together in a single root). Mount 滤镜++ whenever the 滤镜 entry
     // is present, independently of the 帮助 chunk that mounts 清漆层.
@@ -1555,7 +1593,6 @@ static void AddMenu(void* root){
     if(OwnItem(root,ROOT_ID))return;
     count=Count(root);
     auto begin=Begin(root);if(!begin)return;
-    const unsigned helpItemId=menuBindingExplicit?menuBinding.helpItemId:(CspHost::IsUdm405()?0x000d0160u:0x000d0164u);
     for(int i=0;i<count;++i){
         auto item=begin[i].object;if(!item)continue;
         void* sub=*reinterpret_cast<void**>(Bytes(item)+menuBinding.offItemSubmenu);if(!sub)continue;

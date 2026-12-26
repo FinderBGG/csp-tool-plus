@@ -1213,6 +1213,57 @@ int main() {
         CSPPLUS_REQUIRE(gLiveControls == 0);
     }
 
-    puts("PASS cspplus_menu_flip_tests: Plan A single-menu in-place replacement + dev dual-menu 滤镜++ 1:1 native order + sentinel env override + zero leaks + flip/MixPalette/Profile v2");
+    // Verify plugin menu language automatically follows CSP's live menu bar language (English / Japanese / Chinese).
+    {
+        { const bool _csp_ok = static_cast<bool>(CspHost::Select(CspHost::Csp510Hash)); CSPPLUS_REQUIRE_MSG(_csp_ok, "CspHost::Select(CspHost::Csp510Hash)"); }
+        CspPlus::UiLanguage::ResetForTests();
+        menuBinding = CspProfileV2::MenuBinding{};
+        menuBindingExplicit = false;
+        nativeCallbacksActive.store(true);
+        g_dualFilterMenuMode.store(false, std::memory_order_release);
+        filterPluginHookReady = false;
+        commandsRegistered = true;
+        host = reinterpret_cast<void*>(1);
+
+        auto enBar = MakeMenu();
+        auto enHelpSub = MakeMenu();
+        auto enHelp = MakeItem(0x000d0164u, L"Help", 0);
+        SetSubmenu(enHelp.object, &enHelpSub);
+        Append(enBar.object, enHelp);
+        AddMenu(enBar.object);
+        CSPPLUS_REQUIRE(Count(enBar.object) == 2);
+        CSPPLUS_REQUIRE(Title(Begin(enBar.object)[1].object) == L"CSP Tool PLUS");
+        CSPPLUS_REQUIRE(CspPlus::UiLanguage::IsEnglish(false));
+        ReleaseObj(enBar);
+
+        auto jpBar = MakeMenu();
+        auto jpHelpSub = MakeMenu();
+        auto jpHelp = MakeItem(0x000d0164u, L"ヘルプ", 0);
+        SetSubmenu(jpHelp.object, &jpHelpSub);
+        Append(jpBar.object, jpHelp);
+        AddMenu(jpBar.object);
+        CSPPLUS_REQUIRE(Count(jpBar.object) == 2);
+        CSPPLUS_REQUIRE(Title(Begin(jpBar.object)[1].object) == L"CSP Tool PLUS");
+        CSPPLUS_REQUIRE(CspPlus::UiLanguage::IsEnglish(false));
+        ReleaseObj(jpBar);
+
+        auto zhBar = MakeMenu();
+        auto zhHelpSub = MakeMenu();
+        auto zhHelp = MakeItem(0x000d0164u, L"帮助", 0);
+        SetSubmenu(zhHelp.object, &zhHelpSub);
+        Append(zhBar.object, zhHelp);
+        AddMenu(zhBar.object);
+        CSPPLUS_REQUIRE(Count(zhBar.object) == 2);
+        CSPPLUS_REQUIRE(Title(Begin(zhBar.object)[1].object) == L"清漆层");
+        CSPPLUS_REQUIRE(!CspPlus::UiLanguage::IsEnglish(false));
+        ReleaseObj(zhBar);
+
+        CspPlus::UiLanguage::ResetForTests();
+        ShutdownCspPlusMenu();
+        nativeCallbacksActive.store(false);
+        CSPPLUS_REQUIRE(gLiveControls == 0);
+    }
+
+    puts("PASS cspplus_menu_flip_tests: Plan A single-menu in-place replacement + dev dual-menu 滤镜++ 1:1 native order + host menu auto-language + sentinel env override + zero leaks + flip/MixPalette/Profile v2");
     return 0;
 }

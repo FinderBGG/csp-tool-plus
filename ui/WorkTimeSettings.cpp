@@ -509,7 +509,6 @@ enum {
     STATIC_SEP_LABEL_ID=123,STATIC_WT_FORMAT_LABEL_ID=124,STATIC_WT_HELP_ID=125,
     STATIC_FLIP_HOLD_LABEL_ID=126,ID_FLIP_HOLD_INTERVAL=127,STATIC_FLIP_HOLD_UNIT_ID=128,
     STATIC_FILTER3_ID=129,STATIC_FILTER4_ID=130,STATIC_FILTER5_ID=131,STATIC_FILTER6_ID=132,
-    ID_UI_LANG_LABEL=133,ID_UI_LANG_COMBO=134,
     FEATURE_FIRST=200,
     ID_LL_ENABLE=300,ID_LL_SLOT_EDITOR=301,ID_LL_SELECTED_TEXT=302,
     ID_LL_MOVE_LEFT=303,ID_LL_MOVE_RIGHT=304,ID_LL_MOVE_UP=305,ID_LL_MOVE_DOWN=306,
@@ -1313,14 +1312,6 @@ static int FilterSlotIndexForControlId(int id) noexcept {
     }
     return -1;
 }
-static bool SaveUiLanguageMode(CspPlus::UiLanguage::Mode mode){
-    const wchar_t* val=CspPlus::UiLanguage::ModeToIniValue(mode);
-    if(!SaveConfig([&](const wchar_t* path){
-        return WritePrivateProfileStringW(L"UI",L"Language",val,path)!=FALSE;
-    }))return false;
-    CspPlus::UiLanguage::SetMode(mode);
-    return true;
-}
 static std::wstring JoinFilterItemPreview(const std::vector<std::wstring>& items){
     std::wstring joined;
     const bool isEn=UiEn();
@@ -1415,11 +1406,8 @@ struct DialogState {
     std::function<void()> onSyncNativeBrushCombo;
     std::function<void()> onSyncNativeEdits;
     std::function<void(int,const std::wstring&)> onSetNativeEditText;
-    std::function<void()> onLanguageChanged;
     std::wstring lastCommitError;
 
-    CspPlus::UiLanguage::Mode uiLangDraft=CspPlus::UiLanguage::Mode::Auto;
-    CspPlus::UiLanguage::Mode initialUiLang=CspPlus::UiLanguage::Mode::Auto;
     bool featuresLoaded=false;
     bool coreFeaturesLoaded=false;
     CspFeatures::State features{};
@@ -1603,7 +1591,6 @@ static const wchar_t* TightControlLabelText(const DialogState* s,int id){
         return L"";
     }
     switch(id){
-    case ID_UI_LANG_LABEL:return UiPick(L"界面语言",L"Language");
     case STATIC_FLIP_HOLD_LABEL_ID:return UiPick(L"长按间隔",L"Hold:");
     case STATIC_FLIP_HOLD_UNIT_ID:return UiPick(L"s（上限 1s，0 不限频）",L"s (max 1s, 0=off)");
     case ID_LL_ENABLE:return UiPick(L"开启自定义图层文字排列",L"Enable custom layer label layout");
@@ -1754,16 +1741,10 @@ static bool ComputePageControlRect(const DialogState* s,int id,RECT& out){
         return set(lx,rowY,clampedW,20);
     }
     if(id==STATIC_TOOLS_TIP_ID)return set(pm.innerX+38,layout.tipY+pm.yShift,pm.innerW-38,layout.tipH);
-    {
+    if(id==ERROR_ID){
         const int errY=layout.errorY+pm.yShift;
         const int errH=s->nativeHosted?std::clamp(pm.bodyH-errY,26,36):36;
-        const int langComboW=136;
-        const int langLblW=FitTightControlWidth(s,TightControlLabelText(s,ID_UI_LANG_LABEL),84,false);
-        const int langGap=6;
-        const int langTotalW=langLblW+langGap+langComboW;
-        if(id==ID_UI_LANG_COMBO)return set(pm.groupX+pm.groupW-langComboW,errY,langComboW,23);
-        if(id==ID_UI_LANG_LABEL)return set(pm.groupX+pm.groupW-langTotalW,errY+3,langLblW,20);
-        if(id==ERROR_ID)return set(pm.groupX,errY,(std::max)(120,pm.groupW-langTotalW-8),errH);
+        return set(pm.groupX,errY,pm.groupW,errH);
     }
 
     // Page 1: 文字样式
@@ -1907,7 +1888,7 @@ static bool IsBrushComboBoxId(int id){
     return id==ID_BRUSH_CATCHUP_GUIDE||id==ID_BRUSH_VRAM_MIPMAP_MODE||id==ID_BRUSH_NATURAL_MEDIA_MODE;
 }
 static bool IsOwnerDrawComboBoxId(int id){
-    return IsBrushComboBoxId(id)||id==ID_UI_LANG_COMBO;
+    return IsBrushComboBoxId(id);
 }
 static void ReflowDialogControls(DialogState* s){
     SyncPageControlPositions(s);
@@ -2073,8 +2054,6 @@ static bool IsToolsHoverableId(int id){
     case STATIC_FILTER4_ID:
     case STATIC_FILTER5_ID:
     case STATIC_FILTER6_ID:
-    case ID_UI_LANG_LABEL:
-    case ID_UI_LANG_COMBO:
         return true;
     default:
         return false;
@@ -2136,11 +2115,6 @@ static const wchar_t* ToolsOptionDescription(int id){
         return UiPick(
             L"长按间隔：限制长按视图翻转快捷键时的自动重复频率（0~1 s，允许小数，默认 0.3 s；填 0 为不限频），单次点按始终零延迟响应。",
             L"Hold Interval: Rate-limits key repeat when holding the flip shortcut (0–1 s, decimals allowed, default 0.3 s; 0 = unlimited). Single taps stay instant.");
-    case ID_UI_LANG_LABEL:
-    case ID_UI_LANG_COMBO:
-        return UiPick(
-            L"界面语言：全局切换工具设置、关于、检查更新与插件菜单的显示语言（跟随系统 / 简体中文 / English）。切换后当前窗口即时预览，点击“确定”保存；顶层菜单栏名称将在下次启动宿主后生效。",
-            L"UI Language: Switches language across Settings, About, Check for Updates, and plugin menus (System / Chinese / English). Previews live here; click OK to save (top menu captions update on next host launch).");
     case STATIC_FILTER1_ID:
     case STATIC_FILTER2_ID:
     case STATIC_FILTER3_ID:
@@ -3506,11 +3480,6 @@ static const wchar_t* const* LocalizedNaturalComboItems() noexcept {
     static constexpr const wchar_t* kEn[3]={L"OKLab + Wet Edge",L"OKLab Optical",L"Watercolor Edge"};
     return UiEn()?kEn:kZh;
 }
-static const wchar_t* const* LocalizedUiLangComboItems() noexcept {
-    static constexpr const wchar_t* kZh[3]={L"跟随系统 (Auto)",L"简体中文",L"English"};
-    static constexpr const wchar_t* kEn[3]={L"System (Auto)",L"简体中文",L"English"};
-    return UiEn()?kEn:kZh;
-}
 static void RepopulateComboItems(HWND combo,const wchar_t* const* items,int count,int sel){
     if(!combo||!IsWindow(combo)||!items||count<=0)return;
     SendMessageW(combo,CB_RESETCONTENT,0,0);
@@ -3519,76 +3488,6 @@ static void RepopulateComboItems(HWND combo,const wchar_t* const* items,int coun
     }
     SendMessageW(combo,CB_SETCURSEL,std::clamp(sel,0,count-1),0);
     InvalidateRect(combo,nullptr,FALSE);
-}
-static void ApplyDialogLanguageLive(HWND h,DialogState* s){
-    if(!h||!s)return;
-    const bool prevInit=s->initializing;
-    s->initializing=true;
-    RefreshFilterCategorySlots(s);
-    s->layerStatus=UiPick(L"拖拽标签可调整顺序或换行（支持 1~3 行），双击重命名仍编辑原图层名。",
-                          L"Drag chips to reorder or move across 1–3 lines; double-click still renames the layer.");
-
-    for(const auto& c:s->controls){
-        if(!IsWindow(c.window))continue;
-        if(const wchar_t* tight=TightControlLabelText(s,c.id)){
-            SetWindowTextW(c.window,tight);
-        }
-    }
-    SetDlgItemTextW(h,ERROR_ID,s->coreFeaturesLoaded?L""
-        :UiPick(L"提示：核心调色/变形开关暂未适配当前版本；已就绪功能与其他分页仍可正常调整。",
-                L"Note: Core tonal/transform toggles are unavailable on this host; other ready features remain editable."));
-    SetDlgItemTextW(h,ID_LL_RESET,UiPick(L"恢复默认",L"Reset"));
-    SetDlgItemTextW(h,ID_LL_MOVE_LEFT,UiPick(L"← 左移",L"← Left"));
-    SetDlgItemTextW(h,ID_LL_MOVE_RIGHT,UiPick(L"→ 右移",L"→ Right"));
-    SetDlgItemTextW(h,ID_LL_MOVE_UP,UiPick(L"↑ 上移",L"↑ Up"));
-    SetDlgItemTextW(h,ID_LL_MOVE_DOWN,UiPick(L"↓ 下移",L"↓ Down"));
-    SetDlgItemTextW(h,STATIC_SEP_LABEL_ID,UiPick(L"同排分隔符",L"Separator"));
-    SetDlgItemTextW(h,ID_LL_SEP_FIRST,UiPick(L"空格",L"Space"));
-    SetDlgItemTextW(h,STATIC_WT_FORMAT_LABEL_ID,UiPick(L"格式",L"Format"));
-    SetDlgItemTextW(h,DEFAULT_ID,UiPick(L"默认",L"Default"));
-    SetDlgItemTextW(h,STATIC_WT_HELP_ID,UiPick(
-        L"H 累计小时，m 分钟，s 秒；重复两次补零。\r\nh 一天内的小时，d 天。中文可以直接输入。",
-        L"H total hours, m minutes, s seconds; double to zero-pad.\r\nh 24h hours, d days. Wrap literal letters in single quotes."));
-    SetDlgItemTextW(h,ID_HIST_TIP,UiPick(
-        L"开启后，“编辑 → 旋转/翻转画布”操作不会显示在历史记录中，也不会占用还原次数上限；还原或重做跨越翻转时会自动保持画布与像素一致。点击“确定”后立即生效。",
-        L"When enabled, Edit → Rotate/Flip Canvas actions are omitted from History while preserving canvas & pixel consistency across undo/redo. Applies on OK."));
-    SetDlgItemTextW(h,ID_HUD_RESET,UiPick(L"恢复默认",L"Reset"));
-    SetDlgItemTextW(h,ID_HUD_OFFSET_HINT,UiPick(
-        L"范围 -240–240 px，负值向光标内侧偏移，自动避让边缘",
-        L"Range -240–240 px; negative moves inward, auto-clamps"));
-
-    RepopulateComboItems(GetDlgItem(h,ID_UI_LANG_COMBO),LocalizedUiLangComboItems(),3,static_cast<int>(s->uiLangDraft));
-    const uint8_t showMip=(s->brushDraft.vramMipmap!=0u)?s->brushDraft.vramMipmap:s->brushMipmapLastActiveMode;
-    RepopulateComboItems(GetDlgItem(h,ID_BRUSH_VRAM_MIPMAP_MODE),LocalizedMipmapComboItems(),2,(s->brushCrispSupported&&showMip>=2u)?0:1);
-    const uint8_t showNat=(s->brushDraft.naturalMediaMode!=0u)?s->brushDraft.naturalMediaMode:s->brushNaturalMediaLastActiveMode;
-    RepopulateComboItems(GetDlgItem(h,ID_BRUSH_NATURAL_MEDIA_MODE),LocalizedNaturalComboItems(),3,NaturalMediaModeToComboIndex(showNat));
-    RepopulateComboItems(GetDlgItem(h,ID_BRUSH_CATCHUP_GUIDE),LocalizedCatchupComboItems(),2,s->brushDraft.catchupShowPath?0:1);
-
-    if(!s->nativeHosted){
-        SetDlgItemTextW(h,IDCLOSE,UiPick(L"关闭",L"Close"));
-        SetDlgItemTextW(h,IDOK,UiPick(L"确定",L"OK"));
-        SetDlgItemTextW(h,IDCANCEL,UiPick(L"取消",L"Cancel"));
-        SetWindowTextW(h,UiPick(L"工具设置 — 清漆层",L"Tool Settings — CSP Tool PLUS"));
-    }else if(s->onLanguageChanged){
-        s->onLanguageChanged();
-    }
-
-    ReflowDialogControls(s);
-    s->initializing=prevInit;
-
-    if(HWND tTip=GetDlgItem(h,STATIC_TOOLS_TIP_ID)){
-        const std::wstring text=FormatToolsOptionTip(s->toolsHoverId,s);
-        SetWindowTextW(tTip,text.c_str());
-    }
-    if(HWND bTip=GetDlgItem(h,ID_BRUSH_TIP))SetWindowTextW(bTip,BrushOptionDescription(s->brushHoverId));
-    if(HWND hTip=GetDlgItem(h,ID_HUD_TIP))SetWindowTextW(hTip,HudOptionDescription(s->hudHoverId));
-    RefreshWorkTimePreview(h,s);
-    RefreshLayerLabelControls(h,s);
-    RefreshHistoryControls(h,s);
-    RefreshBrushOptimizeControls(h,s);
-    RefreshBrushSizeHudControls(h,s);
-    if(s->sidebar)InvalidateRect(s->sidebar,nullptr,FALSE);
-    RedrawWindow(h,nullptr,nullptr,RDW_INVALIDATE|RDW_ERASE|RDW_ALLCHILDREN);
 }
 
 static void PopulateAllSettingsPages(HWND h,DialogState* s){
@@ -3635,22 +3534,6 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
     add(0,L"STATIC",s->coreFeaturesLoaded?L"":UiPick(
         L"提示：核心调色/变形开关暂未适配当前版本；已就绪功能与其他分页仍可正常调整。",
         L"Note: Core tonal/transform toggles are unavailable on this host; other ready features remain editable."),SS_NOPREFIX,ERROR_ID);
-    add(0,L"STATIC",TightControlLabelText(s,ID_UI_LANG_LABEL),SS_LEFTNOWORDWRAP,ID_UI_LANG_LABEL);
-    {
-        RECT r{};
-        ComputePageControlRect(s,ID_UI_LANG_COMBO,r);
-        HWND langCombo=ControlAt(h,s,0,L"COMBOBOX",L"",CBS_DROPDOWNLIST|CBS_OWNERDRAWFIXED|CBS_HASSTRINGS|WS_VSCROLL|WS_TABSTOP,
-            ID_UI_LANG_COMBO,r.left,r.top,r.right-r.left,110);
-        if(langCombo){
-            if(!s->controls.empty()&&s->controls.back().id==ID_UI_LANG_COMBO)s->controls.back().height=r.bottom-r.top;
-            SetWindowTheme(langCombo,L"",L"");
-            RepopulateComboItems(langCombo,LocalizedUiLangComboItems(),3,static_cast<int>(s->uiLangDraft));
-            SyncComboBoxMetrics(langCombo,s);
-            COMBOBOXINFO cbi{sizeof(cbi)};
-            if(GetComboBoxInfo(langCombo,&cbi)&&cbi.hwndList)SetWindowTheme(cbi.hwndList,L"",L"");
-            SetWindowSubclass(langCombo,ComboProc,1,reinterpret_cast<DWORD_PTR>(s));
-        }
-    }
 
     // === Page 1: 文字样式 (3-row capsule slot editor + live 3-row preview) ===
     SyncLayerLabelBridge(h,s);
@@ -3825,27 +3708,6 @@ static void PopulateAllSettingsPages(HWND h,DialogState* s){
 
 static bool HandlePageCommand(HWND h,DialogState* s,WPARAM wp){
     const int id=LOWORD(wp);
-    if(id==ID_UI_LANG_COMBO){
-        const WORD code=HIWORD(wp);
-        if(code==CBN_SELCHANGE){
-            const LRESULT sel=SendMessageW(GetDlgItem(h,ID_UI_LANG_COMBO),CB_GETCURSEL,0,0);
-            const auto nextMode=CspPlus::UiLanguage::SanitizeMode(static_cast<int>(sel));
-            if(nextMode!=s->uiLangDraft){
-                s->uiLangDraft=nextMode;
-                CspPlus::UiLanguage::SetMode(nextMode);
-                ApplyDialogLanguageLive(h,s);
-            }else{
-                InvalidateRect(GetDlgItem(h,ID_UI_LANG_COMBO),nullptr,FALSE);
-            }
-            return true;
-        }
-        if(code==CBN_DROPDOWN||code==CBN_CLOSEUP){
-            InvalidateRect(GetDlgItem(h,ID_UI_LANG_COMBO),nullptr,FALSE);
-            if(code==CBN_DROPDOWN)SetToolsHoverId(h,s,ID_UI_LANG_COMBO);
-            else RefreshToolsHoverFromCursor(h,s);
-            return true;
-        }
-    }
     if(id==DEFAULT_ID){
         if(s->nativeEditBoxes&&s->onSetNativeEditText)s->onSetNativeEditText(FORMAT_ID,DEFAULT_FORMAT);
         SetDlgItemTextW(h,FORMAT_ID,DEFAULT_FORMAT);
@@ -4061,17 +3923,6 @@ static bool CommitAllSettingsPages(HWND h,DialogState* s){
     }
     if(!s->workTimeDraft.enabled&&!FormatDuration(s->workTimeDraft.pattern,0,wtOut,wtErr)){
         s->workTimeDraft.pattern=GetWorkTimeStyle().pattern;
-    }
-
-    // 1b. Save global UI language preference if modified.
-    if(s->uiLangDraft!=s->initialUiLang){
-        if(!SaveUiLanguageMode(s->uiLangDraft)){
-            s->lastCommitError=UiPick(L"无法保存界面语言配置，请检查安装目录的写入权限。",L"Failed to save UI language preference. Check config write permissions.");
-            SwitchSettingsPage(h,s,SettingsPage::Tools,true);
-            SetDlgItemTextW(h,ERROR_ID,s->lastCommitError.c_str());
-            return false;
-        }
-        s->initialUiLang=s->uiLangDraft;
     }
 
     // 2. Save Global Switches page if any core or companion feature is available and modified.
@@ -5409,23 +5260,6 @@ static bool Show(DialogState& state){
         state.onSyncNativeBrushCombo=[&](){subCtx.SyncNativeControls();};
         state.onSyncNativeEdits=[&](){subCtx.SyncNativeControls();};
         state.onSetNativeEditText=[&](int ctrlId,const std::wstring& val){subCtx.SetNativeEditText(ctrlId,val);};
-        state.onLanguageChanged=[&](){
-            PwString nextTitle;
-            if(nextTitle.Set(UiPick(L"工具设置",L"Tool Settings"))){
-                gApi.windowSetTitle(window.p.object,nextTitle.bytes);
-            }
-            (void)syncNativeListLabels(SidebarIndexForPage(state.activePage));
-            if(useNativeCombo){
-                const int curCatchupSel=state.brushDraft.catchupShowPath?0:1;
-                const uint8_t curMip=(state.brushDraft.vramMipmap!=0u)?state.brushDraft.vramMipmap:state.brushMipmapLastActiveMode;
-                const int curMipSel=(state.brushCrispSupported&&curMip>=2u)?0:1;
-                const uint8_t curNat=(state.brushDraft.naturalMediaMode!=0u)?state.brushDraft.naturalMediaMode:state.brushNaturalMediaLastActiveMode;
-                const int curNatSel=NaturalMediaModeToComboIndex(curNat);
-                (void)populatePopup(comboBox,LocalizedCatchupComboItems(),2,curCatchupSel);
-                (void)populatePopup(mipmapCombo,LocalizedMipmapComboItems(),2,curMipSel);
-                (void)populatePopup(naturalCombo,LocalizedNaturalComboItems(),3,curNatSel);
-            }
-        };
         const bool subclassed=SetWindowSubclass(nativeHwnd,NativeFrameSubclassProc,0x5150,reinterpret_cast<DWORD_PTR>(&subCtx))!=FALSE;
         SetWindowPos(childHost,HWND_TOP,0,0,0,0,SWP_NOMOVE|SWP_NOSIZE|SWP_NOACTIVATE);
         subCtx.SyncNativeControls();
@@ -5450,8 +5284,6 @@ static bool Show(DialogState& state){
             if(!CommitAllSettingsPages(childHost,&state)){
                 commitErr=state.lastCommitError;
             }
-        }else{
-            CspPlus::UiLanguage::SetMode(state.initialUiLang);
         }
 
         // 7. Strict reverse-order teardown before closing PWWindow.
@@ -5459,7 +5291,6 @@ static bool Show(DialogState& state){
         state.onSyncNativeBrushCombo=nullptr;
         state.onSyncNativeEdits=nullptr;
         state.onSetNativeEditText=nullptr;
-        state.onLanguageChanged=nullptr;
         state.onOkEnabledChanged=nullptr;
         state.onPageSelectedByCode=nullptr;
         if(subclassed&&IsWindow(nativeHwnd))RemoveWindowSubclass(nativeHwnd,NativeFrameSubclassProc,0x5150);
@@ -5875,7 +5706,7 @@ static INT_PTR CALLBACK DialogProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
     case WM_COMMAND:{
         if(s->initializing)return TRUE;
         const int id=LOWORD(wp);
-        if(id==IDCANCEL||id==IDCLOSE){CspPlus::UiLanguage::SetMode(s->initialUiLang);EndDialog(h,IDCANCEL);return TRUE;}
+        if(id==IDCANCEL||id==IDCLOSE){EndDialog(h,IDCANCEL);return TRUE;}
         if(id==IDOK){
             if(CommitAllSettingsPages(h,s))EndDialog(h,IDOK);
             return TRUE;
@@ -5883,7 +5714,7 @@ static INT_PTR CALLBACK DialogProc(HWND h,UINT msg,WPARAM wp,LPARAM lp){
         if(HandlePageCommand(h,s,wp))return TRUE;
         break;
     }
-    case WM_CLOSE:CspPlus::UiLanguage::SetMode(s->initialUiLang);EndDialog(h,IDCANCEL);return TRUE;
+    case WM_CLOSE:EndDialog(h,IDCANCEL);return TRUE;
     case WM_MOUSEMOVE:
         if(s->activePage==SettingsPage::Tools||s->activePage==SettingsPage::BrushOptimize||s->activePage==SettingsPage::BrushSizeHud){
             if(!s->pageHoverTracked){
@@ -5962,8 +5793,6 @@ void ShowSettingsPage(SettingsPage page){
 
     DialogState state{};
     state.activePage=page;
-    state.uiLangDraft=CspPlus::UiLanguage::GetMode();
-    state.initialUiLang=state.uiLangDraft;
     state.featuresLoaded=ReadFunctionSettings(state.features,&state.coreFeaturesLoaded);
     state.initialFeatures=state.features;
     RefreshFilterCategorySlots(&state);
@@ -6000,7 +5829,6 @@ void ShowSettingsPage(SettingsPage page){
     state.onSyncNativeBrushCombo=nullptr;
     state.onSyncNativeEdits=nullptr;
     state.onSetNativeEditText=nullptr;
-    state.onLanguageChanged=nullptr;
     state.controls.clear();
     state.frame.clear();
     for(auto& pixels:state.checks)pixels.clear();
@@ -6019,9 +5847,6 @@ bool ShowAboutDialog(){return NativeAboutHost::Show();}
 bool IsNativeSkinReady(){return nativeSkinReady;}
 void InitializeCspPlusSettings(HMODULE self,void* base,const wchar_t* ini,bool prepareT2Defaults){
     instance=self;host=static_cast<unsigned char*>(base);configPath=ini?ini:L"";
-    if(ini&&*ini){
-        CspPlus::UiLanguage::LoadFromIni(ini);
-    }
     if(prepareT2Defaults){
         const bool t2Supported=CspHost::IsCsp515();
         VhsvModule::Prepare(ini,t2Supported);

@@ -54,5 +54,5 @@ This document records the origin, generation workflow, checksums, distribution s
 - **Generation & Integrity Workflow**:
   - Profile v2 JSON files are produced from offline PE analysis and verification, merged into single per-host profile files, canonicalized to Unix LF line endings (`.gitattributes`), and verified via `python -O build/check_profiles.py`.
   - No host executables, proprietary resources, or decompiled host code are stored or redistributed.
-- **Distribution Scope**: Embedded inside `Setup.exe` payload and deployed to `<HostDir>\profiles\` for runtime SHA-256 and byte-guard verification; supported standard host builds are documented in `README.md` / `README.zh-CN.md`, while the installer UI reports only exact SHA-256 support status (`Supported` / `Unsupported`).
+- **Distribution Scope**: Embedded inside `Setup.exe` payload and deployed to `<HostDir>\profiles\` for runtime SHA-256 and byte-guard verification; supported standard host builds are documented in `README.md` / `README.en-US.md`, while the installer UI reports only exact SHA-256 support status (`Supported` / `Unsupported`).
 - **Open Action**: Owner/legal review of applicable host EULA terms prior to public release.

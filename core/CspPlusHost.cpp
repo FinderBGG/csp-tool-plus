@@ -209,12 +209,6 @@ bool CspPlusHost::GetCurrentProjCanvasSize(uint32_t* outWidth, uint32_t* outHeig
 }
 
 LANGID CspPlusHost::GetHostLanguage() noexcept {
-    if (!UiLanguage::IsIniLoaded()) {
-        const std::wstring iniPath = GetConfigIniPathString();
-        if (!iniPath.empty()) {
-            UiLanguage::LoadFromIni(iniPath.c_str());
-        }
-    }
     const auto fam = CspPlusAddresses::Family();
     const bool isUdm = (fam == CspProfileV2::HostFamily::UdmPro ||
                         fam == CspProfileV2::HostFamily::UdmEx ||

@@ -198,25 +198,29 @@ void TestHost(const wchar_t* tempIni) {
 
     CSPPLUS_REQUIRE(CspPlusHost::GetHostLanguage() != 0);
 
-    // UiLanguage global mode + INI persistence + CspPlusHost::GetHostLanguage() integration
+    // UiLanguage host-app language auto-detection + UDM precedence + ignoring stale INI [UI] Language
     DeleteFileW(tempIni);
     UiLanguage::ResetForTests();
-    CSPPLUS_REQUIRE(UiLanguage::ParseMode(L"auto") == UiLanguage::Mode::Auto);
-    CSPPLUS_REQUIRE(UiLanguage::ParseMode(L" zh-CN ") == UiLanguage::Mode::ZhCN);
-    CSPPLUS_REQUIRE(UiLanguage::ParseMode(L"en-US") == UiLanguage::Mode::EnUS);
-    CSPPLUS_REQUIRE(UiLanguage::ParseMode(L"English") == UiLanguage::Mode::EnUS);
-    CSPPLUS_REQUIRE(UiLanguage::ParseMode(L"invalid") == UiLanguage::Mode::Auto);
-    CSPPLUS_REQUIRE(UiLanguage::SaveToIni(tempIni, UiLanguage::Mode::EnUS));
-    CSPPLUS_REQUIRE(UiLanguage::GetMode() == UiLanguage::Mode::EnUS);
-    CSPPLUS_REQUIRE(UiLanguage::IsEnglish(false));
-    CSPPLUS_REQUIRE(UiLanguage::IsEnglish(true));
-    CSPPLUS_REQUIRE(CspPlusHost::GetHostLanguage() == 0x0409u);
-    UiLanguage::ResetForTests();
-    CSPPLUS_REQUIRE(CspPlusHost::GetHostLanguage() == 0x0409u); // lazy-loaded from tempIni
-    CSPPLUS_REQUIRE(UiLanguage::SaveToIni(tempIni, UiLanguage::Mode::ZhCN));
+    CSPPLUS_REQUIRE(UiLanguage::DetectLangIdFromHostMenuTitle(L"帮助(H)", true) == 0x0804u);
+    CSPPLUS_REQUIRE(UiLanguage::DetectLangIdFromHostMenuTitle(L"說明(H)", true) == 0x0804u);
+    CSPPLUS_REQUIRE(UiLanguage::DetectLangIdFromHostMenuTitle(L"Help(H)", true) == 0x0409u);
+    CSPPLUS_REQUIRE(UiLanguage::DetectLangIdFromHostMenuTitle(L"ヘルプ(H)", true) == 0x0409u);
+    CSPPLUS_REQUIRE(UiLanguage::DetectLangIdFromHostMenuTitle(L"도움말(H)", true) == 0x0409u);
+    CSPPLUS_REQUIRE(UiLanguage::DetectLangIdFromHostMenuTitle(L"Aide(H)", true) == 0x0409u);
+    CSPPLUS_REQUIRE(UiLanguage::DetectLangIdFromHostMenuTitle(L"滤镜", false) == 0x0804u);
+    CSPPLUS_REQUIRE(UiLanguage::DetectLangIdFromHostMenuTitle(L"濾鏡", false) == 0x0804u);
+    CSPPLUS_REQUIRE(UiLanguage::DetectLangIdFromHostMenuTitle(L"Filter", false) == 0x0409u);
+    CSPPLUS_REQUIRE(UiLanguage::DetectLangIdFromHostMenuTitle(L"フィルター", false) == 0x0409u);
+    // Live host menu detection overrides OS locale automatically (even when INI has a stale [UI] Language).
+    WritePrivateProfileStringW(L"UI", L"Language", L"en-US", tempIni);
+    UiLanguage::SetHostDetectedLangId(0x0804u);
     CSPPLUS_REQUIRE(!UiLanguage::IsEnglish(false));
     CSPPLUS_REQUIRE(CspPlusHost::GetHostLanguage() == 0x0804u);
-    CSPPLUS_REQUIRE(UiLanguage::SaveToIni(tempIni, UiLanguage::Mode::Auto));
+    WritePrivateProfileStringW(L"UI", L"Language", L"zh-CN", tempIni);
+    UiLanguage::SetHostDetectedLangId(0x0409u);
+    CSPPLUS_REQUIRE(UiLanguage::IsEnglish(false));
+    CSPPLUS_REQUIRE(CspPlusHost::GetHostLanguage() == 0x0409u);
+    // UDM host always resolves to Chinese (0x0804) in Auto mode.
     CSPPLUS_REQUIRE(!UiLanguage::IsEnglish(true));
     CSPPLUS_REQUIRE(UiLanguage::ResolveLangId(true) == 0x0804u);
     UiLanguage::ResetForTests();

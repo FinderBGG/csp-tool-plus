@@ -2,7 +2,7 @@
 
 **[下载 / Download · Windows x64](https://github.com/FinderBGG/csp-tool-plus/releases/download/v1.0.0/CSP.Tool.PLUS-1.0.0-Setup.exe)**<!-- ci:size-mib:start --><!-- ci:size-mib:end -->
 
-[中文指南](https://github.com/FinderBGG/csp-tool-plus/blob/v1.0.0/README.zh-CN.md) · [English guide](https://github.com/FinderBGG/csp-tool-plus/blob/v1.0.0/README.md) · [SHA-256](https://github.com/FinderBGG/csp-tool-plus/releases/download/v1.0.0/SHA256SUMS.txt)
+[中文指南](https://github.com/FinderBGG/csp-tool-plus/blob/v1.0.0/README.md) · [English guide](https://github.com/FinderBGG/csp-tool-plus/blob/v1.0.0/README.en-US.md) · [SHA-256](https://github.com/FinderBGG/csp-tool-plus/releases/download/v1.0.0/SHA256SUMS.txt)
 
 ## 简体中文
 

@@ -2,18 +2,14 @@
 /*
  * UiLanguage.h — Global Plugin UI Language Engine (Header-Only, C++20)
  *
- * Provides process-wide UI language selection across CSPPlusCore.dll and
- * standalone unit-test binaries without requiring extra link dependencies.
+ * Follows the host drawing application's live UI language automatically:
+ *   1. UDM PAINT PRO host -> Simplified Chinese (0x0804).
+ *   2. Live host menu-bar language detected at startup (Chinese CSP -> 0x0804;
+ *      English / Japanese / Korean / other CSP languages -> 0x0409).
+ *   3. Fallback before menu load -> Windows user default UI language.
  *
- * Modes:
- *   Auto (0) : Follow host/OS UI language (Simplified Chinese on zh-* OS or
- *              default UDM host; English on all other OS locales).
- *   ZhCN (1) : Force Simplified Chinese (0x0804).
- *   EnUS (2) : Force English (0x0409).
- *
- * Persistence:
- *   [UI]
- *   Language=auto | zh-CN | en-US
+ * Explicit Mode::ZhCN / Mode::EnUS overrides are retained solely for
+ * deterministic in-memory unit tests across locales.
  */
 
 #ifndef WIN32_LEAN_AND_MEAN
@@ -52,6 +48,11 @@ inline std::atomic<bool>& HostIsUdmStorage() noexcept {
     return sIsUdm;
 }
 
+inline std::atomic<uint16_t>& HostDetectedLangStorage() noexcept {
+    static std::atomic<uint16_t> sHostLang{0u};
+    return sHostLang;
+}
+
 inline Mode SanitizeMode(int raw) noexcept {
     if (raw == static_cast<int>(Mode::ZhCN)) return Mode::ZhCN;
     if (raw == static_cast<int>(Mode::EnUS)) return Mode::EnUS;
@@ -79,10 +80,81 @@ inline bool IsHostUdm() noexcept {
     return HostIsUdmStorage().load(std::memory_order_acquire);
 }
 
+inline void SetHostDetectedLangId(LANGID langId) noexcept {
+    HostDetectedLangStorage().store(static_cast<uint16_t>(langId), std::memory_order_release);
+}
+
+inline LANGID GetHostDetectedLangId() noexcept {
+    return static_cast<LANGID>(HostDetectedLangStorage().load(std::memory_order_acquire));
+}
+
 inline void ResetForTests() noexcept {
     ModeStorage().store(static_cast<int>(Mode::Auto), std::memory_order_release);
     IniLoadedStorage().store(false, std::memory_order_release);
     HostIsUdmStorage().store(false, std::memory_order_release);
+    HostDetectedLangStorage().store(0u, std::memory_order_release);
+}
+
+inline bool ContainsSubstr(const wchar_t* text, const wchar_t* needle) noexcept {
+    return text && needle && needle[0] != L'\0' && std::wcsstr(text, needle) != nullptr;
+}
+
+inline bool ContainsSubstrIgnoreCaseAscii(const wchar_t* text, const wchar_t* needle) noexcept {
+    if (!text || !needle || !needle[0]) return false;
+    const size_t nLen = std::wcslen(needle);
+    for (const wchar_t* p = text; *p; ++p) {
+        size_t i = 0;
+        while (i < nLen && p[i] != L'\0' &&
+               std::towlower(static_cast<wint_t>(p[i])) == std::towlower(static_cast<wint_t>(needle[i]))) {
+            ++i;
+        }
+        if (i == nLen) return true;
+    }
+    return false;
+}
+
+// Detect CSP/UDM live UI language from a native top-level menu bar caption.
+// When `isHelpMenuItem` is true (matched via stable resource ID mainMenuHelpItemId),
+// Chinese Help captions ("帮助" / "說明" / "说明") map to 0x0804 and any other
+// non-empty localized Help caption (Help / ヘルプ / 도움말 / Aide / Hilfe / ...) maps to 0x0409.
+inline LANGID DetectLangIdFromHostMenuTitle(const wchar_t* title, bool isHelpMenuItem = false) noexcept {
+    if (!title) return 0u;
+    while (*title == L' ' || *title == L'\t' || *title == L'\r' || *title == L'\n') ++title;
+    if (!title[0]) return 0u;
+
+    if (isHelpMenuItem) {
+        if (ContainsSubstr(title, L"帮助") || ContainsSubstr(title, L"說明") || ContainsSubstr(title, L"说明")) {
+            return 0x0804u;
+        }
+        return 0x0409u;
+    }
+
+    static constexpr const wchar_t* kChineseMenuTokens[] = {
+        L"帮助", L"說明", L"说明",
+        L"滤镜", L"濾鏡",
+        L"文件", L"檔案",
+        L"编辑", L"編輯",
+        L"图层", L"圖層",
+        L"窗口", L"視窗",
+    };
+    for (const wchar_t* tok : kChineseMenuTokens) {
+        if (ContainsSubstr(title, tok)) return 0x0804u;
+    }
+
+    static constexpr const wchar_t* kNonChineseExactOrPrefix[] = {
+        L"Help", L"Filter", L"File", L"Edit", L"Layer", L"Window",
+        L"ヘルプ", L"フィルター", L"ファイル", L"ウィンドウ", L"レイヤー",
+        L"도움말", L"필터", L"파일", L"레이어",
+        L"Aide", L"Filtre", L"Fichier",
+        L"Hilfe", L"Datei",
+        L"Ayuda", L"Filtro", L"Archivo",
+        L"Ajuda", L"Arquivo",
+        L"Bantuan", L"วิธีใช้",
+    };
+    for (const wchar_t* tok : kNonChineseExactOrPrefix) {
+        if (ContainsSubstrIgnoreCaseAscii(title, tok)) return 0x0409u;
+    }
+    return 0u;
 }
 
 inline bool EqualsIgnoreCaseAscii(const wchar_t* a, size_t aLen, const wchar_t* b) noexcept {
@@ -187,6 +259,8 @@ inline LANGID ResolveLangId(bool isUdmHost) noexcept {
     default:
         if (isUdmHost) return 0x0804u;
         {
+            const LANGID detected = GetHostDetectedLangId();
+            if (detected != 0u) return detected;
             const LANGID uiLang = GetUserDefaultUILanguage();
             return uiLang != 0 ? uiLang : 0x0409u;
         }
@@ -207,6 +281,8 @@ inline bool IsEnglish(bool isUdmHost) noexcept {
     default:
         if (isUdmHost) return false;
         {
+            const LANGID detected = GetHostDetectedLangId();
+            if (detected != 0u) return PRIMARYLANGID(detected) != LANG_CHINESE;
             const LANGID uiLang = GetUserDefaultUILanguage();
             return PRIMARYLANGID(uiLang) != LANG_CHINESE;
         }
